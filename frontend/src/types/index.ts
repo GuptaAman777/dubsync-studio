@@ -1,0 +1,190 @@
+export interface LanguageOption {
+  code: string;
+  name: string;
+}
+
+export interface StyleOption {
+  id: string;
+  description: string;
+}
+
+export interface SpeakerOption {
+  id: string;
+  label: string;
+  lang: string;
+  use_case: string;
+}
+
+export interface ConfigCatalog {
+  dry_run: boolean;
+  max_chars: number;
+  languages: LanguageOption[];
+  styles: StyleOption[];
+  speakers: SpeakerOption[];
+  default_speaker_by_lang: Record<string, string>;
+  emotion_tags: string[];
+  sound_tags: string[];
+}
+
+export interface ProsodyHint {
+  mood?: string;
+  energy_db?: number;
+  energy_delta_db?: number;
+  energy_level?: "quiet_intimate" | "normal" | "energetic_loud";
+  words_per_sec?: number;
+  pace_level?: "slow_deliberate" | "normal" | "fast_urgent";
+  pitch_std_hz?: number;
+  pitch_variance?: "calm_flat" | "conversational" | "highly_expressive";
+  pause_before_ms?: number;
+  pause_after_ms?: number;
+  suggested_emotion_tag?: string | null;
+  suggested_sound_tags?: string[];
+  summary?: string;
+}
+
+export interface ProParams {
+  emotion_tag?: string | null;
+  sound_tags?: string[];
+  pace?: number;
+  pitch?: number;
+  loudness?: number;
+  speech_sample_rate?: number;
+  output_audio_codec?: string;
+  dict_id?: string | null;
+}
+
+export interface QAMetrics {
+  ttfa_ms?: number | null;
+  total_latency_ms?: number | null;
+  duration_ms?: number;
+  rtf?: number | null;
+  sample_rate?: number;
+  peak_dbfs?: number;
+  rms_dbfs?: number;
+  clipping_count?: number;
+  clipping_flag?: boolean;
+  leading_silence_ms?: number;
+  trailing_silence_ms?: number;
+  dead_air_flag?: boolean;
+  abrupt_cutoff_flag?: boolean;
+  waveform_peaks?: number[];
+  warnings?: unknown[];
+  request_id?: string | null;
+  cache_hit?: boolean;
+  is_mock?: boolean;
+  model?: string | null;
+  repro_curl?: string | null;
+  response_status?: number | null;
+  response_headers?: Record<string, unknown>;
+  raw_request?: Record<string, unknown>;
+}
+
+export interface Segment {
+  id: string;
+  project_id: string;
+  order_index: number;
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  source_text: string;
+  dub_text: string;
+  tagged_text: string;
+  prosody: ProsodyHint;
+  emotion_label: string;
+  speaker_id: string;
+  pro_params: ProParams;
+  beta_cache_key: string | null;
+  baseline_cache_key: string | null;
+  beta_audio_url: string | null;
+  baseline_audio_url: string | null;
+  qa_metrics: QAMetrics;
+  baseline_qa_metrics: QAMetrics;
+  speed_factor_applied: number;
+  timing_overflow_warning: boolean;
+  char_count: number;
+}
+
+export interface Project {
+  id: string;
+  title: string;
+  duration_ms: number;
+  width: number;
+  height: number;
+  fps: number;
+  audio_sample_rate: number;
+  source_language: string;
+  target_language: string;
+  localization_style: string;
+  default_speaker_id: string;
+  original_duck_volume: number;
+  status: "uploaded" | "processing" | "completed" | "error";
+  progress_step: string;
+  progress_pct: number;
+  error_message: string | null;
+  created_at: string;
+  video_url: string;
+  original_audio_url: string | null;
+  dubbed_audio_url: string | null;
+  exported_mp4_url: string | null;
+  exported_srt_url: string | null;
+  segments: Segment[];
+}
+
+export interface LedgerSummary {
+  total_events: number;
+  cache_hits: number;
+  mock_calls: number;
+  live_calls: number;
+  max_live_calls: number;
+  live_remaining: number;
+  breakdown: Array<{
+    product: string;
+    model: string;
+    cache_hits: number;
+    mock_calls: number;
+    live_calls: number;
+  }>;
+}
+
+export interface HealthInfo {
+  status: string;
+  dry_run: boolean;
+  models: {
+    stt: string;
+    llm: string;
+    tts_beta: string;
+    tts_baseline: string;
+  };
+  has_api_key: boolean;
+  ledger: LedgerSummary;
+}
+
+export interface TelemetrySummary {
+  total_segments_synthesized: number;
+  mean_ttfa_ms: number | null;
+  mean_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  mean_rtf: number | null;
+  clipping_alerts: number;
+  abrupt_cutoff_alerts: number;
+  dead_air_alerts: number;
+  timing_overflow_count: number;
+  timing_fit_rate_pct: number;
+  api_warnings_count: number;
+  bug_count: number;
+  ledger: LedgerSummary;
+}
+
+export interface BugTicket {
+  id: string;
+  project_id: string | null;
+  segment_id: string | null;
+  severity: "P0" | "P1" | "P2" | "P3";
+  category: string;
+  title: string;
+  notes: string;
+  repro_curl: string | null;
+  audio_path: string | null;
+  qa_snapshot: Record<string, unknown>;
+  created_at: string;
+}

@@ -1,0 +1,272 @@
+"""Sarvam bulbul:v4-pro (Beta) and bulbul:v4-flash (Public Baseline) TTS adapter."""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional, Tuple
+
+from backend.adapters.base import post_json_raw
+from backend.adapters.mock_provider import mock_synthesize_wav
+from backend.analysis.audio_qa import analyze_tts_audio
+from backend.config import (
+    DEFAULT_SPEAKER_BY_LANG,
+    PRO_EMOTION_TAGS,
+    PRO_MAX_CHARS,
+    PRO_SOUND_TAGS,
+    Settings,
+    get_settings,
+)
+from backend.core.cache import RequestCache, compute_cache_key
+
+_TAG_STRIP_RE = re.compile(r"</?(?:happy|sad|angry|fear|confused|lust|whisper|shout)>|\[(?:LAUGH|CRY|SIGH|COUGH)\]")
+
+
+def format_tagged_text(dub_text: str, pro_params: Dict[str, Any]) -> str:
+    """
+    Build exact bulbul:v4-pro tagged script per docs/bulbul_v4_pro.md:
+    - At most 1 emotion tag placed BEFORE the sentence.
+    - At most 2 sound tags (never closed).
+    - Strip any pre-existing duplicate tags from dub_text first.
+    """
+    clean = _TAG_STRIP_RE.sub("", dub_text or "").strip()
+    if not clean:
+        return ""
+
+    emotion = pro_params.get("emotion_tag")
+    sounds = [s for s in (pro_params.get("sound_tags") or []) if s in PRO_SOUND_TAGS][:2]
+
+    prefix = f"<{emotion}>" if emotion in PRO_EMOTION_TAGS else ""
+    sound_str = (" " + " ".join(f"[{s}]" for s in sounds)) if sounds else ""
+
+    result = f"{prefix}{clean}{sound_str}".strip()
+    if len(result) > PRO_MAX_CHARS:
+        # Preserve tags while truncating cleanly at a word boundary under 500 chars
+        budget = PRO_MAX_CHARS - len(prefix) - len(sound_str)
+        trimmed = clean[: max(1, budget)].rsplit(" ", 1)[0]
+        result = f"{prefix}{trimmed}{sound_str}".strip()
+    return result
+
+
+def strip_pro_tags(text: str) -> str:
+    """Strip Pro emotion/sound tags before calling public baseline (so tags aren't read aloud)."""
+    return re.sub(r"\s+", " ", _TAG_STRIP_RE.sub("", text or "")).strip()
+
+
+class SarvamTTSAdapter:
+    def __init__(self, cache: RequestCache, settings: Optional[Settings] = None) -> None:
+        self.cache = cache
+        self.settings = settings or get_settings()
+
+    async def synthesize_segment(
+        self,
+        *,
+        dub_text: str,
+        language_code: str,
+        speaker_id: Optional[str],
+        pro_params: Optional[Dict[str, Any]] = None,
+        target: Literal["beta", "baseline"] = "beta",
+        target_duration_ms: Optional[int] = None,
+        force_refresh: bool = False,
+    ) -> Tuple[str, Path, Dict[str, Any]]:
+        """
+        Synthesize one segment via bulbul:v4-pro (`target="beta"`) or public baseline
+        (`target="baseline"`). Returns (cache_key, wav_path, qa_metrics_dict).
+        """
+        params = dict(pro_params or {})
+        speaker = speaker_id or DEFAULT_SPEAKER_BY_LANG.get(language_code, "rehan_hi_social")
+        is_beta = target == "beta"
+        model = self.settings.sarvam_tts_beta_model if is_beta else self.settings.sarvam_tts_baseline_model
+
+        if is_beta:
+            text_to_send = format_tagged_text(dub_text, params)
+            if not text_to_send:
+                raise ValueError("Cannot synthesize empty text on bulbul:v4-pro (returns 400).")
+        else:
+            text_to_send = strip_pro_tags(dub_text)
+            if not text_to_send:
+                raise ValueError("Cannot synthesize empty text on baseline TTS.")
+
+        # Build exact request payload per docs/SCHEMA_NOTES.md
+        # (Explicitly excludes temperature, enable_preprocessing, enable_cached_responses — no effect on Pro!)
+        payload: Dict[str, Any] = {
+            "text": text_to_send,
+            "language_code": language_code,
+            "model": model,
+            "speaker": speaker,
+            "pace": round(max(0.5, min(2.0, float(params.get("pace", 1.0) or 1.0))), 2),
+            "pitch": round(max(-0.5, min(0.5, float(params.get("pitch", 0.0) or 0.0))), 2),
+            "loudness": round(max(0.1, min(2.5, float(params.get("loudness", 1.0) or 1.0))), 2),
+            "speech_sample_rate": int(params.get("speech_sample_rate") or 22050),
+            "output_audio_codec": "wav",
+        }
+        if params.get("dict_id"):
+            payload["dict_id"] = str(params["dict_id"])
+
+        use_stream = bool(is_beta and self.settings.enable_pro_streaming)
+        endpoint_path = "/text-to-speech/stream" if use_stream else "/text-to-speech"
+        endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}{endpoint_path}"
+        cache_key = compute_cache_key("tts", model, endpoint, payload)
+
+        if not force_refresh:
+            cached = await self.cache.get(cache_key)
+            if cached and cached.audio_path:
+                await self.cache.record_ledger(
+                    product="tts", model=model, cache_hit=True, is_mock=cached.is_mock
+                )
+                qa = analyze_tts_audio(
+                    Path(cached.audio_path),
+                    ttfa_ms=cached.ttfa_ms,
+                    total_latency_ms=cached.total_latency_ms,
+                    warnings=cached.warnings,
+                    request_id=cached.request_id,
+                    cache_hit=True,
+                    is_mock=cached.is_mock,
+                    model=model,
+                    repro_curl=cached.repro_curl,
+                    response_status=cached.response_status,
+                    response_headers=cached.response_headers,
+                    raw_request=payload,
+                )
+                return cache_key, Path(cached.audio_path), qa
+
+        if self.settings.dry_run:
+            wav_bytes = mock_synthesize_wav(
+                text=text_to_send,
+                model=model,
+                speaker=speaker,
+                emotion_tag=params.get("emotion_tag") if is_beta else None,
+                pace=payload["pace"],
+                pitch=payload["pitch"],
+                loudness=payload["loudness"],
+                sample_rate=payload["speech_sample_rate"],
+                target_duration_ms=target_duration_ms,
+            )
+            mock_ttfa = 165.0 if is_beta else 110.0
+            mock_total = 420.0 if is_beta else 260.0
+            mock_warnings: List[Any] = []
+            mock_req_id = f"mock-tts-{cache_key[:8]}"
+            sanitized_curl = (
+                f"curl -X POST {endpoint} \\\n"
+                f"  --max-time {int(self.settings.sarvam_tts_timeout_sec)} \\\n"
+                f'  -H "api-subscription-key: $SARVAM_API_KEY" \\\n'
+                f'  -H "Content-Type: application/json" \\\n'
+                f"  -d '{json.dumps(payload, ensure_ascii=False)}'"
+            )
+            entry = await self.cache.put(
+                cache_key=cache_key,
+                product="tts",
+                model=model,
+                endpoint=endpoint,
+                request_json=payload,
+                response_status=200,
+                response_headers={"x-mock": "true", "content-type": "application/json"},
+                response_body={"request_id": mock_req_id, "warnings": mock_warnings, "audio_bytes_len": len(wav_bytes)},
+                audio_bytes=wav_bytes,
+                audio_ext="wav",
+                ttfa_ms=mock_ttfa,
+                total_latency_ms=mock_total,
+                repro_curl=sanitized_curl,
+                warnings=mock_warnings,
+                request_id=mock_req_id,
+                is_mock=True,
+            )
+            await self.cache.record_ledger(product="tts", model=model, cache_hit=False, is_mock=True)
+            assert entry.audio_path is not None
+            qa = analyze_tts_audio(
+                Path(entry.audio_path),
+                ttfa_ms=mock_ttfa,
+                total_latency_ms=mock_total,
+                warnings=mock_warnings,
+                request_id=mock_req_id,
+                cache_hit=False,
+                is_mock=True,
+                model=model,
+                repro_curl=sanitized_curl,
+                response_status=200,
+                response_headers=entry.response_headers,
+                raw_request=payload,
+            )
+            return cache_key, Path(entry.audio_path), qa
+
+        # LIVE CALL (strictly gated by MAX_LIVE_API_CALLS)
+        await self.cache.enforce_live_budget()
+        raw = await post_json_raw(
+            endpoint,
+            payload,
+            api_key=self.settings.sarvam_api_key,
+            timeout_sec=self.settings.sarvam_tts_timeout_sec,
+            stream_bytes=use_stream,
+        )
+        await self.cache.record_ledger(product="tts", model=model, cache_hit=False, is_mock=False)
+
+        if use_stream:
+            if raw.status_code >= 400:
+                raise RuntimeError(
+                    f"Sarvam TTS stream failed (HTTP {raw.status_code}): {raw.body_bytes.decode('utf-8', errors='replace')}"
+                )
+            warnings_hdr = raw.headers.get("x-tts-warnings", "[]")
+            try:
+                warnings = json.loads(warnings_hdr)
+            except Exception:
+                warnings = [warnings_hdr] if warnings_hdr else []
+            audio_bytes = raw.body_bytes
+            request_id = raw.headers.get("x-request-id")
+            stored_body = {"request_id": request_id, "warnings": warnings, "audio_bytes_len": len(audio_bytes)}
+            audio_ext = "wav"
+        else:
+            body = raw.json()
+            if raw.status_code >= 400:
+                raise RuntimeError(
+                    f"Sarvam TTS failed (HTTP {raw.status_code}): {body}"
+                )
+            audios = body.get("audios") or []
+            if not audios:
+                raise RuntimeError(f"Sarvam TTS returned no audio data: {body}")
+            audio_bytes = base64.b64decode(audios[0])
+            warnings = body.get("warnings") or []
+            request_id = body.get("request_id") or raw.headers.get("x-request-id")
+            stored_body = {
+                "request_id": request_id,
+                "warnings": warnings,
+                "audio_bytes_len": len(audio_bytes),
+                "extra_keys": [k for k in body.keys() if k not in ("audios", "warnings", "request_id")],
+            }
+            audio_ext = "wav"
+
+        entry = await self.cache.put(
+            cache_key=cache_key,
+            product="tts",
+            model=model,
+            endpoint=endpoint,
+            request_json=payload,
+            response_status=raw.status_code,
+            response_headers=raw.headers,
+            response_body=stored_body,
+            audio_bytes=audio_bytes,
+            audio_ext=audio_ext,
+            ttfa_ms=raw.ttfa_ms,
+            total_latency_ms=raw.total_latency_ms,
+            repro_curl=raw.repro_curl,
+            warnings=warnings,
+            request_id=request_id,
+            is_mock=False,
+        )
+        assert entry.audio_path is not None
+        qa = analyze_tts_audio(
+            Path(entry.audio_path),
+            ttfa_ms=raw.ttfa_ms,
+            total_latency_ms=raw.total_latency_ms,
+            warnings=warnings,
+            request_id=request_id,
+            cache_hit=False,
+            is_mock=False,
+            model=model,
+            repro_curl=entry.repro_curl,
+            response_status=raw.status_code,
+            response_headers=entry.response_headers,
+            raw_request=payload,
+        )
+        return cache_key, Path(entry.audio_path), qa

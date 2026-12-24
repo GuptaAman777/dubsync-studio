@@ -1,0 +1,233 @@
+"""DubSync Studio configuration, verified Sarvam constants, and FFmpeg checks."""
+
+from __future__ import annotations
+
+import shutil
+from functools import lru_cache
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Exact 12 tags supported by bulbul:v4-pro (English only — never invent others!)
+PRO_EMOTION_TAGS: Tuple[str, ...] = (
+    "happy",
+    "sad",
+    "angry",
+    "fear",
+    "confused",
+    "lust",
+    "whisper",
+    "shout",
+)
+
+PRO_SOUND_TAGS: Tuple[str, ...] = (
+    "LAUGH",
+    "CRY",
+    "SIGH",
+    "COUGH",
+)
+
+# Exact 11 BCP-47 language codes (case-sensitive; lowercase rejected by Sarvam)
+SUPPORTED_LANGUAGES: Dict[str, str] = {
+    "hi-IN": "Hindi",
+    "en-IN": "English (India)",
+    "bn-IN": "Bengali",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+    "gu-IN": "Gujarati",
+    "kn-IN": "Kannada",
+    "ml-IN": "Malayalam",
+    "mr-IN": "Marathi",
+    "pa-IN": "Punjabi",
+    "od-IN": "Odia",
+}
+
+LOCALIZATION_STYLES: Dict[str, str] = {
+    "hinglish_creator": "Natural Hinglish / code-mixed creator vibe (keep English tech/brand words, Indic script for Indic words)",
+    "natural_hindi": "Warm, conversational everyday spoken language in native script",
+    "formal_explainer": "Crisp, clear, documentary/explainer tone suitable for tutorials and news",
+    "regional_colloquial": "Authentic regional spoken idioms, natural rhythm, energetic delivery",
+}
+
+# Curated Pro-compatible speaker catalog from docs/bulbul_v4_pro.md
+# (Excludes the 39 Dec 2026 Flash-only voices that return 400 on bulbul:v4-pro)
+SPEAKER_CATALOG: List[Dict[str, str]] = [
+    {"id": "rehan_hi_social", "label": "Rehan (Hindi Reels / Social)", "lang": "hi-IN", "use_case": "Reels & Social"},
+    {"id": "shalini_hi_social", "label": "Shalini (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social"},
+    {"id": "ritu_hi_social_lively", "label": "Ritu Lively (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social"},
+    {"id": "sunny_hi_reels", "label": "Sunny (Hindi Reels)", "lang": "hi-IN", "use_case": "Reels & Social"},
+    {"id": "ratan_hi_social", "label": "Ratan (Hindi Host)", "lang": "hi-IN", "use_case": "Host / Ads"},
+    {"id": "simran_hi_conversation", "label": "Simran (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast"},
+    {"id": "mohit_hi_conversational", "label": "Mohit (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast"},
+    {"id": "roopa_hi_conversational", "label": "Roopa (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast"},
+    {"id": "aparna_en_companion", "label": "Aparna (English Companion)", "lang": "en-IN", "use_case": "Companion"},
+    {"id": "shubh_enhi_companion", "label": "Shubh (Hinglish Companion)", "lang": "hi-IN", "use_case": "Companion"},
+    {"id": "dev_en_conversational", "label": "Dev (English Conversational)", "lang": "en-IN", "use_case": "Podcast"},
+    {"id": "anand_hi_documentary", "label": "Anand (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary"},
+    {"id": "girish_en_documentary", "label": "Girish (English Documentary)", "lang": "en-IN", "use_case": "Documentary"},
+    {"id": "simran_hi_latenight", "label": "Simran Soft (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper"},
+    {"id": "ratan_hi_latenight_warm", "label": "Ratan Warm (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper"},
+    {"id": "mukul_hi_suspense", "label": "Mukul (Hindi Suspense)", "lang": "hi-IN", "use_case": "Suspense"},
+    {"id": "ashwin_en_sports_energetic", "label": "Ashwin (Sports Energetic)", "lang": "en-IN", "use_case": "Sports"},
+    {"id": "ratan_hi_sports", "label": "Ratan (Hindi Sports)", "lang": "hi-IN", "use_case": "Sports"},
+    {"id": "bimal_bn_suspense", "label": "Bimal (Bengali Suspense)", "lang": "bn-IN", "use_case": "Narration"},
+    {"id": "mrunal_mr_narration", "label": "Mrunal (Marathi Narration)", "lang": "mr-IN", "use_case": "Narration"},
+    {"id": "mukul_mr_stories", "label": "Mukul (Marathi Stories)", "lang": "mr-IN", "use_case": "Narration"},
+    {"id": "gokul_ta_narration", "label": "Gokul (Tamil Narration)", "lang": "ta-IN", "use_case": "Narration"},
+    {"id": "kavitha_te_narration", "label": "Kavitha (Telugu Narration)", "lang": "te-IN", "use_case": "Narration"},
+    {"id": "tarun_te_narration", "label": "Tarun (Telugu Narration)", "lang": "te-IN", "use_case": "Narration"},
+    {"id": "suchitra_kn_narration", "label": "Suchitra (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration"},
+    {"id": "harpreet_pa_narration", "label": "Harpreet (Punjabi Narration)", "lang": "pa-IN", "use_case": "Narration"},
+    {"id": "ishita_hi_edtech", "label": "Ishita (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech"},
+    {"id": "payal_en_edtech", "label": "Payal (English EdTech)", "lang": "en-IN", "use_case": "EdTech"},
+]
+
+PRO_SPEAKER_IDS = {s["id"] for s in SPEAKER_CATALOG}
+
+# Extra verified Pro speaker IDs mentioned in docs/bulbul_v4_pro.md
+EXTRA_PRO_SPEAKER_IDS = {
+    "rustom_en_suspense", "aravind_ta_suspense", "varun_en_suspense",
+    "shubh_hi_stories_mixed", "sanchita_hi_romantic", "ishita_enhi_companion",
+    "chandrika_en_stories", "ratan_hi_latenight", "neha_en_latenight",
+    "roopa_hi_narration", "sanchita_enhi_companion", "chhavi_hi_kids",
+    "kunal_hi_kids", "ashok_hi_character", "ritu_hi_kids", "advait_hi_character",
+    "nupur_en_kids", "girish_hi_devotional", "nachiket_hi_devotional",
+    "ratan_hi_devotional", "mani_hi_devotional", "ishita_hi_devotional",
+    "shubh_hi_devotional", "mahesh_hi_documentary", "ratan_hi_documentary",
+    "simran_hi_narration", "shubh_en_narration", "ishita_hi_ads_informal",
+    "shubh_hi_ads", "sunny_hi_ads", "ritu_hi_ads_informal",
+    "sanchita_hi_ads_formal", "mukul_hi_ads", "varun_en_ads", "aryaman_hi_ads",
+    "nachiket_en_ads", "ishita_hi_ads", "simran_en_ads", "chirag_hi_social",
+    "vipul_hi_social", "suhani_hi_social", "ojas_en_social", "ashok_hi_news",
+    "shreya_hi_news", "anand_hi_news", "simran_hi_news", "simran_hi_news_breaking",
+    "ritu_hi_conversation", "sarika_hi_conversation", "deven_en_conversation",
+    "ashwin_en_sports", "shubh_en_sports", "shruti_hi_edtech", "ritu_hi_edtech",
+    "sanchita_hi_edtech", "shabana_en_edtech", "kalpit_en_edtech",
+    "ishita_enhi_customer_expressive", "aarti_hi_customer",
+    "ratan_hi_customer_expressive", "aparna_hi_customer", "ritu_hi_customer_warm",
+    "neha_en_customer", "simran_en_customer", "ishita_en_customer",
+    "ishita_hi_banking", "shubh_enhi_banking", "simran_enhi_banking_expressive",
+    "ritu_hi_banking", "sanchita_hi_banking", "ritu_hi_insurance",
+    "sanchita_en_insurance", "roopa_hi_recovery", "ratan_hi_recovery",
+    "simran_hi_recovery", "shubh_en_recovery", "rohan_en_recovery",
+    "dev_en_recovery", "simran_en_recovery", "tarun_hi_sales",
+    "simran_hi_sales", "ritu_hi_sales", "simran_en_sales",
+    "simran_hi_assistant", "sanchita_hi_assistant", "sanchita_hi_interview",
+    "sanchita_hi_feedback", "roopa_hi_companion", "suman_hi_companion",
+    "shalini_hi_companion", "simran_en_therapist", "shubh_en_narration_gentle",
+}
+ALL_KNOWN_PRO_SPEAKERS = PRO_SPEAKER_IDS | EXTRA_PRO_SPEAKER_IDS
+
+DEFAULT_SPEAKER_BY_LANG: Dict[str, str] = {
+    "hi-IN": "rehan_hi_social",
+    "en-IN": "aparna_en_companion",
+    "bn-IN": "bimal_bn_suspense",
+    "mr-IN": "mrunal_mr_narration",
+    "ta-IN": "gokul_ta_narration",
+    "te-IN": "kavitha_te_narration",
+    "kn-IN": "suchitra_kn_narration",
+    "pa-IN": "harpreet_pa_narration",
+    "gu-IN": "shubh_enhi_companion",
+    "ml-IN": "aparna_en_companion",
+    "od-IN": "shubh_enhi_companion",
+}
+
+PRO_MAX_CHARS = 500
+BASELINE_MAX_CHARS = 2500
+SAARAS_REST_MAX_SEC = 28.0  # Safety margin under Sarvam's 30s REST limit
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    dry_run: bool = Field(default=True, alias="DRY_RUN")
+    sarvam_api_key: str = Field(default="", alias="SARVAM_API_KEY")
+    max_live_api_calls: int = Field(default=25, alias="MAX_LIVE_API_CALLS")
+
+    sarvam_base_url: str = Field(default="https://api.sarvam.ai", alias="SARVAM_BASE_URL")
+    sarvam_stt_model: str = Field(default="saaras:v4", alias="SARVAM_STT_MODEL")
+    sarvam_llm_model: str = Field(default="sarvam-105b", alias="SARVAM_LLM_MODEL")
+    sarvam_tts_beta_model: str = Field(default="bulbul:v4-pro", alias="SARVAM_TTS_BETA_MODEL")
+    sarvam_tts_baseline_model: str = Field(default="bulbul:v4-flash", alias="SARVAM_TTS_BASELINE_MODEL")
+
+    sarvam_tts_timeout_sec: float = Field(default=90.0, alias="SARVAM_TTS_TIMEOUT_SEC")
+    sarvam_stt_timeout_sec: float = Field(default=60.0, alias="SARVAM_STT_TIMEOUT_SEC")
+    sarvam_llm_timeout_sec: float = Field(default=90.0, alias="SARVAM_LLM_TIMEOUT_SEC")
+    tts_max_concurrency: int = Field(default=3, alias="TTS_MAX_CONCURRENCY")
+    enable_pro_streaming: bool = Field(default=False, alias="ENABLE_PRO_STREAMING")
+
+    data_dir: str = Field(default="data", alias="DATA_DIR")
+
+    @property
+    def project_root(self) -> Path:
+        return Path(__file__).resolve().parent.parent
+
+    @property
+    def data_path(self) -> Path:
+        p = Path(self.data_dir)
+        return p if p.is_absolute() else self.project_root / p
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_path / "dubsync.db"
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.data_path / "uploads"
+
+    @property
+    def cache_audio_dir(self) -> Path:
+        return self.data_path / "cache" / "audio"
+
+    @property
+    def exports_dir(self) -> Path:
+        return self.data_path / "exports"
+
+    @property
+    def feedback_path(self) -> Path:
+        return self.project_root / "FEEDBACK.md"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.data_path, self.uploads_dir, self.cache_audio_dir, self.exports_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+def check_ffmpeg_binaries() -> Dict[str, str]:
+    """Verify ffmpeg and ffprobe are available on PATH."""
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        missing = []
+        if not ffmpeg:
+            missing.append("ffmpeg")
+        if not ffprobe:
+            missing.append("ffprobe")
+        raise RuntimeError(
+            f"Missing required system binaries on PATH: {', '.join(missing)}. "
+            "Install FFmpeg before running DubSync Studio."
+        )
+    return {"ffmpeg": ffmpeg, "ffprobe": ffprobe}
+
+
+def sanitize_secret(text: str, secret: str) -> str:
+    """Ensure SARVAM_API_KEY never appears in logs, exports, or cURL repros."""
+    if not text:
+        return text
+    out = text
+    if secret and len(secret) > 4:
+        out = out.replace(secret, "$SARVAM_API_KEY")
+    return out
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    settings = Settings()
+    settings.ensure_dirs()
+    return settings

@@ -1,0 +1,117 @@
+import type {
+  BugTicket,
+  ConfigCatalog,
+  HealthInfo,
+  ProParams,
+  Project,
+  TelemetrySummary,
+} from "../types";
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      msg = data.detail || JSON.stringify(data);
+    } catch {
+      msg = await res.text();
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  health: () => req<HealthInfo>("/api/health"),
+  catalog: () => req<ConfigCatalog>("/api/config/catalog"),
+  telemetry: () => req<TelemetrySummary>("/api/telemetry"),
+  listProjects: () =>
+    req<
+      Array<{
+        id: string;
+        title: string;
+        target_language: string;
+        status: string;
+        progress_pct: number;
+        duration_ms: number;
+        created_at: string;
+      }>
+    >("/api/projects"),
+  getProject: (id: string) => req<Project>(`/api/projects/${id}`),
+  uploadVideo: (
+    file: File,
+    opts: {
+      target_language: string;
+      localization_style: string;
+      default_speaker_id: string;
+    }
+  ) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("title", file.name.replace(/\.[^/.]+$/, ""));
+    fd.append("target_language", opts.target_language);
+    fd.append("localization_style", opts.localization_style);
+    fd.append("default_speaker_id", opts.default_speaker_id);
+    return req<Project>("/api/projects/upload", { method: "POST", body: fd });
+  },
+  startDub: (
+    projectId: string,
+    opts: {
+      target_language: string;
+      localization_style: string;
+      default_speaker_id: string;
+    }
+  ) =>
+    req<{ project_id: string; status: string }>(`/api/projects/${projectId}/dub`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts),
+    }),
+  redubSegment: (
+    segmentId: string,
+    payload: {
+      target: "beta" | "baseline";
+      dub_text?: string;
+      emotion_label?: string;
+      speaker_id?: string;
+      pro_params?: ProParams;
+      force_refresh?: boolean;
+    }
+  ) =>
+    req<{ redub: { audio_url: string; cache_key: string; qa_metrics: Record<string, unknown> }; project: Project }>(
+      `/api/segments/${segmentId}/redub`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    ),
+  exportProject: (
+    projectId: string,
+    payload: { original_duck_volume: number; srt_mode: "dub" | "bilingual" }
+  ) =>
+    req<Project>(`/api/projects/${projectId}/export`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  listBugs: () => req<BugTicket[]>("/api/bugs"),
+  createBug: (payload: {
+    project_id?: string;
+    segment_id?: string;
+    severity: "P0" | "P1" | "P2" | "P3";
+    category: string;
+    title: string;
+    notes: string;
+  }) =>
+    req<BugTicket>("/api/bugs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  exportFeedback: () =>
+    req<{ path: string; filename: string; markdown: string }>("/api/feedback/export", {
+      method: "POST",
+    }),
+};

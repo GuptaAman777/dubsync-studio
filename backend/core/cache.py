@@ -1,0 +1,256 @@
+"""SHA-256 SQLite + disk request cache, credit ledger, and hard live-call ceiling."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import aiosqlite
+
+from backend.config import get_settings, sanitize_secret
+
+
+class LiveBudgetExceededError(RuntimeError):
+    """Raised when live Sarvam API calls would exceed MAX_LIVE_API_CALLS."""
+
+
+@dataclass
+class CacheEntry:
+    cache_key: str
+    product: str
+    model: str
+    endpoint: str
+    request_json: Dict[str, Any]
+    response_status: Optional[int]
+    response_headers: Dict[str, Any]
+    response_body: Dict[str, Any]
+    audio_path: Optional[str]
+    ttfa_ms: Optional[float]
+    total_latency_ms: Optional[float]
+    repro_curl: Optional[str]
+    warnings: list
+    request_id: Optional[str]
+    is_mock: bool
+    created_at: str
+
+
+def compute_cache_key(product: str, model: str, endpoint: str, payload: Dict[str, Any]) -> str:
+    """Deterministic SHA-256 key over canonicalized request parameters."""
+    canonical = json.dumps(
+        {"product": product, "model": model, "endpoint": endpoint, "payload": payload},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def hash_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class RequestCache:
+    def __init__(
+        self,
+        db_path: Optional[Path] = None,
+        audio_dir: Optional[Path] = None,
+        max_live_calls: Optional[int] = None,
+    ) -> None:
+        settings = get_settings()
+        self.db_path = db_path or settings.db_path
+        self.audio_dir = audio_dir or settings.cache_audio_dir
+        self.audio_dir.mkdir(parents=True, exist_ok=True)
+        self.max_live_calls = (
+            max_live_calls if max_live_calls is not None else settings.max_live_api_calls
+        )
+        self._secret = settings.sarvam_api_key
+
+    def audio_file_path(self, cache_key: str, ext: str = "wav") -> Path:
+        return self.audio_dir / f"{cache_key}.{ext.lstrip('.')}"
+
+    async def get(self, cache_key: str) -> Optional[CacheEntry]:
+        async with aiosqlite.connect(str(self.db_path)) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM api_cache WHERE cache_key = ?", (cache_key,))
+            row = await cur.fetchone()
+        if not row:
+            return None
+        audio_path = row["audio_path"]
+        if audio_path and not Path(audio_path).exists():
+            return None
+        return CacheEntry(
+            cache_key=row["cache_key"],
+            product=row["product"],
+            model=row["model"],
+            endpoint=row["endpoint"],
+            request_json=json.loads(row["request_json"] or "{}"),
+            response_status=row["response_status"],
+            response_headers=json.loads(row["response_headers_json"] or "{}"),
+            response_body=json.loads(row["response_body_json"] or "{}"),
+            audio_path=audio_path,
+            ttfa_ms=row["ttfa_ms"],
+            total_latency_ms=row["total_latency_ms"],
+            repro_curl=row["repro_curl"],
+            warnings=json.loads(row["warnings_json"] or "[]"),
+            request_id=row["request_id"],
+            is_mock=bool(row["is_mock"]),
+            created_at=row["created_at"],
+        )
+
+    async def put(
+        self,
+        *,
+        cache_key: str,
+        product: str,
+        model: str,
+        endpoint: str,
+        request_json: Dict[str, Any],
+        response_status: Optional[int],
+        response_headers: Dict[str, Any],
+        response_body: Dict[str, Any],
+        audio_bytes: Optional[bytes] = None,
+        audio_ext: str = "wav",
+        ttfa_ms: Optional[float] = None,
+        total_latency_ms: Optional[float] = None,
+        repro_curl: Optional[str] = None,
+        warnings: Optional[list] = None,
+        request_id: Optional[str] = None,
+        is_mock: bool = False,
+    ) -> CacheEntry:
+        audio_path_str: Optional[str] = None
+        if audio_bytes is not None:
+            out_path = self.audio_file_path(cache_key, audio_ext)
+            out_path.write_bytes(audio_bytes)
+            audio_path_str = str(out_path)
+
+        sanitized_curl = sanitize_secret(repro_curl or "", self._secret)
+        sanitized_headers = {
+            k: sanitize_secret(str(v), self._secret) for k, v in (response_headers or {}).items()
+        }
+        now = datetime.now(timezone.utc).isoformat()
+
+        async with aiosqlite.connect(str(self.db_path)) as db:
+            await db.execute(
+                """
+                INSERT OR REPLACE INTO api_cache (
+                    cache_key, product, model, endpoint, request_json,
+                    response_status, response_headers_json, response_body_json,
+                    audio_path, ttfa_ms, total_latency_ms, repro_curl,
+                    warnings_json, request_id, is_mock, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    cache_key,
+                    product,
+                    model,
+                    endpoint,
+                    json.dumps(request_json, ensure_ascii=False),
+                    response_status,
+                    json.dumps(sanitized_headers, ensure_ascii=False),
+                    json.dumps(response_body, ensure_ascii=False),
+                    audio_path_str,
+                    ttfa_ms,
+                    total_latency_ms,
+                    sanitized_curl,
+                    json.dumps(warnings or [], ensure_ascii=False),
+                    request_id,
+                    1 if is_mock else 0,
+                    now,
+                ),
+            )
+            await db.commit()
+
+        return CacheEntry(
+            cache_key=cache_key,
+            product=product,
+            model=model,
+            endpoint=endpoint,
+            request_json=request_json,
+            response_status=response_status,
+            response_headers=sanitized_headers,
+            response_body=response_body,
+            audio_path=audio_path_str,
+            ttfa_ms=ttfa_ms,
+            total_latency_ms=total_latency_ms,
+            repro_curl=sanitized_curl,
+            warnings=warnings or [],
+            request_id=request_id,
+            is_mock=is_mock,
+            created_at=now,
+        )
+
+    async def count_live_calls(self) -> int:
+        async with aiosqlite.connect(str(self.db_path)) as db:
+            cur = await db.execute(
+                "SELECT COUNT(*) FROM credit_ledger WHERE cache_hit = 0 AND is_mock = 0"
+            )
+            row = await cur.fetchone()
+            return int(row[0]) if row else 0
+
+    async def enforce_live_budget(self) -> None:
+        used = await self.count_live_calls()
+        if used >= self.max_live_calls:
+            raise LiveBudgetExceededError(
+                f"Live Sarvam API call ceiling reached ({used}/{self.max_live_calls}). "
+                "Increase MAX_LIVE_API_CALLS in .env or switch back to DRY_RUN=true."
+            )
+
+    async def record_ledger(
+        self, *, product: str, model: str, cache_hit: bool, is_mock: bool
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        async with aiosqlite.connect(str(self.db_path)) as db:
+            await db.execute(
+                "INSERT INTO credit_ledger (product, model, cache_hit, is_mock, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (product, model, 1 if cache_hit else 0, 1 if is_mock else 0, now),
+            )
+            await db.commit()
+
+    async def ledger_summary(self) -> Dict[str, Any]:
+        async with aiosqlite.connect(str(self.db_path)) as db:
+            cur = await db.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_events,
+                    SUM(CASE WHEN cache_hit = 1 THEN 1 ELSE 0 END) AS cache_hits,
+                    SUM(CASE WHEN cache_hit = 0 AND is_mock = 1 THEN 1 ELSE 0 END) AS mock_calls,
+                    SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 THEN 1 ELSE 0 END) AS live_calls
+                FROM credit_ledger
+                """
+            )
+            row = await cur.fetchone()
+            cur_by_prod = await db.execute(
+                """
+                SELECT product, model,
+                       SUM(CASE WHEN cache_hit = 1 THEN 1 ELSE 0 END) AS cache_hits,
+                       SUM(CASE WHEN cache_hit = 0 AND is_mock = 1 THEN 1 ELSE 0 END) AS mock_calls,
+                       SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 THEN 1 ELSE 0 END) AS live_calls
+                FROM credit_ledger
+                GROUP BY product, model
+                ORDER BY product, model
+                """
+            )
+            breakdown = [
+                {
+                    "product": r[0],
+                    "model": r[1],
+                    "cache_hits": int(r[2] or 0),
+                    "mock_calls": int(r[3] or 0),
+                    "live_calls": int(r[4] or 0),
+                }
+                for r in await cur_by_prod.fetchall()
+            ]
+        return {
+            "total_events": int(row[0] or 0),
+            "cache_hits": int(row[1] or 0),
+            "mock_calls": int(row[2] or 0),
+            "live_calls": int(row[3] or 0),
+            "max_live_calls": self.max_live_calls,
+            "live_remaining": max(0, self.max_live_calls - int(row[3] or 0)),
+            "breakdown": breakdown,
+        }

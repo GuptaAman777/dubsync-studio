@@ -1,0 +1,343 @@
+"""End-to-end async video dubbing orchestrator with live SQLite progress tracking."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional
+
+import aiosqlite
+
+from backend.config import DEFAULT_SPEAKER_BY_LANG, Settings, get_settings
+from backend.core.cache import RequestCache
+from backend.core.media_engine import (
+    build_master_dubbed_wav,
+    export_srt,
+    extract_audio_tracks,
+    mux_video_with_audio,
+)
+from backend.core.segment_pipeline import SegmentPipeline
+
+
+class JobRunner:
+    def __init__(self, cache: RequestCache, settings: Optional[Settings] = None) -> None:
+        self.settings = settings or get_settings()
+        self.cache = cache
+        self.pipeline = SegmentPipeline(cache, self.settings)
+
+    async def _set_progress(
+        self,
+        project_id: str,
+        status: str,
+        step: str,
+        pct: int,
+        error: Optional[str] = None,
+    ) -> None:
+        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            await db.execute(
+                "UPDATE projects SET status=?, progress_step=?, progress_pct=?, error_message=? WHERE id=?",
+                (status, step, pct, error, project_id),
+            )
+            await db.commit()
+
+    async def _get_project(self, project_id: str) -> Dict[str, Any]:
+        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
+            row = await cur.fetchone()
+        if not row:
+            raise KeyError(f"Project not found: {project_id}")
+        return dict(row)
+
+    async def _get_segments(self, project_id: str) -> List[Dict[str, Any]]:
+        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM segments WHERE project_id = ? ORDER BY order_index ASC",
+                (project_id,),
+            )
+            rows = await cur.fetchall()
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["prosody"] = json.loads(d.pop("prosody_json") or "{}")
+            d["pro_params"] = json.loads(d.pop("pro_params_json") or "{}")
+            d["qa_metrics"] = json.loads(d.pop("qa_metrics_json") or "{}")
+            d["baseline_qa_metrics"] = json.loads(d.pop("baseline_qa_metrics_json") or "{}")
+            d["timing_overflow_warning"] = bool(d["timing_overflow_warning"])
+            out.append(d)
+        return out
+
+    async def run_auto_dub(
+        self,
+        project_id: str,
+        *,
+        target_language: Optional[str] = None,
+        localization_style: Optional[str] = None,
+        default_speaker_id: Optional[str] = None,
+        source_language: Optional[str] = None,
+    ) -> None:
+        """Execute Steps 1–6 end-to-end and persist all telemetry & outputs to SQLite."""
+        try:
+            proj = await self._get_project(project_id)
+            tgt_lang = target_language or proj["target_language"]
+            style = localization_style or proj["localization_style"]
+            speaker = (
+                default_speaker_id
+                or proj["default_speaker_id"]
+                or DEFAULT_SPEAKER_BY_LANG.get(tgt_lang, "rehan_hi_social")
+            )
+            src_lang = source_language or proj["source_language"] or "unknown"
+
+            async with aiosqlite.connect(str(self.settings.db_path)) as db:
+                await db.execute(
+                    "UPDATE projects SET target_language=?, localization_style=?, default_speaker_id=?, source_language=? WHERE id=?",
+                    (tgt_lang, style, speaker, src_lang, project_id),
+                )
+                await db.commit()
+
+            # Step 1: Extract audio tracks
+            await self._set_progress(project_id, "processing", "Extracting Audio (FFmpeg)", 12)
+            video_path = Path(proj["original_video_path"])
+            stt_wav = self.settings.uploads_dir / f"{project_id}_stt_16k.wav"
+            orig_wav = self.settings.uploads_dir / f"{project_id}_original.wav"
+            await extract_audio_tracks(
+                video_path,
+                stt_wav,
+                orig_wav,
+                original_sample_rate=int(proj.get("audio_sample_rate") or 44100),
+            )
+            async with aiosqlite.connect(str(self.settings.db_path)) as db:
+                await db.execute(
+                    "UPDATE projects SET stt_wav_path=?, original_wav_path=? WHERE id=?",
+                    (str(stt_wav), str(orig_wav), project_id),
+                )
+                await db.commit()
+
+            # Step 2 + Step 3: Transcribe (Saaras) + Prosody DSP
+            await self._set_progress(project_id, "processing", "Transcribing (Saaras)", 30)
+            detected_lang, enriched = await self.pipeline.transcribe_and_analyze(
+                stt_wav, source_language=src_lang
+            )
+            await self._set_progress(project_id, "processing", "Analyzing Prosody (DSP)", 46)
+            if not enriched:
+                raise RuntimeError("No speech detected in the uploaded video audio.")
+
+            for idx, seg in enumerate(enriched):
+                seg["id"] = f"{project_id}_seg_{idx:03d}"
+
+            # Step 4: Batched Localization (Sarvam 105B)
+            await self._set_progress(project_id, "processing", "Localizing (Sarvam 105B)", 60)
+            localized_map = await self.pipeline.localize_segments(
+                enriched,
+                target_language=tgt_lang,
+                localization_style=style,
+                default_speaker_id=speaker,
+            )
+
+            prepared: List[Dict[str, Any]] = []
+            for seg in enriched:
+                loc = localized_map.get(seg["id"], {})
+                prepared.append(
+                    {
+                        "id": seg["id"],
+                        "project_id": project_id,
+                        "order_index": seg["order_index"],
+                        "start_ms": seg["start_ms"],
+                        "end_ms": seg["end_ms"],
+                        "source_text": seg["source_text"],
+                        "dub_text": loc.get("dub_text") or seg["source_text"],
+                        "prosody": seg.get("prosody") or {},
+                        "emotion_label": loc.get("emotion_label") or "neutral",
+                        "speaker_id": loc.get("speaker_id") or speaker,
+                        "pro_params": loc.get("pro_params") or {},
+                    }
+                )
+
+            # Step 5: Cached Expressive TTS (bulbul:v4-pro)
+            await self._set_progress(project_id, "processing", "Dubbing (bulbul:v4-pro)", 76)
+            synth_results = await self.pipeline.synthesize_batch(prepared, target_language=tgt_lang)
+            synth_by_id = {sid: (ck, wp, qa) for sid, ck, wp, qa in synth_results}
+
+            # Persist segments before final timeline alignment
+            async with aiosqlite.connect(str(self.settings.db_path)) as db:
+                await db.execute("DELETE FROM segments WHERE project_id = ?", (project_id,))
+                for s in prepared:
+                    ck, wp, qa = synth_by_id[s["id"]]
+                    s["beta_cache_key"] = ck
+                    s["audio_path"] = str(wp)
+                    s["qa_metrics"] = qa
+                    await db.execute(
+                        """
+                        INSERT INTO segments (
+                            id, project_id, order_index, start_ms, end_ms,
+                            source_text, dub_text, prosody_json, emotion_label,
+                            speaker_id, pro_params_json, beta_cache_key,
+                            qa_metrics_json, speed_factor_applied, timing_overflow_warning
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 0)
+                        """,
+                        (
+                            s["id"],
+                            project_id,
+                            s["order_index"],
+                            s["start_ms"],
+                            s["end_ms"],
+                            s["source_text"],
+                            s["dub_text"],
+                            json.dumps(s["prosody"], ensure_ascii=False),
+                            s["emotion_label"],
+                            s["speaker_id"],
+                            json.dumps(s["pro_params"], ensure_ascii=False),
+                            ck,
+                            json.dumps(qa, ensure_ascii=False),
+                        ),
+                    )
+                if detected_lang and detected_lang != "unknown":
+                    await db.execute(
+                        "UPDATE projects SET source_language=? WHERE id=?",
+                        (detected_lang, project_id),
+                    )
+                await db.commit()
+
+            # Step 6: Align, mix, mux, and export SRT
+            await self._set_progress(project_id, "processing", "Muxing Video (FFmpeg)", 90)
+            await self.rebuild_and_export(
+                project_id,
+                original_duck_volume=float(proj.get("original_duck_volume") or 0.08),
+                srt_mode="dub",
+            )
+            await self._set_progress(project_id, "completed", "Ready", 100)
+
+        except Exception as exc:
+            await self._set_progress(project_id, "error", "Failed", 0, error=str(exc))
+            raise
+
+    async def redub_single_segment(
+        self,
+        segment_id: str,
+        *,
+        target: Literal["beta", "baseline"] = "beta",
+        dub_text: Optional[str] = None,
+        emotion_label: Optional[str] = None,
+        speaker_id: Optional[str] = None,
+        pro_params: Optional[Dict[str, Any]] = None,
+        force_refresh: bool = False,
+    ) -> Dict[str, Any]:
+        """Re-synthesize only ONE segment (0 credits for unchanged lines)."""
+        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM segments WHERE id = ?", (segment_id,))
+            seg_row = await cur.fetchone()
+            if not seg_row:
+                raise KeyError(f"Segment not found: {segment_id}")
+            seg = dict(seg_row)
+
+        proj = await self._get_project(seg["project_id"])
+        new_dub_text = dub_text if dub_text is not None else seg["dub_text"]
+        new_emotion = emotion_label if emotion_label is not None else seg["emotion_label"]
+        new_speaker = speaker_id if speaker_id is not None else seg["speaker_id"]
+        cur_params = json.loads(seg["pro_params_json"] or "{}")
+        new_params = {**cur_params, **(pro_params or {})}
+        dur_ms = max(400, int(seg["end_ms"]) - int(seg["start_ms"]))
+
+        cache_key, wav_path, qa = await self.pipeline.synthesize_one(
+            dub_text=new_dub_text,
+            target_language=proj["target_language"],
+            speaker_id=new_speaker,
+            pro_params=new_params,
+            target=target,
+            target_duration_ms=dur_ms,
+            force_refresh=force_refresh,
+        )
+
+        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            if target == "beta":
+                await db.execute(
+                    """
+                    UPDATE segments
+                    SET dub_text=?, emotion_label=?, speaker_id=?, pro_params_json=?,
+                        beta_cache_key=?, qa_metrics_json=?
+                    WHERE id=?
+                    """,
+                    (
+                        new_dub_text,
+                        new_emotion,
+                        new_speaker,
+                        json.dumps(new_params, ensure_ascii=False),
+                        cache_key,
+                        json.dumps(qa, ensure_ascii=False),
+                        segment_id,
+                    ),
+                )
+            else:
+                await db.execute(
+                    """
+                    UPDATE segments
+                    SET baseline_cache_key=?, baseline_qa_metrics_json=?
+                    WHERE id=?
+                    """,
+                    (cache_key, json.dumps(qa, ensure_ascii=False), segment_id),
+                )
+            await db.commit()
+
+        return {"segment_id": segment_id, "target": target, "cache_key": cache_key, "audio_path": str(wav_path), "qa_metrics": qa}
+
+    async def rebuild_and_export(
+        self,
+        project_id: str,
+        *,
+        original_duck_volume: float = 0.08,
+        srt_mode: str = "dub",
+    ) -> Dict[str, Any]:
+        """Rebuild master dubbed WAV, lossless MP4 mux, and SRT purely from cached audio (0 credits!)."""
+        proj = await self._get_project(project_id)
+        segs = await self._get_segments(project_id)
+
+        align_inputs: List[Dict[str, Any]] = []
+        for s in segs:
+            ck = s.get("beta_cache_key")
+            audio_path = str(self.cache.audio_file_path(ck, "wav")) if ck else None
+            align_inputs.append({**s, "audio_path": audio_path})
+
+        master_wav = self.settings.exports_dir / f"{project_id}_dubbed_master.wav"
+        out_mp4 = self.settings.exports_dir / f"{project_id}_dubbed.mp4"
+        out_srt = self.settings.exports_dir / f"{project_id}_{srt_mode}.srt"
+
+        _, timing_updates = await build_master_dubbed_wav(
+            segments=align_inputs,
+            video_duration_ms=int(proj["duration_ms"]),
+            out_wav_path=master_wav,
+            original_wav_path=Path(proj["original_wav_path"]) if proj.get("original_wav_path") else None,
+            original_duck_volume=original_duck_volume,
+            master_sample_rate=44100,
+        )
+        await mux_video_with_audio(Path(proj["original_video_path"]), master_wav, out_mp4)
+        export_srt(align_inputs, out_srt, mode=srt_mode)
+
+        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            for t in timing_updates:
+                await db.execute(
+                    "UPDATE segments SET speed_factor_applied=?, timing_overflow_warning=? WHERE id=?",
+                    (t["speed_factor_applied"], 1 if t["timing_overflow_warning"] else 0, t["id"]),
+                )
+            await db.execute(
+                """
+                UPDATE projects
+                SET dubbed_wav_path=?, exported_mp4_path=?, exported_srt_path=?, original_duck_volume=?
+                WHERE id=?
+                """,
+                (str(master_wav), str(out_mp4), str(out_srt), original_duck_volume, project_id),
+            )
+            await db.commit()
+
+        return {
+            "dubbed_wav_path": str(master_wav),
+            "exported_mp4_path": str(out_mp4),
+            "exported_srt_path": str(out_srt),
+            "timing_updates": timing_updates,
+        }
+
+
+def new_project_id() -> str:
+    return uuid.uuid4().hex[:12]
