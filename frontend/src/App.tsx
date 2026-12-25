@@ -355,9 +355,41 @@ export default function App() {
 
   const handleTargetLangChange = (lang: string) => {
     setTargetLang(lang);
+    const matching = (catalog?.speakers ?? []).filter((sp) => sp.lang === lang);
     const defaultSp = catalog?.default_speaker_by_lang[lang];
-    if (defaultSp) setSpeakerId(defaultSp);
+    if (matching.length > 0) {
+      const validDefault = matching.find((sp) => sp.id === defaultSp);
+      setSpeakerId(validDefault ? validDefault.id : matching[0].id);
+    } else if (defaultSp) {
+      setSpeakerId(defaultSp);
+    }
   };
+
+  // Sync DubConfigBar selections when switching between project tabs
+  useEffect(() => {
+    if (!project) return;
+    setTargetLang(project.target_language || "hi-IN");
+    setDubStyle(project.localization_style || "hinglish_creator");
+    const matching = (catalog?.speakers ?? []).filter((sp) => sp.lang === project.target_language);
+    if (
+      project.default_speaker_id &&
+      (matching.length === 0 || matching.some((sp) => sp.id === project.default_speaker_id))
+    ) {
+      setSpeakerId(project.default_speaker_id);
+    } else if (matching.length > 0) {
+      setSpeakerId(matching[0].id);
+    } else if (project.default_speaker_id) {
+      setSpeakerId(project.default_speaker_id);
+    }
+  }, [project?.id, project?.target_language, project?.localization_style, project?.default_speaker_id, catalog]);
+
+  const hasConfigChanged = Boolean(
+    project &&
+      (project.status === "completed" || project.status === "error") &&
+      (targetLang !== project.target_language ||
+        dubStyle !== project.localization_style ||
+        speakerId !== project.default_speaker_id)
+  );
 
   // Uploading inside a Home tab turns THAT exact tab into the video's tab
   const handleUpload = async (file: File) => {
@@ -391,6 +423,7 @@ export default function App() {
 
   const handleStartDub = async () => {
     if (!project) return;
+    stopAllAudio();
     setError(null);
     try {
       await api.startDub(project.id, {
@@ -402,9 +435,13 @@ export default function App() {
         ...prev,
         [project.id]: {
           ...project,
+          target_language: targetLang,
+          localization_style: dubStyle,
+          default_speaker_id: speakerId,
           status: "processing",
           progress_step: "Starting pipeline...",
           progress_pct: 5,
+          error_message: null,
         },
       }));
     } catch (e) {
@@ -533,6 +570,15 @@ export default function App() {
           onDubStyleChange={setDubStyle}
           onSpeakerChange={setSpeakerId}
           compact={activeTabObj?.kind === "project" && project?.status === "completed"}
+          showRedubAction={
+            activeTabObj?.kind === "project" &&
+            Boolean(project) &&
+            (project?.status === "completed" || project?.status === "processing" || project?.status === "error")
+          }
+          hasConfigChanged={hasConfigChanged}
+          isProcessing={project?.status === "processing"}
+          progressPct={project?.progress_pct ?? 0}
+          onRedubVideo={handleStartDub}
         />
 
         {activeTabObj?.kind === "home" ? (
@@ -560,7 +606,7 @@ export default function App() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
             <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
               <DualVideoPlayer
-                key={project.id}
+                key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.segments[0]?.beta_cache_key ?? ""}`}
                 project={project}
                 seekMs={seekMs}
                 pauseSignal={videoPauseSignal}
