@@ -192,7 +192,11 @@ export function SettingsModal({
             </div>
             <div>
               <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
-                {settings?.public_demo_mode ? "ENCRYPTED BYOK · PRIVATE SESSION" : "SERVER-SIDE · .ENV (0600)"}
+                {settings?.public_demo_mode
+                  ? settings?.using_shared_key
+                    ? "HOSTED LIVE · PRIVATE SESSION"
+                    : "ENCRYPTED BYOK · PRIVATE SESSION"
+                  : "SERVER-SIDE · .ENV (0600)"}
               </div>
               <h3 className="text-base font-bold text-[#F1F1F7]">Studio Settings</h3>
             </div>
@@ -216,7 +220,15 @@ export function SettingsModal({
 
           {settings?.public_demo_mode && (
             <div className="rounded-[6px] border-2 border-[#6FD39C] bg-[#13262B] px-3 py-2 text-xs text-[#6FD39C]">
-              <strong>Private Encrypted Workspace:</strong> Your videos, cache, and optional API key are isolated to this browser session via a signed <code>HttpOnly</code> cookie and <strong>encrypted at rest (Fernet AES + HMAC)</strong>. Without your own key, this session stays safely in <code>DRY_RUN=true</code> (0 credits).
+              {settings?.using_shared_key ? (
+                <>
+                  <strong>Private Encrypted Workspace:</strong> A live Sarvam API key is pre-configured on the server (never exposed to the browser). Your videos, cache, and progress are isolated to this browser session and <strong>wiped automatically after your session ends</strong>. You can also paste your own key below to override.
+                </>
+              ) : (
+                <>
+                  <strong>Private Encrypted Workspace:</strong> Your videos, cache, and optional API key are isolated to this browser session via a signed <code>HttpOnly</code> cookie and <strong>encrypted at rest (Fernet AES + HMAC)</strong>. Your session data is <strong>wiped automatically after you close this tab/browser</strong>.
+                </>
+              )}
             </div>
           )}
 
@@ -257,7 +269,9 @@ export function SettingsModal({
                     }`}
                   >
                     {settings?.has_api_key
-                      ? `SET ${settings.api_key_hint}`
+                      ? settings?.using_shared_key
+                        ? "HOSTED KEY ACTIVE"
+                        : `SET ${settings.api_key_hint}`
                       : "KEY MISSING"}
                   </span>
                 </div>
@@ -270,7 +284,9 @@ export function SettingsModal({
                       onChange={(e) => setApiKeyInput(e.target.value)}
                       autoComplete="off"
                       placeholder={
-                        settings?.has_api_key
+                        settings?.using_shared_key
+                          ? "Hosted key active — optionally paste your own key to override..."
+                          : settings?.has_api_key
                           ? "Enter new SARVAM_API_KEY to replace..."
                           : "Paste SARVAM_API_KEY (stored in .env only)"
                       }
@@ -285,7 +301,7 @@ export function SettingsModal({
                       {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
-                  {settings?.has_api_key && (
+                  {settings?.has_api_key && !settings?.using_shared_key && (
                     <button
                       type="button"
                       onClick={handleClearKey}
@@ -349,10 +365,11 @@ export function SettingsModal({
                     <input
                       type="number"
                       min={1}
-                      max={500}
+                      max={settings?.using_shared_key ? settings.max_live_api_calls : 500}
+                      disabled={Boolean(settings?.using_shared_key)}
                       value={maxLiveCalls}
                       onChange={(e) => setMaxLiveCalls(Number(e.target.value))}
-                      className="pixel-select w-full px-3 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                      className="pixel-select w-full px-3 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
                     />
                   </label>
                 </div>
@@ -738,16 +755,24 @@ export function SettingsModal({
                             />
                           </label>
                           <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                            Auto-Clean TTL (h)
-                            <input
-                              type="number"
-                              min={0}
-                              max={8760}
-                              disabled={Boolean(settings?.public_demo_mode)}
-                              value={sessionTtlHours}
-                              onChange={(e) => setSessionTtlHours(Number(e.target.value))}
-                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
-                            />
+                            {settings?.public_demo_mode ? "Session Cleanup" : "Auto-Clean TTL (h)"}
+                            {settings?.public_demo_mode ? (
+                              <input
+                                type="text"
+                                disabled
+                                value="Wipes on close"
+                                className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#6FD39C] disabled:opacity-80"
+                              />
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                max={8760}
+                                value={sessionTtlHours}
+                                onChange={(e) => setSessionTtlHours(Number(e.target.value))}
+                                className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                              />
+                            )}
                           </label>
                         </div>
                       </div>

@@ -100,7 +100,7 @@ def attach_session_cookie(response: Response, owner_id: str, request: Request, s
         httponly=True,
         samesite="lax",
         secure=_is_secure_request(request),
-        max_age=SESSION_MAX_AGE_SEC,
+        max_age=None if settings.public_demo_mode else SESSION_MAX_AGE_SEC,
         path="/",
     )
 
@@ -121,6 +121,46 @@ async def get_user_session_row(db_path: Path, owner_id: str) -> Optional[Dict[st
         cur = await db.execute("SELECT * FROM user_sessions WHERE owner_id = ?", (owner_id,))
         row = await cur.fetchone()
     return dict(row) if row else None
+
+
+async def touch_user_session(db_path: Path, owner_id: str) -> None:
+    """Clear any pending end-of-session wipe and bump last_seen_at for an existing session row."""
+    now = datetime.now(timezone.utc).isoformat()
+    async with open_db(db_path) as db:
+        await db.execute(
+            "UPDATE user_sessions SET ended_at = NULL, last_seen_at = ? WHERE owner_id = ?",
+            (now, owner_id),
+        )
+        await db.commit()
+
+
+async def mark_session_ended(db_path: Path, settings: Settings, owner_id: str) -> bool:
+    """Mark a session as closed so cleanup wipes it after session_end_grace_sec unless it reloads."""
+    now = datetime.now(timezone.utc).isoformat()
+    async with open_db(db_path) as db:
+        has_data = False
+        for table in ("user_sessions", "projects", "api_cache", "credit_ledger", "bug_tickets"):
+            cur = await db.execute(f"SELECT 1 FROM {table} WHERE owner_id = ? LIMIT 1", (owner_id,))
+            if await cur.fetchone():
+                has_data = True
+                break
+        if not has_data:
+            return False
+        default_dry = 1 if (not settings.has_shared_demo_key or settings.dry_run) else 0
+        default_cap = int(settings.max_live_api_calls or 25)
+        await db.execute(
+            """
+            INSERT INTO user_sessions (
+                owner_id, dry_run, max_live_api_calls, last_seen_at, ended_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(owner_id) DO UPDATE SET
+                ended_at=excluded.ended_at,
+                last_seen_at=excluded.last_seen_at
+            """,
+            (owner_id, default_dry, default_cap, now, now, now),
+        )
+        await db.commit()
+    return True
 
 
 async def upsert_user_session(
@@ -156,12 +196,17 @@ async def upsert_user_session(
         enc_key = encrypt_secret(clean, settings)
         hint = mask_api_key(clean)
 
-    # Safety: in public mode, never allow live mode without the user's own encrypted key.
-    next_dry = bool(existing.get("dry_run", 1)) if dry_run is None else bool(dry_run)
-    if clear_api_key or not enc_key:
+    # Safety: in public mode, allow live mode only with a personal BYOK key OR explicit shared server key.
+    has_shared_key = settings.has_shared_demo_key
+    default_dry = 1 if (not has_shared_key or settings.dry_run) else 0
+    next_dry = bool(existing.get("dry_run", default_dry)) if dry_run is None else bool(dry_run)
+    if (clear_api_key or not enc_key) and not has_shared_key:
         next_dry = True
 
-    next_cap = int(existing.get("max_live_api_calls") or 25) if max_live_api_calls is None else int(max_live_api_calls)
+    base_cap = int(settings.max_live_api_calls or 25)
+    next_cap = int(existing.get("max_live_api_calls") or base_cap) if max_live_api_calls is None else int(max_live_api_calls)
+    if settings.public_demo_mode and not enc_key and has_shared_key:
+        next_cap = min(next_cap, base_cap)
     next_stt = sarvam_stt_model or existing.get("sarvam_stt_model") or settings.sarvam_stt_model
     next_trans = sarvam_translate_model or existing.get("sarvam_translate_model") or settings.sarvam_translate_model
     next_emo = sarvam_emotion_engine or existing.get("sarvam_emotion_engine") or settings.sarvam_emotion_engine
@@ -183,8 +228,8 @@ async def upsert_user_session(
                 sarvam_stt_model, sarvam_translate_model, sarvam_emotion_engine,
                 sarvam_llm_model, sarvam_tts_baseline_model, enabled_tts_models,
                 sarvam_tts_timeout_sec, sarvam_stt_timeout_sec, sarvam_llm_timeout_sec,
-                tts_max_concurrency, enable_pro_streaming, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                tts_max_concurrency, enable_pro_streaming, last_seen_at, ended_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(owner_id) DO UPDATE SET
                 encrypted_api_key=excluded.encrypted_api_key,
                 api_key_hint=excluded.api_key_hint,
@@ -201,6 +246,8 @@ async def upsert_user_session(
                 sarvam_llm_timeout_sec=excluded.sarvam_llm_timeout_sec,
                 tts_max_concurrency=excluded.tts_max_concurrency,
                 enable_pro_streaming=excluded.enable_pro_streaming,
+                last_seen_at=excluded.last_seen_at,
+                ended_at=NULL,
                 updated_at=excluded.updated_at
             """,
             (
@@ -221,6 +268,7 @@ async def upsert_user_session(
                 next_conc,
                 1 if next_stream else 0,
                 now,
+                now,
             ),
         )
         await db.commit()
@@ -239,13 +287,24 @@ async def resolve_effective_settings(base: Settings, owner_id: str) -> Settings:
     if base.public_demo_mode:
         decrypted_key = decrypt_secret(row.get("encrypted_api_key") or "", base) if row else ""
         has_user_key = bool(decrypted_key)
-        want_dry = bool(row.get("dry_run", 1)) if row else True
-        effective_dry = True if not has_user_key else want_dry
+        shared_key = base.sarvam_api_key if base.has_shared_demo_key else ""
+        effective_key = decrypted_key or shared_key
+        has_effective_key = bool(effective_key)
+        if row is not None and (has_user_key or not shared_key):
+            want_dry = bool(row.get("dry_run", 1))
+        elif row is not None:
+            want_dry = bool(row.get("dry_run", 1 if base.dry_run else 0))
+        else:
+            want_dry = True if not shared_key else bool(base.dry_run)
+        effective_dry = True if not has_effective_key else want_dry
+        base_cap = int(base.max_live_api_calls or 25)
+        row_cap = int(row["max_live_api_calls"]) if row and row.get("max_live_api_calls") else base_cap
+        effective_cap = row_cap if has_user_key else min(row_cap, base_cap)
         return base.model_copy(
             update={
-                "sarvam_api_key": decrypted_key,
+                "sarvam_api_key": effective_key,
                 "dry_run": effective_dry,
-                "max_live_api_calls": int(row["max_live_api_calls"]) if row and row.get("max_live_api_calls") else 25,
+                "max_live_api_calls": effective_cap,
                 "sarvam_stt_model": (row or {}).get("sarvam_stt_model") or base.sarvam_stt_model,
                 "sarvam_translate_model": (row or {}).get("sarvam_translate_model") or base.sarvam_translate_model,
                 "sarvam_emotion_engine": (row or {}).get("sarvam_emotion_engine") or base.sarvam_emotion_engine,

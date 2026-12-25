@@ -117,7 +117,6 @@ export default function App() {
   const [flagSegment, setFlagSegment] = useState<Segment | null>(null);
   const [warnDismissed, setWarnDismissed] = useState(false);
   const deletedIdsRef = useRef<Set<string>>(new Set());
-  const wipeEpochRef = useRef(0);
   const projectsRef = useRef<Record<string, Project>>({});
   projectsRef.current = projectsById;
 
@@ -181,6 +180,35 @@ export default function App() {
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasProcessingJob, health?.public_demo_mode, savedProjects.length]);
+
+  // Hosted mode: keep session alive while open, and mark for wipe when the tab/browser closes.
+  useEffect(() => {
+    if (!health?.public_demo_mode) return;
+    const ping = () => {
+      void api.heartbeatSession().catch(() => {});
+    };
+    const interval = window.setInterval(ping, 15000);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") ping();
+    };
+    const handlePageHide = (e: PageTransitionEvent) => {
+      if (e.persisted) return;
+      try {
+        if (typeof navigator.sendBeacon === "function") {
+          navigator.sendBeacon("/api/session/end");
+        }
+      } catch {
+        // ignore beacon errors
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, [health?.public_demo_mode]);
 
   const refreshMeta = useCallback(async () => {
     try {
@@ -267,11 +295,10 @@ export default function App() {
     const controller = new AbortController();
 
     const tick = async () => {
-      const startEpoch = wipeEpochRef.current;
       const results = await Promise.allSettled(
         processingIds.map((id) => api.getProject(id, controller.signal))
       );
-      if (cancelled || wipeEpochRef.current !== startEpoch) return;
+      if (cancelled) return;
 
       const updated: Project[] = [];
       const goneIds: string[] = [];
@@ -466,31 +493,6 @@ export default function App() {
       await refreshMeta();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete video");
-    }
-  };
-
-  const handleWipeSession = async () => {
-    setError(null);
-    stopAllAudio();
-    try {
-      await api.wipeSession();
-      wipeEpochRef.current += 1;
-      deletedIdsRef.current.clear();
-      const fresh = makeHomeTab();
-      setProjectsById({});
-      setSavedProjects([]);
-      setTabs([fresh]);
-      setActiveTabId(fresh.id);
-      setPlayheadMs(0);
-      try {
-        window.localStorage.removeItem(TABS_KEY);
-        window.localStorage.removeItem(ACTIVE_TAB_KEY);
-      } catch {
-        // ignore storage errors
-      }
-      await refreshMeta();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to wipe session");
     }
   };
 
@@ -738,30 +740,19 @@ export default function App() {
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                <strong>Heads up — temporary session:</strong> Closing this browser or clearing
-                cookies will lose access, and hosted files auto-delete after{" "}
-                <strong>{health.limits?.session_ttl_hours ?? 1}h</strong>. Export your{" "}
+                <strong>Heads up — temporary session:</strong> All uploaded videos, cache, and
+                progress are wiped automatically after you close this tab/browser. Export your{" "}
                 <code>.mp4</code> / <code>.wav</code> / <code>.srt</code> before leaving!
               </span>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={handleWipeSession}
-                className="flex items-center gap-1 rounded-full border border-[#FF8A80]/70 bg-[#2D1622] px-2.5 py-1 text-[11px] font-semibold text-[#FF8A80] transition hover:bg-[#FF8A80] hover:text-[#131313]"
-              >
-                <Trash2 className="h-3 w-3" />
-                Clear my session now
-              </button>
-              <button
-                type="button"
-                onClick={() => setWarnDismissed(true)}
-                aria-label="Dismiss warning"
-                className="rounded-[3px] p-1 text-[#FFB053]/80 hover:bg-[#0E0F26]/50 hover:text-[#F1F1F7]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setWarnDismissed(true)}
+              aria-label="Dismiss warning"
+              className="shrink-0 rounded-[3px] p-1 text-[#FFB053]/80 hover:bg-[#0E0F26]/50 hover:text-[#F1F1F7]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
@@ -802,6 +793,7 @@ export default function App() {
             project={null}
             savedProjects={savedProjects}
             limits={health?.limits}
+            sessionWipeOnClose={Boolean(health?.session_wipe_on_close)}
             sttModel={activeSttModel}
             translateModel={activeTranslateModel}
             emotionEngine={activeEmotionEngine}
@@ -819,6 +811,7 @@ export default function App() {
           <UploadDropzone
             project={project}
             limits={health?.limits}
+            sessionWipeOnClose={Boolean(health?.session_wipe_on_close)}
             sttModel={activeSttModel}
             translateModel={activeTranslateModel}
             emotionEngine={activeEmotionEngine}

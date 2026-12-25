@@ -231,6 +231,7 @@ export interface HealthInfo {
   status: string;
   dry_run: boolean;
   public_demo_mode?: boolean;
+  session_wipe_on_close?: boolean;
   models: {
     stt: string;
     translate?: string;
@@ -282,6 +283,7 @@ export interface BugTicket {
 export interface AppSettings {
   has_api_key: boolean;
   api_key_hint: string;
+  using_shared_key?: boolean;
   public_demo_mode?: boolean;
   dry_run: boolean;
   max_live_api_calls: number;

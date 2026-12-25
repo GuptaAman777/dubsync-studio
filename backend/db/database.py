@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     sarvam_llm_timeout_sec REAL,
     tts_max_concurrency INTEGER,
     enable_pro_streaming INTEGER NOT NULL DEFAULT 0,
+    last_seen_at TEXT,
+    ended_at TEXT,
     updated_at TEXT NOT NULL
 );
 
@@ -166,6 +168,8 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         await _ensure_column(db, "user_sessions", "enabled_tts_models", "TEXT")
         await _ensure_column(db, "user_sessions", "sarvam_translate_model", "TEXT")
         await _ensure_column(db, "user_sessions", "sarvam_emotion_engine", "TEXT")
+        await _ensure_column(db, "user_sessions", "last_seen_at", "TEXT")
+        await _ensure_column(db, "user_sessions", "ended_at", "TEXT")
         await _ensure_column(db, "projects", "default_tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
         await _ensure_column(db, "segments", "tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
         await _ensure_column(db, "segments", "emotion_confidence", "REAL")

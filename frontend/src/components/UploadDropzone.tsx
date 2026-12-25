@@ -82,11 +82,11 @@ const QUICK_STEPS: QuickStepItem[] = [
       },
       {
         heading: "TRY IT safely first (DRY RUN vs LIVE)",
-        body: "Without an API key, DubSync runs in DRY RUN mode using local mocks so you can test the full workflow free. When you are ready for real dubs, open Settings, paste your own Sarvam API key (encrypted privately per session on Railway), and switch to LIVE.",
+        body: "When a hosted Sarvam key is active, dubbing runs LIVE right away. Otherwise DubSync runs in DRY RUN mode using local mocks—or paste your own Sarvam API key in Settings (encrypted privately per session).",
       },
     ],
     tips: [
-      "Hosted Railway demo limits clips to 50 MB / 60s and auto-cleans after 1 hour. Running locally has no limits (0 = Unlimited).",
+      "Hosted Railway demo limits clips to 50 MB / 2 min (120s) and wipes session data automatically when you leave. Running locally has no limits (0 = Unlimited).",
       "Press the + button on the tab bar any time to open a fresh Home tab and keep multiple videos going side-by-side.",
       "Under the hood, Auto-Dub runs the full 5-product Sarvam stack: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul.",
     ],
@@ -154,7 +154,7 @@ const QUICK_STEPS: QuickStepItem[] = [
     tips: [
       "Open Beta X-Ray in the top bar anytime to inspect Mean TTFA, p95 latency, RTF, clipping/cutoff flags, and exact live vs. cache credit counts.",
       "Need to report Sarvam model quirks? Export FEEDBACK.md right from Beta X-Ray—your API key is always masked as $SARVAM_API_KEY.",
-      "Remember on the hosted demo: export your MP4, WAV, and SRT before closing the tab or waiting past the auto-clean timer.",
+      "Remember on the hosted demo: export your MP4, WAV, and SRT before closing the tab or ending your session.",
     ],
   },
 ];
@@ -275,6 +275,7 @@ interface UploadDropzoneProps {
   project: Project | null;
   savedProjects?: ProjectSummary[];
   limits?: { max_upload_mb: number; max_video_duration_sec: number; session_ttl_hours: number };
+  sessionWipeOnClose?: boolean;
   sttModel?: string;
   translateModel?: string;
   emotionEngine?: string;
@@ -291,6 +292,7 @@ export function UploadDropzone({
   project,
   savedProjects = [],
   limits,
+  sessionWipeOnClose = false,
   sttModel = "saaras:v4",
   translateModel = "mayura:v1",
   emotionEngine = "sarvam-prism",
@@ -475,11 +477,10 @@ export function UploadDropzone({
           {project ? project.title : "Drop a creator video to start dubbing"}
         </h3>
         <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#A6A9C8]">
-          Supports MP4, MOV, MKV, and WebM. Without your own API key, it runs safely in{" "}
-          <span className="font-medium text-[#6FD39C]">DRY RUN</span> mode (0 credits).
+          Supports MP4, MOV, MKV, and WebM. Uses the active Sarvam API mode shown in the top bar (DRY RUN uses 0 credits; LIVE uses real Sarvam APIs).
         </p>
 
-        {limits && !project && (limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0 || limits.session_ttl_hours > 0) && (
+        {limits && !project && (limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0 || sessionWipeOnClose || limits.session_ttl_hours > 0) && (
           <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#2A2D55] bg-[#0E0F26] px-3.5 py-1 text-[11px] text-[#A6A9C8]">
             {limits.max_upload_mb > 0 && (
               <span>Max <strong className="text-[#F1F1F7]">{limits.max_upload_mb} MB</strong></span>
@@ -490,11 +491,15 @@ export function UploadDropzone({
             {limits.max_video_duration_sec > 0 && (
               <span>Max <strong className="text-[#F1F1F7]">{limits.max_video_duration_sec}s</strong></span>
             )}
-            {(limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0) && limits.session_ttl_hours > 0 && (
+            {(limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0) && (sessionWipeOnClose || limits.session_ttl_hours > 0) && (
               <span className="text-[#2A2D55]">·</span>
             )}
-            {limits.session_ttl_hours > 0 && (
-              <span>Auto-cleans after <strong className="text-[#FFB053]">{limits.session_ttl_hours}h</strong></span>
+            {sessionWipeOnClose ? (
+              <span><strong className="text-[#FFB053]">Wipes after session</strong></span>
+            ) : (
+              limits.session_ttl_hours > 0 && (
+                <span>Auto-cleans after <strong className="text-[#FFB053]">{limits.session_ttl_hours}h</strong></span>
+              )
             )}
           </div>
         )}

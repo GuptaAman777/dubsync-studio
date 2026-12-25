@@ -70,11 +70,8 @@ export const api = {
     req<Project>(`/api/projects/${id}`, signal ? { signal } : undefined),
   deleteProject: (id: string) =>
     req<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
-  wipeSession: () =>
-    req<{ wiped: boolean; deleted_projects: number; deleted_cache_files: number }>(
-      "/api/session/wipe",
-      { method: "POST" }
-    ),
+  heartbeatSession: () =>
+    req<{ ok: boolean }>("/api/session/heartbeat", { method: "POST" }),
   uploadVideo: (
     file: File,
     opts: {

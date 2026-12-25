@@ -55,9 +55,13 @@ from backend.core.job_runner import JobRunner, new_project_id
 from backend.core.media_engine import MediaEngineError, probe_video
 from backend.core.security import (
     attach_session_cookie,
+    decrypt_secret,
     get_or_create_owner_id,
+    get_user_session_row,
+    mark_session_ended,
     mask_api_key,
     resolve_effective_settings,
+    touch_user_session,
     upsert_user_session,
 )
 from backend.db.database import init_db, open_db
@@ -86,7 +90,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     cleanup_task: Optional[asyncio.Task[None]] = None
     if settings.public_demo_mode:
         await cleanup_expired_data(settings)
-        cleanup_task = asyncio.create_task(periodic_cleanup_loop(settings, interval_sec=600))
+        cleanup_task = asyncio.create_task(periodic_cleanup_loop(settings, interval_sec=15))
     try:
         yield
     finally:
@@ -140,6 +144,8 @@ async def session_middleware(request: Request, call_next: Any) -> Response:
     settings = get_settings()
     if settings.public_demo_mode:
         owner_id, is_new = get_or_create_owner_id(request, settings)
+        if not is_new and request.url.path.startswith("/api/") and request.url.path not in ("/api/session/end", "/api/session/wipe"):
+            await touch_user_session(settings.db_path, owner_id)
     else:
         owner_id, is_new = "legacy", False
     request.state.owner_id = owner_id
@@ -324,6 +330,7 @@ async def health(request: Request) -> Dict[str, Any]:
         "status": "ok",
         "dry_run": eff.dry_run,
         "public_demo_mode": base.public_demo_mode,
+        "session_wipe_on_close": base.public_demo_mode,
         "models": {
             "stt": eff.sarvam_stt_model,
             "translate": eff.sarvam_translate_model,
@@ -597,6 +604,27 @@ async def delete_project(project_id: str, request: Request) -> Dict[str, Any]:
     if not deleted:
         raise HTTPException(status_code=404, detail="Project not found")
     return {"deleted": project_id}
+
+
+@app.post("/api/session/end")
+async def end_my_session(request: Request) -> Dict[str, Any]:
+    """Mark caller's session as closed; swept after session_end_grace_sec unless it reloads."""
+    owner_id = _owner_id(request)
+    base = get_settings()
+    if not base.public_demo_mode:
+        return {"ending": False}
+    marked = await mark_session_ended(base.db_path, base, owner_id)
+    return {"ending": marked, "grace_sec": max(0, int(base.session_end_grace_sec))}
+
+
+@app.post("/api/session/heartbeat")
+async def heartbeat_my_session(request: Request) -> Dict[str, Any]:
+    """Keep caller's session alive while at least one tab remains open."""
+    owner_id = _owner_id(request)
+    base = get_settings()
+    if base.public_demo_mode:
+        await touch_user_session(base.db_path, owner_id)
+    return {"ok": True}
 
 
 @app.post("/api/session/wipe")
@@ -1054,6 +1082,9 @@ def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
 async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
     base = get_settings()
     eff = await resolve_effective_settings(base, owner_id)
+    row = await get_user_session_row(base.db_path, owner_id) if base.public_demo_mode else None
+    user_key = decrypt_secret((row or {}).get("encrypted_api_key") or "", base) if base.public_demo_mode else ""
+    using_shared_key = bool(base.has_shared_demo_key and not user_key)
     key = eff.sarvam_api_key or ""
     has_key = bool(key and "your_sarvam" not in key)
     cache = RequestCache(eff.db_path, eff.cache_audio_dir, eff.max_live_api_calls, owner_id=owner_id)
@@ -1080,7 +1111,8 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         }
     return {
         "has_api_key": has_key,
-        "api_key_hint": mask_api_key(key),
+        "api_key_hint": "HOSTED" if using_shared_key else mask_api_key(key),
+        "using_shared_key": using_shared_key,
         "public_demo_mode": base.public_demo_mode,
         "dry_run": eff.dry_run,
         "max_live_api_calls": eff.max_live_api_calls,

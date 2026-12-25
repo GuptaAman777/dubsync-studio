@@ -340,3 +340,106 @@ async def test_p0_security_fk_cascade_and_redirect_guards(
         assert not (settings.cache_audio_dir / f"{cache_key}.wav").exists()
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_shared_key_demo_mode_and_session_end_wipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    from backend.core.cleanup import cleanup_ended_sessions
+    from backend.db.database import open_db
+
+    host_secret = "sk_host_secret_value_XYZ9"
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+    monkeypatch.setenv("PUBLIC_DEMO_SHARED_KEY", "true")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("SARVAM_API_KEY", host_secret)
+    monkeypatch.setenv("MAX_LIVE_API_CALLS", "80")
+    monkeypatch.setenv("MAX_VIDEO_DURATION_SEC", "120")
+    monkeypatch.setenv("SESSION_END_GRACE_SEC", "1")
+    monkeypatch.setenv("SESSION_SECRET", "shared-key-test-secret-0123456789abcdef012345")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    clip = _make_tiny_mp4(tmp_path / "clip.mp4")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://testserver") as a, \
+               AsyncClient(transport=transport, base_url="https://testserver") as b:
+        # 1. Live shared key active without exposing key/hint; cookie is session-scoped (no Max-Age/Expires)
+        ra = await a.get("/api/health")
+        assert ra.status_code == 200
+        body = ra.json()
+        assert body["dry_run"] is False
+        assert body["has_api_key"] is True
+        assert body["session_wipe_on_close"] is True
+        assert body["limits"]["max_video_duration_sec"] == 120
+        assert body["ledger"]["max_live_calls"] == 80
+        set_cookie = ra.headers.get("set-cookie", "").lower()
+        assert "httponly" in set_cookie
+        assert "max-age=" not in set_cookie
+        assert "expires=" not in set_cookie
+
+        rs = await a.get("/api/settings")
+        assert rs.status_code == 200
+        assert rs.json()["using_shared_key"] is True
+        assert rs.json()["api_key_hint"] == "HOSTED"
+        assert host_secret not in rs.text
+        assert "XYZ9" not in rs.text
+
+        # 2. Editing unrelated setting preserves LIVE mode and clamps max_live_api_calls on host key
+        r_upd = await a.put(
+            "/api/settings",
+            json={"tts_max_concurrency": 5, "max_live_api_calls": 200},
+        )
+        assert r_upd.status_code == 200
+        assert r_upd.json()["dry_run"] is False
+        assert r_upd.json()["max_live_api_calls"] == 80
+        assert r_upd.json()["tts_max_concurrency"] == 5
+
+        # 3. Clearing API key without a personal BYOK key leaves host key intact
+        r_clear = await a.put("/api/settings", json={"clear_api_key": True})
+        assert r_clear.status_code == 200
+        assert r_clear.json()["using_shared_key"] is True
+        assert r_clear.json()["has_api_key"] is True
+
+        # 4. Reload cancels pending end-of-session wipe and preserves LIVE mode even with no prior settings row
+        with open(clip, "rb") as f:
+            pid_b = (
+                await b.post("/api/projects/upload", files={"file": ("b.mp4", f, "video/mp4")})
+            ).json()["id"]
+        with open(clip, "rb") as f:
+            pid_a = (
+                await a.post("/api/projects/upload", files={"file": ("a.mp4", f, "video/mp4")})
+            ).json()["id"]
+
+        r_end_b = await b.post("/api/session/end")
+        assert r_end_b.status_code == 200 and r_end_b.json()["ending"] is True
+        # Simulate reload: /api/health arrives before grace period expires
+        rb_reload = await b.get("/api/health")
+        assert rb_reload.json()["dry_run"] is False
+        assert rb_reload.json()["has_api_key"] is True
+        await asyncio.sleep(1.1)
+        stats_none = await cleanup_ended_sessions(get_settings())
+        assert stats_none["deleted_sessions"] == 0
+        assert (await b.get(f"/api/projects/{pid_b}")).status_code == 200
+
+        # 5. Actual tab close wipes ONLY User B's data after grace period; keeps User A and server key
+        assert (await b.post("/api/session/end")).json()["ending"] is True
+        await asyncio.sleep(1.1)
+        stats_wiped = await cleanup_ended_sessions(get_settings())
+        assert stats_wiped["deleted_sessions"] == 1
+        assert stats_wiped["deleted_projects"] == 1
+        assert (await b.get(f"/api/projects/{pid_b}")).status_code == 404
+        assert (await a.get(f"/api/projects/{pid_a}")).status_code == 200
+        assert get_settings().sarvam_api_key == host_secret
+        async with open_db(settings.db_path) as db:
+            rem_b = await (
+                await db.execute("SELECT COUNT(*) FROM projects WHERE id = ?", (pid_b,))
+            ).fetchone()
+        assert rem_b[0] == 0
+
+    get_settings.cache_clear()

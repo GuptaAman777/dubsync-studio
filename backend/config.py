@@ -360,6 +360,7 @@ class Settings(BaseSettings):
 
     dry_run: bool = Field(default=True, alias="DRY_RUN")
     public_demo_mode: bool = Field(default=False, alias="PUBLIC_DEMO_MODE")
+    public_demo_shared_key: bool = Field(default=False, alias="PUBLIC_DEMO_SHARED_KEY")
     sarvam_api_key: str = Field(default="", alias="SARVAM_API_KEY")
     max_live_api_calls: int = Field(default=25, alias="MAX_LIVE_API_CALLS")
 
@@ -389,6 +390,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=0, alias="MAX_UPLOAD_MB")
     max_video_duration_sec: int = Field(default=0, alias="MAX_VIDEO_DURATION_SEC")
     session_ttl_hours: int = Field(default=0, alias="SESSION_TTL_HOURS")
+    session_end_grace_sec: int = Field(default=30, alias="SESSION_END_GRACE_SEC")
 
     data_dir: str = Field(default="data", alias="DATA_DIR")
 
@@ -403,6 +405,15 @@ class Settings(BaseSettings):
         if self.max_video_duration_sec > 0:
             return self.max_video_duration_sec
         return 60 if self.public_demo_mode else 0
+
+    @property
+    def has_shared_demo_key(self) -> bool:
+        return bool(
+            self.public_demo_mode
+            and self.public_demo_shared_key
+            and self.sarvam_api_key
+            and "your_sarvam" not in self.sarvam_api_key
+        )
 
     @property
     def effective_session_ttl_hours(self) -> int:
@@ -474,7 +485,7 @@ def sanitize_secret(text: str, secret: str) -> str:
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     settings = Settings()
-    if settings.public_demo_mode:
+    if settings.public_demo_mode and not settings.has_shared_demo_key:
         settings.dry_run = True
     settings.ensure_dirs()
     return settings

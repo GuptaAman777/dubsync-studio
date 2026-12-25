@@ -103,15 +103,40 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
     return True
 
 
+async def cleanup_ended_sessions(settings: Settings) -> dict[str, int]:
+    """Wipe all user data for sessions that closed and passed `session_end_grace_sec`."""
+    grace = max(0, int(settings.session_end_grace_sec))
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=grace)).isoformat()
+    async with open_db(settings.db_path) as db:
+        cur = await db.execute(
+            "SELECT owner_id FROM user_sessions WHERE ended_at IS NOT NULL AND ended_at <= ?",
+            (cutoff,),
+        )
+        ended_owners = [r[0] for r in await cur.fetchall()]
+
+    deleted_projects = 0
+    deleted_cache_files = 0
+    for owner_id in ended_owners:
+        stats = await wipe_owner_session(settings.db_path, owner_id)
+        deleted_projects += stats["deleted_projects"]
+        deleted_cache_files += stats["deleted_cache_files"]
+    return {
+        "deleted_sessions": len(ended_owners),
+        "deleted_projects": deleted_projects,
+        "deleted_cache_files": deleted_cache_files,
+    }
+
+
 async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
-    """Purge projects, cache audio, and stale sessions older than `effective_session_ttl_hours`."""
+    """Purge ended sessions immediately, plus stale orphaned data older than `effective_session_ttl_hours`."""
+    ended = await cleanup_ended_sessions(settings)
     ttl = int(settings.effective_session_ttl_hours)
     if ttl <= 0:
-        return {"deleted_projects": 0, "deleted_cache_files": 0, "deleted_sessions": 0}
+        return ended
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=ttl)).isoformat()
-    deleted_projects = 0
-    deleted_sessions = 0
-    deleted_cache_files = 0
+    deleted_projects = ended["deleted_projects"]
+    deleted_sessions = ended["deleted_sessions"]
+    deleted_cache_files = ended["deleted_cache_files"]
 
     async with open_db(settings.db_path) as db:
         db.row_factory = aiosqlite.Row
@@ -131,14 +156,14 @@ async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
             (cutoff,),
         )
         old_cache = await cur_c.fetchall()
-        deleted_cache_files = _unlink_many([r[1] for r in old_cache])
+        deleted_cache_files += _unlink_many([r[1] for r in old_cache])
         await db.execute("DELETE FROM api_cache WHERE created_at < ?", (cutoff,))
 
         cur_s = await db.execute(
             "DELETE FROM user_sessions WHERE updated_at < ?",
             (cutoff,),
         )
-        deleted_sessions = cur_s.rowcount or 0
+        deleted_sessions += cur_s.rowcount or 0
         await db.execute("DELETE FROM credit_ledger WHERE created_at < ?", (cutoff,))
         await db.execute("DELETE FROM bug_tickets WHERE created_at < ?", (cutoff,))
         await db.commit()
@@ -150,13 +175,22 @@ async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
     }
 
 
-async def periodic_cleanup_loop(settings: Settings, interval_sec: int = 600) -> None:
-    """Background loop cleaning expired hosted-demo data so ephemeral disk never fills."""
+async def periodic_cleanup_loop(
+    settings: Settings,
+    interval_sec: int = 15,
+    ttl_every_ticks: int = 40,
+) -> None:
+    """Background loop wiping closed sessions quickly and expired orphan data periodically."""
+    tick = 0
     while True:
         try:
-            await cleanup_expired_data(settings)
+            if tick % max(1, ttl_every_ticks) == 0:
+                await cleanup_expired_data(settings)
+            else:
+                await cleanup_ended_sessions(settings)
         except Exception:
             pass
+        tick += 1
         await asyncio.sleep(interval_sec)
 
 
