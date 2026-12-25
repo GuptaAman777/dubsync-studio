@@ -375,6 +375,10 @@ export function UploadDropzone({
                   </li>
                 ))}
               </ul>
+              <p className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-3 py-2 text-[11px] text-[#A6A9C8]">
+                (Brainstorming more ideas to make it better hahah. Hook me up at Discord{" "}
+                <span className="font-semibold text-[#FFB053]">@katowhy</span>)
+              </p>
             </div>
           </div>
         </section>
