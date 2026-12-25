@@ -40,9 +40,9 @@ export function ProjectTabBar({
   return (
     <nav
       aria-label="Project tabs"
-      className="border-b border-[#2A2D55] bg-[#14153A]"
+      className="border-b-2 border-[#2A2D55] bg-[#131438]"
     >
-      <div className="mx-auto flex max-w-[1600px] items-end gap-1 overflow-x-auto px-5 pt-2">
+      <div className="mx-auto flex max-w-[1600px] items-end gap-1.5 overflow-x-auto px-3 pt-2 sm:px-5">
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
           const isHome = tab.kind === "home";
@@ -52,43 +52,36 @@ export function ProjectTabBar({
           return (
             <div
               key={tab.id}
-              className={`group relative flex max-w-[236px] shrink-0 items-center gap-1.5 rounded-t-[8px] border-x border-t pl-3 pr-2 py-2 text-xs transition-all duration-150 ${
+              className={`group flex max-w-[170px] shrink-0 items-center gap-1.5 rounded-t-[4px] border-x-2 border-t-2 pl-2.5 pr-1.5 py-1.5 text-xs transition-colors sm:max-w-[230px] sm:pl-3 sm:py-2 ${
                 active
-                  ? "-mb-[1px] border-[#2A2D55] bg-[#0E0F26] pb-[9px] font-semibold text-[#FBFAFA] shadow-[0_-2px_10px_rgba(0,0,0,0.2)]"
-                  : "mb-0.5 border-transparent bg-transparent font-medium text-[#8F93B8] hover:border-[#2A2D55]/70 hover:bg-[#1B1D47]/80 hover:text-[#F1F1F7]"
+                  ? isHome
+                    ? "-mb-[2px] border-[#F1F1F7] bg-[#0E0F26] pb-[8px] font-bold text-[#F1F1F7] sm:pb-[10px]"
+                    : "-mb-[2px] border-[#E96C2F] bg-[#0E0F26] pb-[8px] font-bold text-[#F1F1F7] sm:pb-[10px]"
+                  : "border-[#2A2D55] bg-[#181A3A] font-medium text-[#A6A9C8] hover:border-[#F1F1F7]/60 hover:bg-[#22255A] hover:text-[#F1F1F7]"
               }`}
             >
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute inset-x-2 -top-[1px] h-[2px] rounded-full ${
-                    isHome ? "bg-[#E96C2F]" : "bg-[#FFB053]"
-                  }`}
-                />
-              )}
-
               <button
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left sm:gap-2"
                 title={label}
               >
                 {isHome ? (
                   <Home
-                    className={`h-3.5 w-3.5 shrink-0 transition-colors ${
-                      active ? "text-[#E96C2F]" : "text-[#8F93B8] group-hover:text-[#FFB053]"
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      active ? "text-[#E96C2F]" : "text-[#A6A9C8]"
                     }`}
                   />
                 ) : (
                   <>
                     <span
-                      className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                      className={`inline-block h-2 w-2 shrink-0 border border-[#131313] ${
                         proj ? statusDotClass(proj.status) : "bg-[#8196F8]"
                       }`}
                     />
                     <Film
-                      className={`h-3.5 w-3.5 shrink-0 transition-colors ${
-                        active ? "text-[#FFB053]" : "text-[#8F93B8] group-hover:text-[#F1F1F7]"
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        active ? "text-[#FFB053]" : "text-[#A6A9C8]"
                       }`}
                     />
                   </>
@@ -105,11 +98,7 @@ export function ProjectTabBar({
                   }}
                   aria-label={`Close ${label}`}
                   title={isHome ? "Close Home tab" : "Close tab (project stays saved)"}
-                  className={`ml-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[#8F93B8] transition ${
-                    active
-                      ? "opacity-80 hover:bg-[#22255A] hover:text-[#FF8A80] hover:opacity-100"
-                      : "opacity-0 group-hover:opacity-80 hover:bg-[#22255A] hover:text-[#FF8A80] hover:!opacity-100"
-                  }`}
+                  className="ml-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border border-transparent text-[#A6A9C8] opacity-80 transition hover:border-[#FF8A80] hover:bg-[#2D1622] hover:text-[#FF8A80] hover:opacity-100"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -124,7 +113,7 @@ export function ProjectTabBar({
           onClick={onNewHomeTab}
           title="New Home tab"
           aria-label="New Home tab"
-          className="mb-1.5 ml-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-transparent bg-[#1B1D47]/60 text-[#8F93B8] transition hover:border-[#E96C2F]/50 hover:bg-[#22255A] hover:text-[#FFB053]"
+          className="mb-1.5 ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:bg-[#22255A] hover:text-[#FFB053] sm:ml-1"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
