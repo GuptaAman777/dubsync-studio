@@ -62,7 +62,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-    return "horizontal";
+    return "vertical";
   });
   const [activeTabId, setActiveTabId] = useState<string>(() => {
     try {

@@ -39,7 +39,7 @@ export function ProjectTabBar({
   tabs,
   projectsBySummary,
   activeTabId,
-  layout = "horizontal",
+  layout = "vertical",
   onSelectTab,
   onNewHomeTab,
   onCloseTab,
