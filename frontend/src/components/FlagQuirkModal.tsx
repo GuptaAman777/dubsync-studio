@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { X } from "lucide-react";
 import type { Segment } from "../types";
 import { PixelIcon } from "./PixelIcon";
+import { PixelSelect } from "./PixelSelect";
 
 interface FlagQuirkModalProps {
   segment: Segment;
@@ -63,34 +64,37 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="space-y-1 text-xs font-medium text-[#A6A9C8]">
-            Severity
-            <select
+          <div className="space-y-1 text-xs font-medium text-[#A6A9C8]">
+            <span>Severity</span>
+            <PixelSelect
+              ariaLabel="Severity"
               value={severity}
-              onChange={(e) => setSeverity(e.target.value as "P0" | "P1" | "P2" | "P3")}
-              className="pixel-select w-full px-2.5 py-1.5 text-xs"
-            >
-              <option value="P0">P0 · Blocker</option>
-              <option value="P1">P1 · Major</option>
-              <option value="P2">P2 · Moderate</option>
-              <option value="P3">P3 · Polish</option>
-            </select>
-          </label>
-          <label className="space-y-1 text-xs font-medium text-[#A6A9C8]">
-            Category
-            <select
+              onChange={(val) => setSeverity(val as "P0" | "P1" | "P2" | "P3")}
+              options={[
+                { value: "P0", label: "P0 · Blocker" },
+                { value: "P1", label: "P1 · Major" },
+                { value: "P2", label: "P2 · Moderate" },
+                { value: "P3", label: "P3 · Polish" },
+              ]}
+            />
+          </div>
+          <div className="space-y-1 text-xs font-medium text-[#A6A9C8]">
+            <span>Category</span>
+            <PixelSelect
+              ariaLabel="Category"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="pixel-select w-full px-2.5 py-1.5 text-xs"
-            >
-              <option value="prosody">Prosody / Emotion</option>
-              <option value="tag_leak">Tag Read Aloud</option>
-              <option value="clipping">Clipping / Distortion</option>
-              <option value="cutoff">Abrupt Cutoff</option>
-              <option value="pronunciation">Pronunciation / Script</option>
-              <option value="timing">Duration / Pace</option>
-            </select>
-          </label>
+              onChange={setCategory}
+              align="right"
+              options={[
+                { value: "prosody", label: "Prosody / Emotion" },
+                { value: "tag_leak", label: "Tag Read Aloud" },
+                { value: "clipping", label: "Clipping / Distortion" },
+                { value: "cutoff", label: "Abrupt Cutoff" },
+                { value: "pronunciation", label: "Pronunciation / Script" },
+                { value: "timing", label: "Duration / Pace" },
+              ]}
+            />
+          </div>
         </div>
 
         <label className="block space-y-1 text-xs font-medium text-[#A6A9C8]">

@@ -31,11 +31,16 @@
 
   button:focus-visible,
   a:focus-visible,
-  select:focus-visible,
-  input:focus-visible,
-  textarea:focus-visible {
-    outline: 3px solid var(--am);
+  select:focus-visible {
+    outline: 2px solid var(--ind2);
     outline-offset: 2px;
+  }
+
+  input:focus,
+  input:focus-visible,
+  textarea:focus,
+  textarea:focus-visible {
+    outline: none;
   }
 
   ::-webkit-scrollbar {
@@ -145,6 +150,52 @@
 
 .pixel-blink {
   animation: pixel-blink 1s steps(1) infinite;
+}
+
+@keyframes pixel-drop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pixel-drop-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.pixel-drop-in {
+  animation: pixel-drop-in 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top center;
+}
+
+.pixel-drop-out {
+  animation: pixel-drop-out 110ms ease-in forwards;
+  transform-origin: top center;
+}
+
+.accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+}
+.accordion-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.accordion-inner {
+  overflow: hidden;
 }
 
 .studio-range {

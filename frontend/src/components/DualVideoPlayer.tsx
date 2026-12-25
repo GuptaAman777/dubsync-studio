@@ -7,6 +7,8 @@ type TrackMode = "original" | "dubbed" | "both";
 interface DualVideoPlayerProps {
   project: Project;
   seekMs: number | null;
+  pauseSignal: number;
+  onPlaybackStart: () => void;
   onSeekHandled: () => void;
   onTimeUpdateMs: (ms: number) => void;
   activeSegment: Segment | null;
@@ -15,6 +17,8 @@ interface DualVideoPlayerProps {
 export function DualVideoPlayer({
   project,
   seekMs,
+  pauseSignal,
+  onPlaybackStart,
   onSeekHandled,
   onTimeUpdateMs,
   activeSegment,
@@ -35,6 +39,14 @@ export function DualVideoPlayer({
     setCurMs(seekMs);
     onSeekHandled();
   }, [seekMs, onSeekHandled]);
+
+  // Pause video + dubbed audio when a segment preview starts or tab changes
+  useEffect(() => {
+    if (pauseSignal <= 0) return;
+    videoRef.current?.pause();
+    dubAudioRef.current?.pause();
+    setPlaying(false);
+  }, [pauseSignal]);
 
   // Apply track mute/volume state instantly
   useEffect(() => {
@@ -62,6 +74,7 @@ export function DualVideoPlayer({
     const a = dubAudioRef.current;
     if (!v) return;
     if (v.paused) {
+      onPlaybackStart();
       if (a) {
         a.currentTime = v.currentTime;
         a.play().catch(() => {});
@@ -158,6 +171,7 @@ export function DualVideoPlayer({
           className="h-full w-full cursor-pointer object-contain"
           onTimeUpdate={handleTimeUpdate}
           onPlay={() => {
+            onPlaybackStart();
             if (dubAudioRef.current && videoRef.current) {
               dubAudioRef.current.currentTime = videoRef.current.currentTime;
               dubAudioRef.current.play().catch(() => {});

@@ -7,6 +7,23 @@ Prosody-preserving AI Video Dubbing Studio powered by the 3-product Sarvam stack
 
 Built with **zero-credit local Python DSP prosody extraction & audio QA**, **SHA-256 SQLite + disk caching**, and a **`DRY_RUN=true` mock mode** to protect Indus credits.
 
+## Screenshots
+
+### Studio Workspace (Persistent Video Tabs + Accordion Timeline)
+![Studio Workspace](docs/screenshots/02-studio-tabs-accordion.png)
+
+### Home & Upload Workflow
+![Home Landing](docs/screenshots/01-home-landing.png)
+
+### Dub Settings & Custom PixelSelect Dropdowns
+![Dub Settings](docs/screenshots/03-dub-config-pixelselect.png)
+
+### Beta X-Ray Telemetry Drawer
+![Beta X-Ray Drawer](docs/screenshots/04-beta-xray-drawer.png)
+
+### Studio Settings Modal (`.env` Key & Credit Guard)
+![Studio Settings Modal](docs/screenshots/05-studio-settings-modal.png)
+
 ## Verified Schema Docs
 - `docs/bulbul_v4_pro.md` — Captured verbatim from the Sarvam Fern preview documentation.
 - `docs/SCHEMA_NOTES.md` — Exact endpoints, headers, model strings, 12 allowed expressive tags, 11 BCP-47 codes, Pro speaker catalog, and ignored parameters.

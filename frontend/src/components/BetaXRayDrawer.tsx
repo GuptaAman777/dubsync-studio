@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, Bug, Check, FileDown, X } from "lucide-react";
 import type { BugTicket, Segment, TelemetrySummary } from "../types";
+import { PixelSelect } from "./PixelSelect";
 
 interface BetaXRayDrawerProps {
   open: boolean;
@@ -103,17 +104,19 @@ export function BetaXRayDrawer({
           <div className="space-y-2 rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#F1F1F7]">Inspector</span>
-              <select
+              <PixelSelect
+                ariaLabel="Inspector Segment"
                 value={activeSeg.id}
-                onChange={(e) => setSelectedSegId(e.target.value)}
-                className="pixel-select px-2 py-0.5 text-[10px]"
-              >
-                {segments.map((s, idx) => (
-                  <option key={s.id} value={s.id}>
-                    Segment #{idx + 1} ({(s.start_ms / 1000).toFixed(1)}s)
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedSegId}
+                options={segments.map((s, idx) => ({
+                  value: s.id,
+                  label: `Segment #${idx + 1} (${(s.start_ms / 1000).toFixed(1)}s)`,
+                }))}
+                size="sm"
+                align="right"
+                menuMinWidth={190}
+                className="w-[165px]"
+              />
             </div>
             <div className="font-pixel text-[9px] uppercase text-[#E96C2F]">
               Sanitized Repro cURL

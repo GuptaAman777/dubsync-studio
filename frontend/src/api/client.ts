@@ -1,9 +1,12 @@
 import type {
+  AppSettings,
   BugTicket,
   ConfigCatalog,
   HealthInfo,
   ProParams,
   Project,
+  ProjectSummary,
+  SettingsUpdatePayload,
   TelemetrySummary,
 } from "../types";
 
@@ -26,18 +29,7 @@ export const api = {
   health: () => req<HealthInfo>("/api/health"),
   catalog: () => req<ConfigCatalog>("/api/config/catalog"),
   telemetry: () => req<TelemetrySummary>("/api/telemetry"),
-  listProjects: () =>
-    req<
-      Array<{
-        id: string;
-        title: string;
-        target_language: string;
-        status: string;
-        progress_pct: number;
-        duration_ms: number;
-        created_at: string;
-      }>
-    >("/api/projects"),
+  listProjects: () => req<ProjectSummary[]>("/api/projects"),
   getProject: (id: string) => req<Project>(`/api/projects/${id}`),
   uploadVideo: (
     file: File,
@@ -113,5 +105,12 @@ export const api = {
   exportFeedback: () =>
     req<{ path: string; filename: string; markdown: string }>("/api/feedback/export", {
       method: "POST",
+    }),
+  getSettings: () => req<AppSettings>("/api/settings"),
+  updateSettings: (payload: SettingsUpdatePayload) =>
+    req<AppSettings>("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     }),
 };

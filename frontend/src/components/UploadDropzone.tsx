@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
-import { CheckCircle2, Film, Loader2, ArrowRight } from "lucide-react";
-import type { Project } from "../types";
+import { ArrowRight, CheckCircle2, Film, Loader2 } from "lucide-react";
+import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
 const PIPELINE_STEPS = [
@@ -23,7 +23,7 @@ const QUICK_STEPS = [
   {
     no: "STEP 2",
     title: "Direct every line",
-    desc: "Edit native script, toggle exact bulbul:v4-pro emotion/sound tags, and re-dub only 1 line.",
+    desc: "Expand any segment, edit native script & tags, and re-dub only 1 line.",
     bg: "#FFB053",
     icon: "mic" as const,
   },
@@ -38,16 +38,20 @@ const QUICK_STEPS = [
 
 interface UploadDropzoneProps {
   project: Project | null;
+  savedProjects?: ProjectSummary[];
   uploading: boolean;
   onUpload: (file: File) => void;
   onStartDub: () => void;
+  onOpenProject?: (id: string) => void;
 }
 
 export function UploadDropzone({
   project,
+  savedProjects = [],
   uploading,
   onUpload,
   onStartDub,
+  onOpenProject,
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -67,7 +71,7 @@ export function UploadDropzone({
   );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 py-6">
+    <div className="mx-auto max-w-5xl space-y-8 py-4">
       {/* Main Upload Card */}
       <div
         onDragOver={(e) => {
@@ -77,7 +81,7 @@ export function UploadDropzone({
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         onClick={() => !uploading && !isProcessing && inputRef.current?.click()}
-        className={`cursor-pointer rounded-[6px] border-2 p-10 text-center transition ${
+        className={`cursor-pointer rounded-[6px] border-2 p-9 text-center transition ${
           dragging
             ? "border-[#E96C2F] bg-[#211B3F] shadow-[4px_4px_0_#E96C2F]"
             : "border-[#F1F1F7] bg-[#181A3A] shadow-[4px_4px_0_#F1F1F7] hover:bg-[#1D2047]"
@@ -91,6 +95,7 @@ export function UploadDropzone({
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) onUpload(f);
+            e.target.value = "";
           }}
         />
         <div className="mx-auto mb-4 flex h-[54px] w-[54px] items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#E96C2F] shadow-[3px_3px_0_#131313]">
@@ -103,20 +108,22 @@ export function UploadDropzone({
         <div className="font-pixel mb-2 text-[11px] uppercase text-[#FFB053]">
           {project ? "READY TO DUB" : "SPECIAL TRACK · EARLY PREVIEW"}
         </div>
-        <h2 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#F1F1F7]">
+        <h2 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#F1F1F7]">
           {project ? project.title : "Drop a creator video to start dubbing"}
         </h2>
         <p className="mx-auto mt-2 max-w-xl text-sm text-[#A6A9C8]">
           Supports MP4, MOV, MKV, and WebM. Powered by{" "}
-          <span className="text-[#F1F1F7] font-medium">saaras:v4</span> ·{" "}
-          <span className="text-[#F1F1F7] font-medium">sarvam-105b</span> ·{" "}
-          <span className="text-[#E96C2F] font-medium">bulbul:v4-pro</span>.
+          <span className="font-medium text-[#F1F1F7]">saaras:v4</span> ·{" "}
+          <span className="font-medium text-[#F1F1F7]">sarvam-105b</span> ·{" "}
+          <span className="font-medium text-[#E96C2F]">bulbul:v4-pro</span>.
         </p>
 
         {project && (
           <div className="mt-5 inline-flex items-center gap-3 rounded-full border-2 border-[#F1F1F7] bg-[#0E0F26] px-4 py-1.5 text-xs font-medium text-[#F1F1F7]">
             <Film className="h-3.5 w-3.5 text-[#8196F8]" />
-            <span className="font-pixel text-[11px]">{(project.duration_ms / 1000).toFixed(1)}s</span>
+            <span className="font-mono font-bold tabular-nums">
+              {(project.duration_ms / 1000).toFixed(1)}s
+            </span>
             <span className="text-[#A6A9C8]">•</span>
             <span>
               {project.width}×{project.height}
@@ -151,7 +158,7 @@ export function UploadDropzone({
             <span className="font-semibold text-[#F1F1F7]">
               {project?.progress_step || "Processing..."}
             </span>
-            <span className="font-pixel text-sm text-[#E96C2F]">{activePct}%</span>
+            <span className="font-mono text-sm font-bold text-[#E96C2F]">{activePct}%</span>
           </div>
           <div className="mb-5 h-3 w-full overflow-hidden rounded-[2px] border border-[#F1F1F7]/50 bg-[#0E0F26]">
             <div
@@ -192,11 +199,61 @@ export function UploadDropzone({
         </div>
       )}
 
-      {/* 3-Step Workflow Cards (matching Sarvam Hackathon "Get started") */}
+      {/* Saved Videos Library (reopen any project in its own tab) */}
+      {!project && savedProjects.length > 0 && onOpenProject && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
+              Saved Videos
+            </h3>
+            <span className="font-pixel rounded-[4px] border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[10px] text-[#6FD39C]">
+              {savedProjects.length}
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {savedProjects.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onOpenProject(p.id)}
+                className="pixel-card flex flex-col gap-2 p-4 text-left transition hover:-translate-y-0.5 hover:bg-[#211B3F]"
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="font-pixel rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
+                    {p.target_language}
+                  </span>
+                  <span
+                    className={`font-pixel rounded-full border px-2 py-0.5 text-[8px] uppercase ${
+                      p.status === "completed"
+                        ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
+                        : p.status === "processing"
+                        ? "border-[#E96C2F] bg-[#211B3F] text-[#FFB053]"
+                        : p.status === "error"
+                        ? "border-[#FF8A80] bg-[#2D1622] text-[#FF8A80]"
+                        : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7]"
+                    }`}
+                  >
+                    {p.status}
+                  </span>
+                </div>
+                <div className="truncate text-sm font-bold text-[#F1F1F7]">{p.title}</div>
+                <div className="flex items-center justify-between text-[11px] text-[#A6A9C8]">
+                  <span className="font-mono tabular-nums">
+                    {(p.duration_ms / 1000).toFixed(1)}s
+                  </span>
+                  <span className="font-semibold text-[#FFB053]">Open tab →</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 3-Step Workflow Cards */}
       {!project && (
         <section className="space-y-4">
           <div>
-            <h3 className="text-2xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
+            <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
               How it works
             </h3>
             <p className="text-sm text-[#A6A9C8]">

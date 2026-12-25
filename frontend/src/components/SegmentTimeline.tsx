@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Flag,
   GitCompare,
   Loader2,
+  Pause,
   Play,
   RefreshCw,
   Zap,
 } from "lucide-react";
 import type { ConfigCatalog, ProParams, Segment } from "../types";
+import { PixelSelect } from "./PixelSelect";
 
 interface SegmentTimelineProps {
   segments: Segment[];
   catalog: ConfigCatalog | null;
   activeSegmentId: string | null;
+  pauseSignal: number;
+  onPreviewPlay: () => void;
   onJumpTo: (ms: number) => void;
   onRedub: (
     segmentId: string,
@@ -66,13 +73,85 @@ export function SegmentTimeline({
   segments,
   catalog,
   activeSegmentId,
+  pauseSignal,
+  onPreviewPlay,
   onJumpTo,
   onRedub,
   onFlagBug,
 }: SegmentTimelineProps) {
-  const [drafts, setDrafts] = useState<Record<string, { text: string; params: ProParams; speaker: string }>>({});
+  const [drafts, setDrafts] = useState<
+    Record<string, { text: string; params: ProParams; speaker: string }>
+  >({});
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyMode, setBusyMode] = useState<"beta" | "baseline" | null>(null);
+
+  // Single shared audio element so previews NEVER overlap and can pause cleanly.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingKey, setPlayingKey] = useState<string | null>(null);
+
+  const stopPreview = () => {
+    const el = audioRef.current;
+    if (el) {
+      el.pause();
+      el.currentTime = 0;
+    }
+    setPlayingKey(null);
+  };
+
+  // Stop preview when main DualVideoPlayer starts playing
+  useEffect(() => {
+    if (pauseSignal > 0) stopPreview();
+  }, [pauseSignal]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      const el = audioRef.current;
+      if (el) {
+        el.pause();
+        el.src = "";
+      }
+    };
+  }, []);
+
+  const toggleAudio = (key: string, url: string | null) => {
+    if (!url) return;
+    if (playingKey === key) {
+      stopPreview();
+      return;
+    }
+    onPreviewPlay();
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+      audioRef.current.onended = () => setPlayingKey(null);
+      audioRef.current.onerror = () => setPlayingKey(null);
+    }
+    const el = audioRef.current;
+    el.pause();
+    el.src = url;
+    el.currentTime = 0;
+    setPlayingKey(key);
+    el.play().catch(() => setPlayingKey(null));
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const allExpanded = segments.length > 0 && segments.every((s) => expandedIds[s.id]);
+
+  const toggleExpandAll = () => {
+    if (allExpanded) {
+      setExpandedIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      segments.forEach((s) => {
+        next[s.id] = true;
+      });
+      setExpandedIds(next);
+    }
+  };
 
   const getDraft = (seg: Segment) =>
     drafts[seg.id] ?? {
@@ -107,6 +186,7 @@ export function SegmentTimeline({
 
   const handleRedub = async (seg: Segment, target: "beta" | "baseline") => {
     const draft = getDraft(seg);
+    stopPreview();
     setBusyId(seg.id);
     setBusyMode(target);
     try {
@@ -122,16 +202,11 @@ export function SegmentTimeline({
     }
   };
 
-  const playUrl = (url: string | null) => {
-    if (!url) return;
-    new Audio(url).play().catch(() => {});
-  };
-
   const fmtMs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 pb-1">
         <div className="flex items-center gap-2.5">
           <h3 className="text-lg font-semibold tracking-[-0.02em] text-[#F1F1F7]">
             Timeline Segments
@@ -140,232 +215,373 @@ export function SegmentTimeline({
             {segments.length}
           </span>
         </div>
-        <span className="text-[11px] text-[#A6A9C8]">
-          Editing 1 line re-synthesizes only that 1 line
-        </span>
+
+        <button
+          type="button"
+          onClick={toggleExpandAll}
+          className="flex items-center gap-1.5 rounded-full border border-[#2A2D55] bg-[#181A3A] px-3 py-1 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+        >
+          {allExpanded ? (
+            <>
+              <ChevronsDownUp className="h-3.5 w-3.5" />
+              Collapse all
+            </>
+          ) : (
+            <>
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+              Expand all
+            </>
+          )}
+        </button>
       </div>
 
       {segments.map((seg, idx) => {
         const draft = getDraft(seg);
         const isActive = seg.id === activeSegmentId;
+        const isOpen = Boolean(expandedIds[seg.id]);
         const qa = seg.qa_metrics;
         const hasFlag = Boolean(
-          qa.clipping_flag || qa.abrupt_cutoff_flag || qa.dead_air_flag || seg.timing_overflow_warning
+          qa.clipping_flag ||
+            qa.abrupt_cutoff_flag ||
+            qa.dead_air_flag ||
+            seg.timing_overflow_warning
         );
-        const charLen = draft.text.length + (draft.params.emotion_tag ? draft.params.emotion_tag.length + 2 : 0);
+        const charLen =
+          draft.text.length +
+          (draft.params.emotion_tag ? draft.params.emotion_tag.length + 2 : 0);
+        const betaKey = `${seg.id}:beta`;
+        const baseKey = `${seg.id}:baseline`;
+        const isBetaPlaying = playingKey === betaKey;
+        const isBasePlaying = playingKey === baseKey;
 
         return (
           <div
             key={seg.id}
-            className={`p-4 transition ${isActive ? "pixel-card-beta" : "pixel-card"}`}
+            className={`transition-all duration-150 ${
+              isActive
+                ? "pixel-card-beta"
+                : isOpen
+                ? "pixel-card"
+                : "rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] hover:border-[#F1F1F7]"
+            }`}
           >
-            {/* Header Row */}
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-pixel text-[11px] text-[#E96C2F]">
-                  SEG {String(idx + 1).padStart(2, "0")}
-                </span>
-                <button
-                  onClick={() => onJumpTo(seg.start_ms)}
-                  className="font-pixel rounded-[4px] border border-[#8196F8]/60 bg-[#0E0F26] px-2 py-0.5 text-[10px] text-[#8196F8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
-                >
-                  {fmtMs(seg.start_ms)}–{fmtMs(seg.end_ms)}
-                </button>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#FFB053] bg-[#3A2A12] px-2.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
-                  <Zap className="h-3 w-3" />
-                  {seg.prosody.summary || "Steady"}
-                </span>
-                {seg.speed_factor_applied > 1.01 && (
-                  <span className="font-pixel rounded-full border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[9px] text-[#F1F1F7]">
-                    {seg.speed_factor_applied.toFixed(2)}×
-                  </span>
-                )}
-                {seg.timing_overflow_warning && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#FF8A80] bg-[#2D1622] px-2 py-0.5 text-[10px] font-semibold text-[#FF8A80]">
-                    <AlertTriangle className="h-3 w-3" />
-                    Tighten text
-                  </span>
-                )}
-              </div>
+            {/* Compact Accordion Header Row */}
+            <div
+              role="button"
+              tabIndex={0}
+              aria-expanded={isOpen}
+              onClick={() => toggleExpand(seg.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  toggleExpand(seg.id);
+                }
+              }}
+              className="flex cursor-pointer items-center gap-2 px-3 py-2.5 select-none"
+            >
+              <span className="font-pixel shrink-0 text-[10px] text-[#E96C2F]">
+                {String(idx + 1).padStart(2, "0")}
+              </span>
 
-              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onJumpTo(seg.start_ms);
+                }}
+                title="Jump video here"
+                className="font-pixel shrink-0 rounded-[4px] border border-[#8196F8]/60 bg-[#0E0F26] px-1.5 py-0.5 text-[9px] text-[#8196F8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+              >
+                {fmtMs(seg.start_ms)}–{fmtMs(seg.end_ms)}
+              </button>
+
+              <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#F1F1F7]">
+                {draft.text}
+              </span>
+
+              {draft.params.emotion_tag && (
+                <span className="hidden shrink-0 rounded-[4px] border border-[#E96C2F]/60 bg-[#211B3F] px-1.5 py-0.5 font-mono text-[10px] text-[#FFB053] sm:inline-block">
+                  &lt;{draft.params.emotion_tag}&gt;
+                </span>
+              )}
+
+              {(draft.params.sound_tags ?? []).slice(0, 1).map((t) => (
                 <span
-                  title={hasFlag ? "DSP QA alert detected" : "DSP QA healthy"}
-                  className={`inline-block h-2.5 w-2.5 rounded-[1px] border border-[#131313] ${
-                    hasFlag ? "bg-[#FFB053]" : "bg-[#6FD39C]"
-                  }`}
-                />
-                <button
-                  onClick={() => onFlagBug(seg)}
-                  className="flex items-center gap-1 rounded-full border-2 border-[#2A2D55] bg-[#0E0F26] px-2.5 py-0.5 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
+                  key={t}
+                  className="font-pixel hidden shrink-0 rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] text-[#A6A9C8] xl:inline-block"
                 >
-                  <Flag className="h-3 w-3" />
-                  Flag
-                </button>
-              </div>
+                  [{t}]
+                </span>
+              ))}
+
+              {seg.timing_overflow_warning && (
+                <span
+                  title="Timing overflow — tighten text"
+                  className="shrink-0 text-[#FF8A80]"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </span>
+              )}
+
+              <span
+                title={hasFlag ? "DSP QA alert detected" : "DSP QA healthy"}
+                className={`inline-block h-2 w-2 shrink-0 rounded-[1px] border border-[#131313] ${
+                  hasFlag ? "bg-[#FFB053]" : "bg-[#6FD39C]"
+                }`}
+              />
+
+              {/* Quick Row Play/Pause Pro Button */}
+              <button
+                type="button"
+                disabled={!seg.beta_audio_url}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleAudio(betaKey, seg.beta_audio_url);
+                }}
+                title={isBetaPlaying ? "Pause Pro preview" : "Play Pro preview"}
+                aria-label={isBetaPlaying ? "Pause Pro preview" : "Play Pro preview"}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition disabled:opacity-35 ${
+                  isBetaPlaying
+                    ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
+                    : "border-[#2A2D55] bg-[#0E0F26] text-[#F1F1F7] hover:border-[#F1F1F7]"
+                }`}
+              >
+                {isBetaPlaying ? (
+                  <Pause className="h-3 w-3" />
+                ) : (
+                  <Play className="h-3 w-3 translate-x-[0.5px]" />
+                )}
+              </button>
+
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-[#A6A9C8] transition-transform duration-200 ${
+                  isOpen ? "rotate-180 text-[#E96C2F]" : ""
+                }`}
+              />
             </div>
 
-            {/* Source -> Editable Dub */}
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3">
-                <div className="font-pixel mb-1 text-[9px] uppercase text-[#8196F8]">
-                  Original Transcript
-                </div>
-                <p className="text-xs leading-relaxed text-[#A6A9C8]">{seg.source_text}</p>
-              </div>
+            {/* Animated Collapsible Body */}
+            <div className="accordion-grid" data-open={isOpen ? "true" : "false"}>
+              <div className="accordion-inner">
+                <div className="space-y-3 border-t border-[#2A2D55] px-4 pb-4 pt-3">
+                  {/* Meta Pills Row */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#FFB053] bg-[#3A2A12] px-2.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
+                        <Zap className="h-3 w-3" />
+                        {seg.prosody.summary || "Steady"}
+                      </span>
+                      {seg.speed_factor_applied > 1.01 && (
+                        <span className="font-pixel rounded-full border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[9px] text-[#F1F1F7]">
+                          {seg.speed_factor_applied.toFixed(2)}×
+                        </span>
+                      )}
+                      {seg.timing_overflow_warning && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#FF8A80] bg-[#2D1622] px-2 py-0.5 text-[10px] font-semibold text-[#FF8A80]">
+                          <AlertTriangle className="h-3 w-3" />
+                          Tighten text
+                        </span>
+                      )}
+                    </div>
 
-              <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3 focus-within:border-[#E96C2F]">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="font-pixel whitespace-nowrap text-[9px] uppercase text-[#E96C2F]">
-                    Dubbed Script (Native)
-                  </span>
-                  <span
-                    className={`font-pixel shrink-0 text-[9px] ${
-                      charLen > 480 ? "text-[#FF8A80]" : "text-[#A6A9C8]"
-                    }`}
-                  >
-                    {charLen}/500
-                  </span>
-                </div>
-                <textarea
-                  value={draft.text}
-                  onChange={(e) => updateDraft(seg, { text: e.target.value })}
-                  rows={2}
-                  className="w-full resize-none bg-transparent text-xs leading-relaxed text-[#F1F1F7] outline-none"
-                />
-              </div>
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => onFlagBug(seg)}
+                      className="flex items-center gap-1 rounded-full border-2 border-[#2A2D55] bg-[#0E0F26] px-2.5 py-0.5 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
+                    >
+                      <Flag className="h-3 w-3" />
+                      Flag
+                    </button>
+                  </div>
 
-            {/* Pro Controls */}
-            <div className="mt-3 flex flex-col gap-2.5 border-t border-[#2A2D55] pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <select
-                    value={draft.params.emotion_tag || ""}
-                    onChange={(e) =>
-                      updateDraft(seg, {
-                        params: { ...draft.params, emotion_tag: e.target.value || null },
-                      })
-                    }
-                    className="pixel-select shrink-0 px-2 py-1 text-[11px] font-semibold text-[#FFB053]"
-                  >
-                    <option value="">No emotion tag</option>
-                    {(catalog?.emotion_tags ?? []).map((t) => (
-                      <option key={t} value={t}>
-                        &lt;{t}&gt;
-                      </option>
-                    ))}
-                  </select>
+                  {/* Source -> Editable Dub */}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3">
+                      <div className="font-pixel mb-1 text-[9px] uppercase text-[#8196F8]">
+                        Original Transcript
+                      </div>
+                      <p className="text-xs leading-relaxed text-[#A6A9C8]">{seg.source_text}</p>
+                    </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    {(catalog?.sound_tags ?? ["LAUGH", "CRY", "SIGH", "COUGH"]).map((tag) => {
-                      const active = (draft.params.sound_tags ?? []).includes(tag);
-                      return (
-                        <button
-                          key={tag}
-                          onClick={() => toggleSoundTag(seg, tag)}
-                          className={`font-pixel whitespace-nowrap rounded-[4px] border px-1.5 py-1 text-[9px] transition ${
-                            active
-                              ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
-                              : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                    <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3 focus-within:border-[#E96C2F]">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="font-pixel whitespace-nowrap text-[9px] uppercase text-[#E96C2F]">
+                          Dubbed Script (Native)
+                        </span>
+                        <span
+                          className={`font-pixel shrink-0 text-[9px] ${
+                            charLen > 480 ? "text-[#FF8A80]" : "text-[#A6A9C8]"
                           }`}
                         >
-                          [{tag}]
-                        </button>
-                      );
-                    })}
+                          {charLen}/500
+                        </span>
+                      </div>
+                      <textarea
+                        value={draft.text}
+                        onChange={(e) => updateDraft(seg, { text: e.target.value })}
+                        rows={2}
+                        className="w-full resize-none bg-transparent text-xs leading-relaxed text-[#F1F1F7] outline-none"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-3">
-                  <label className="flex items-center gap-1.5 text-[11px] text-[#A6A9C8]">
-                    Pace
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={2.0}
-                      step={0.05}
-                      value={draft.params.pace ?? 1.0}
-                      onChange={(e) =>
-                        updateDraft(seg, {
-                          params: { ...draft.params, pace: Number(e.target.value) },
-                        })
-                      }
-                      className="studio-range w-16"
-                    />
-                    <span className="font-pixel w-9 text-[10px] text-[#F1F1F7]">
-                      {(draft.params.pace ?? 1.0).toFixed(2)}
-                    </span>
-                  </label>
+                  {/* Pro Controls */}
+                  <div className="flex flex-col gap-2.5 border-t border-[#2A2D55] pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <PixelSelect
+                          ariaLabel="Emotion tag"
+                          value={draft.params.emotion_tag || ""}
+                          onChange={(val) =>
+                            updateDraft(seg, {
+                              params: { ...draft.params, emotion_tag: val || null },
+                            })
+                          }
+                          options={[
+                            { value: "", label: "No emotion tag" },
+                            ...(catalog?.emotion_tags ?? []).map((t) => ({
+                              value: t,
+                              label: `<${t}>`,
+                            })),
+                          ]}
+                          size="sm"
+                          accent="coral"
+                          menuMinWidth={165}
+                          className="w-[132px] shrink-0"
+                        />
 
-                  <label className="flex items-center gap-1.5 text-[11px] text-[#A6A9C8]">
-                    Pitch
-                    <input
-                      type="range"
-                      min={-0.5}
-                      max={0.5}
-                      step={0.05}
-                      value={draft.params.pitch ?? 0.0}
-                      onChange={(e) =>
-                        updateDraft(seg, {
-                          params: { ...draft.params, pitch: Number(e.target.value) },
-                        })
-                      }
-                      className="studio-range w-14"
-                    />
-                    <span className="font-pixel w-9 text-[10px] text-[#F1F1F7]">
-                      {(draft.params.pitch ?? 0.0).toFixed(2)}
-                    </span>
-                  </label>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {(catalog?.sound_tags ?? ["LAUGH", "CRY", "SIGH", "COUGH"]).map((tag) => {
+                            const active = (draft.params.sound_tags ?? []).includes(tag);
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => toggleSoundTag(seg, tag)}
+                                className={`font-pixel whitespace-nowrap rounded-[4px] border px-1.5 py-1 text-[9px] transition ${
+                                  active
+                                    ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
+                                    : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                                }`}
+                              >
+                                [{tag}]
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-3">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#A6A9C8]">
+                          Pace
+                          <input
+                            type="range"
+                            min={0.5}
+                            max={2.0}
+                            step={0.05}
+                            value={draft.params.pace ?? 1.0}
+                            onChange={(e) =>
+                              updateDraft(seg, {
+                                params: { ...draft.params, pace: Number(e.target.value) },
+                              })
+                            }
+                            className="studio-range w-16"
+                          />
+                          <span className="font-mono text-[11px] tabular-nums text-[#F1F1F7]">
+                            {(draft.params.pace ?? 1.0).toFixed(2)}
+                          </span>
+                        </label>
+
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#A6A9C8]">
+                          Pitch
+                          <input
+                            type="range"
+                            min={-0.5}
+                            max={0.5}
+                            step={0.05}
+                            value={draft.params.pitch ?? 0.0}
+                            onChange={(e) =>
+                              updateDraft(seg, {
+                                params: { ...draft.params, pitch: Number(e.target.value) },
+                              })
+                            }
+                            className="studio-range w-14"
+                          />
+                          <span className="font-mono text-[11px] tabular-nums text-[#F1F1F7]">
+                            {(draft.params.pitch ?? 0.0).toFixed(2)}
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleAudio(betaKey, seg.beta_audio_url)}
+                        disabled={!seg.beta_audio_url}
+                        className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
+                          isBetaPlaying
+                            ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
+                            : "border-[#F1F1F7] bg-[#181A3A] text-[#F1F1F7] hover:bg-[#22255A]"
+                        }`}
+                      >
+                        {isBetaPlaying ? (
+                          <Pause className="h-3 w-3" />
+                        ) : (
+                          <Play className="h-3 w-3 text-[#E96C2F]" />
+                        )}
+                        {isBetaPlaying ? "Pause Pro" : "Pro"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRedub(seg, "beta")}
+                        disabled={busyId === seg.id}
+                        className="pixel-btn-pri flex items-center gap-1 px-3 py-1 text-[11px] disabled:opacity-50"
+                      >
+                        {busyId === seg.id && busyMode === "beta" ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3" />
+                        )}
+                        Re-Dub Line
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          seg.baseline_audio_url
+                            ? toggleAudio(baseKey, seg.baseline_audio_url)
+                            : handleRedub(seg, "baseline")
+                        }
+                        disabled={busyId === seg.id}
+                        className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                          isBasePlaying
+                            ? "border-[#131313] bg-[#8196F8] text-[#131313]"
+                            : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7] hover:bg-[#3133A3]"
+                        }`}
+                      >
+                        {busyId === seg.id && busyMode === "baseline" ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : isBasePlaying ? (
+                          <Pause className="h-3 w-3" />
+                        ) : (
+                          <GitCompare className="h-3 w-3 text-[#8196F8]" />
+                        )}
+                        {isBasePlaying
+                          ? "Pause Baseline"
+                          : seg.baseline_audio_url
+                          ? "Play Baseline"
+                          : "A/B Baseline"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Mini Waveform */}
+                  <MiniWaveform peaks={qa.waveform_peaks ?? []} color="#E96C2F" />
                 </div>
               </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  onClick={() => playUrl(seg.beta_audio_url)}
-                  disabled={!seg.beta_audio_url}
-                  className="pixel-btn-sec flex items-center gap-1 px-3 py-1 text-[11px] disabled:opacity-40"
-                >
-                  <Play className="h-3 w-3 text-[#E96C2F]" />
-                  Pro
-                </button>
-
-                <button
-                  onClick={() => handleRedub(seg, "beta")}
-                  disabled={busyId === seg.id}
-                  className="pixel-btn-pri flex items-center gap-1 px-3 py-1 text-[11px] disabled:opacity-50"
-                >
-                  {busyId === seg.id && busyMode === "beta" ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3 w-3" />
-                  )}
-                  Re-Dub Line
-                </button>
-
-                <button
-                  onClick={() =>
-                    seg.baseline_audio_url
-                      ? playUrl(seg.baseline_audio_url)
-                      : handleRedub(seg, "baseline")
-                  }
-                  disabled={busyId === seg.id}
-                  className="flex items-center gap-1 rounded-full border-2 border-[#8196F8] bg-[#22255A] px-3 py-1 text-[11px] font-semibold text-[#F1F1F7] transition hover:bg-[#3133A3] disabled:opacity-50"
-                >
-                  {busyId === seg.id && busyMode === "baseline" ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <GitCompare className="h-3 w-3 text-[#8196F8]" />
-                  )}
-                  {seg.baseline_audio_url ? "Play Baseline" : "A/B Baseline"}
-                </button>
-              </div>
-            </div>
-
-            {/* Mini Waveform */}
-            <div className="mt-2.5">
-              <MiniWaveform peaks={qa.waveform_peaks ?? []} color="#E96C2F" />
             </div>
           </div>
         );

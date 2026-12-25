@@ -1,0 +1,471 @@
+import React, { useEffect, useState } from "react";
+import { Check, Eye, EyeOff, HardDrive, KeyRound, Loader2, Trash2, X } from "lucide-react";
+import { api } from "../api/client";
+import type { AppSettings } from "../types";
+import { PixelIcon } from "./PixelIcon";
+import { PixelSelect } from "./PixelSelect";
+
+interface SettingsModalProps {
+  onClose: () => void;
+  onSaved: (updated: AppSettings) => void;
+}
+
+function fmtBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedOk, setSavedOk] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Editable form state
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [dryRun, setDryRun] = useState(true);
+  const [maxLiveCalls, setMaxLiveCalls] = useState(25);
+  const [sttModel, setSttModel] = useState("saaras:v4");
+  const [llmModel, setLlmModel] = useState("sarvam-105b");
+  const [baselineModel, setBaselineModel] = useState("bulbul:v4-flash");
+  const [enableStreaming, setEnableStreaming] = useState(false);
+  const [ttsTimeout, setTtsTimeout] = useState(90);
+  const [sttTimeout, setSttTimeout] = useState(60);
+  const [llmTimeout, setLlmTimeout] = useState(90);
+  const [concurrency, setConcurrency] = useState(3);
+
+  const hydrate = (s: AppSettings) => {
+    setSettings(s);
+    setDryRun(s.dry_run);
+    setMaxLiveCalls(s.max_live_api_calls);
+    setSttModel(s.sarvam_stt_model);
+    setLlmModel(s.sarvam_llm_model);
+    setBaselineModel(s.sarvam_tts_baseline_model);
+    setEnableStreaming(s.enable_pro_streaming);
+    setTtsTimeout(s.sarvam_tts_timeout_sec);
+    setSttTimeout(s.sarvam_stt_timeout_sec);
+    setLlmTimeout(s.sarvam_llm_timeout_sec);
+    setConcurrency(s.tts_max_concurrency);
+  };
+
+  useEffect(() => {
+    api
+      .getSettings()
+      .then(hydrate)
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load settings"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSaving(true);
+    try {
+      const updated = await api.updateSettings({
+        sarvam_api_key: apiKeyInput.trim() ? apiKeyInput.trim() : undefined,
+        dry_run: dryRun,
+        max_live_api_calls: Number(maxLiveCalls),
+        sarvam_stt_model: sttModel,
+        sarvam_llm_model: llmModel,
+        sarvam_tts_baseline_model: baselineModel,
+        enable_pro_streaming: enableStreaming,
+        sarvam_tts_timeout_sec: Number(ttsTimeout),
+        sarvam_stt_timeout_sec: Number(sttTimeout),
+        sarvam_llm_timeout_sec: Number(llmTimeout),
+        tts_max_concurrency: Number(concurrency),
+      });
+      hydrate(updated);
+      setApiKeyInput("");
+      setShowKey(false);
+      setSavedOk(true);
+      onSaved(updated);
+      window.setTimeout(() => setSavedOk(false), 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearKey = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      const updated = await api.updateSettings({ clear_api_key: true });
+      hydrate(updated);
+      setApiKeyInput("");
+      onSaved(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear key");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <form
+        onSubmit={handleSave}
+        className="pixel-modal pixel-drop-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#8196F8]">
+              <PixelIcon kind="sliders" className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
+                SERVER-SIDE · .ENV (0600)
+              </div>
+              <h3 className="text-base font-bold text-[#F1F1F7]">Studio Settings</h3>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          {error && (
+            <div className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-3 py-2 text-xs text-[#FF8A80]">
+              {error}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#A6A9C8]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#E96C2F]" />
+              Loading settings...
+            </div>
+          ) : (
+            <>
+              {/* 1. API Key & Credit Safety */}
+              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="h-4 w-4 text-[#E96C2F]" />
+                    <span className="font-pixel text-[10px] uppercase text-[#E96C2F]">
+                      API Key &amp; Credit Guard
+                    </span>
+                  </div>
+                  <span
+                    className={`font-pixel rounded-[4px] border px-2 py-0.5 text-[9px] uppercase ${
+                      settings?.has_api_key
+                        ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
+                        : "border-[#FF8A80] bg-[#2D1622] text-[#FF8A80]"
+                    }`}
+                  >
+                    {settings?.has_api_key
+                      ? `SET ${settings.api_key_hint}`
+                      : "KEY MISSING"}
+                  </span>
+                </div>
+
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={showKey ? "text" : "password"}
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      autoComplete="off"
+                      placeholder={
+                        settings?.has_api_key
+                          ? "Enter new SARVAM_API_KEY to replace..."
+                          : "Paste SARVAM_API_KEY (stored in .env only)"
+                      }
+                      className="pixel-select w-full py-2 pl-3 pr-9 text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/60"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((s) => !s)}
+                      title={showKey ? "Hide key" : "Show key"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A6A9C8] hover:text-[#F1F1F7]"
+                    >
+                      {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {settings?.has_api_key && (
+                    <button
+                      type="button"
+                      onClick={handleClearKey}
+                      disabled={saving}
+                      title="Clear saved API key"
+                      className="flex shrink-0 items-center gap-1 rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] px-3 text-xs font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80] disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#A6A9C8]">
+                  Saved only in server-side <code className="text-[#F1F1F7]">.env</code> (<code className="text-[#F1F1F7]">0600</code>). Never returned to the browser, logs, cURL repros, or <code className="text-[#F1F1F7]">FEEDBACK.md</code>.
+                </p>
+
+                <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                  {/* DRY RUN toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setDryRun((v) => !v)}
+                    className={`flex items-center justify-between rounded-[6px] border-2 px-3 py-2 text-left transition ${
+                      dryRun
+                        ? "border-[#6FD39C] bg-[#13262B]"
+                        : "border-[#E96C2F] bg-[#211B3F]"
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-[#F1F1F7]">
+                        {dryRun ? "DRY RUN (0 Credits)" : "LIVE API Mode"}
+                      </div>
+                      <div className="text-[10px] text-[#A6A9C8]">
+                        {dryRun ? "Local mocks only" : "Uses real Sarvam credits"}
+                      </div>
+                    </div>
+                    <span
+                      className={`flex h-5 w-9 items-center rounded-full border border-[#131313] p-0.5 transition ${
+                        dryRun ? "justify-start bg-[#2A2D55]" : "justify-end bg-[#E96C2F]"
+                      }`}
+                    >
+                      <span className="h-3.5 w-3.5 rounded-full bg-[#F1F1F7]" />
+                    </span>
+                  </button>
+
+                  {/* Max live calls */}
+                  <label className="flex flex-col gap-1">
+                    <span className="flex items-center justify-between text-[11px] font-medium text-[#A6A9C8]">
+                      <span>Max Live API Calls Cap</span>
+                      <span className="font-mono text-[#FFB053]">
+                        {settings?.ledger.live_calls ?? 0} used
+                      </span>
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={maxLiveCalls}
+                      onChange={(e) => setMaxLiveCalls(Number(e.target.value))}
+                      className="pixel-select w-full px-3 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              {/* 2. Models */}
+              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+                <div className="font-pixel text-[10px] uppercase text-[#8196F8]">
+                  Sarvam Model Stack
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#A6A9C8]">STT Model</span>
+                    <PixelSelect
+                      ariaLabel="STT Model"
+                      value={sttModel}
+                      onChange={setSttModel}
+                      size="sm"
+                      options={(settings?.options.stt_models ?? ["saaras:v4", "saaras:v3"]).map(
+                        (m) => ({ value: m, label: m })
+                      )}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#A6A9C8]">LLM Model</span>
+                    <PixelSelect
+                      ariaLabel="LLM Model"
+                      value={llmModel}
+                      onChange={setLlmModel}
+                      size="sm"
+                      menuMinWidth={220}
+                      options={(
+                        settings?.options.llm_models ?? ["sarvam-105b", "sarvam-105b-conversations"]
+                      ).map((m) => ({
+                        value: m,
+                        label: m,
+                        hint:
+                          m === "sarvam-105b"
+                            ? "Flagship (reasoning_effort=none)"
+                            : "Dialogue-tuned, fast",
+                      }))}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#A6A9C8]">Baseline TTS</span>
+                    <PixelSelect
+                      ariaLabel="Baseline TTS Model"
+                      value={baselineModel}
+                      onChange={setBaselineModel}
+                      size="sm"
+                      align="right"
+                      options={(
+                        settings?.options.tts_baseline_models ?? ["bulbul:v4-flash", "bulbul:v3"]
+                      ).map((m) => ({ value: m, label: m }))}
+                    />
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-[6px] border border-[#2A2D55] bg-[#181A3A] px-3 py-2 text-xs">
+                  <div>
+                    <div className="font-semibold text-[#F1F1F7]">
+                      Enable <code className="text-[#E96C2F]">bulbul:v4-pro</code> HTTP Streaming
+                    </div>
+                    <div className="text-[10px] text-[#A6A9C8]">
+                      Uses <code>/text-to-speech/stream</code> (only if enabled on your account)
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEnableStreaming((v) => !v)}
+                    aria-pressed={enableStreaming}
+                    className={`flex h-5 w-9 shrink-0 items-center rounded-full border border-[#131313] p-0.5 transition ${
+                      enableStreaming ? "justify-end bg-[#E96C2F]" : "justify-start bg-[#2A2D55]"
+                    }`}
+                  >
+                    <span className="h-3.5 w-3.5 rounded-full bg-[#F1F1F7]" />
+                  </button>
+                </label>
+              </section>
+
+              {/* 3. Timeouts & Concurrency */}
+              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+                <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                  Timeouts &amp; Concurrency
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                    TTS Timeout (s)
+                    <input
+                      type="number"
+                      min={10}
+                      max={300}
+                      value={ttsTimeout}
+                      onChange={(e) => setTtsTimeout(Number(e.target.value))}
+                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                    STT Timeout (s)
+                    <input
+                      type="number"
+                      min={10}
+                      max={300}
+                      value={sttTimeout}
+                      onChange={(e) => setSttTimeout(Number(e.target.value))}
+                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                    LLM Timeout (s)
+                    <input
+                      type="number"
+                      min={10}
+                      max={300}
+                      value={llmTimeout}
+                      onChange={(e) => setLlmTimeout(Number(e.target.value))}
+                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                    TTS Parallelism
+                    <input
+                      type="number"
+                      min={1}
+                      max={8}
+                      value={concurrency}
+                      onChange={(e) => setConcurrency(Number(e.target.value))}
+                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              {/* 4. Local Storage Breakdown */}
+              {settings?.storage && (
+                <section className="rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3.5">
+                  <div className="mb-2 flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 font-semibold text-[#F1F1F7]">
+                      <HardDrive className="h-3.5 w-3.5 text-[#6FD39C]" />
+                      Local Data Usage
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[#6FD39C]">
+                      {fmtBytes(settings.storage.total_bytes)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                      <div className="text-[#A6A9C8]">Uploads</div>
+                      <div className="font-mono text-[#F1F1F7]">
+                        {fmtBytes(settings.storage.uploads_bytes)}
+                      </div>
+                    </div>
+                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                      <div className="text-[#A6A9C8]">Audio Cache</div>
+                      <div className="font-mono text-[#F1F1F7]">
+                        {fmtBytes(settings.storage.audio_cache_bytes)}
+                      </div>
+                    </div>
+                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                      <div className="text-[#A6A9C8]">Exports</div>
+                      <div className="font-mono text-[#F1F1F7]">
+                        {fmtBytes(settings.storage.exports_bytes)}
+                      </div>
+                    </div>
+                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                      <div className="text-[#A6A9C8]">SQLite DB</div>
+                      <div className="font-mono text-[#F1F1F7]">
+                        {fmtBytes(settings.storage.db_bytes)}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2.5 border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="pixel-btn-sec px-4 py-1.5 text-xs"
+          >
+            Close
+          </button>
+          <button
+            type="submit"
+            disabled={loading || saving}
+            className="pixel-btn-pri flex items-center gap-1.5 px-5 py-1.5 text-xs disabled:opacity-50"
+          >
+            {saving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : savedOk ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : null}
+            {savedOk ? "Saved!" : "Save Settings"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

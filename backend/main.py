@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -14,6 +16,7 @@ import aiosqlite
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
 
 from backend.adapters.sarvam_tts import format_tagged_text
 from backend.config import (
@@ -573,3 +576,168 @@ async def download_feedback_report() -> FileResponse:
     settings = get_settings()
     path = await generate_feedback_markdown(settings)
     return FileResponse(path, media_type="text/markdown", filename="FEEDBACK.md")
+
+
+# ---------------------------------------------------------------------------
+# Settings management (writes .env atomically with 0600 perms; NEVER returns raw key)
+# ---------------------------------------------------------------------------
+
+class SettingsUpdateRequest(BaseModel):
+    sarvam_api_key: Optional[str] = None
+    clear_api_key: bool = False
+    dry_run: Optional[bool] = None
+    max_live_api_calls: Optional[int] = Field(default=None, ge=1, le=500)
+    sarvam_stt_model: Optional[str] = None
+    sarvam_llm_model: Optional[str] = None
+    sarvam_tts_beta_model: Optional[str] = None
+    sarvam_tts_baseline_model: Optional[str] = None
+    sarvam_tts_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
+    sarvam_stt_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
+    sarvam_llm_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
+    tts_max_concurrency: Optional[int] = Field(default=None, ge=1, le=8)
+    enable_pro_streaming: Optional[bool] = None
+
+
+def _dir_size_bytes(path: Path) -> int:
+    if not path.exists():
+        return 0
+    if path.is_file():
+        return path.stat().st_size
+    total = 0
+    for f in path.rglob("*"):
+        if f.is_file():
+            try:
+                total += f.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def _mask_api_key(key: str) -> str:
+    if not key or "your_sarvam" in key:
+        return ""
+    if len(key) <= 6:
+        return "••••••"
+    return f"••••••{key[-4:]}"
+
+
+def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
+    lines: List[str] = []
+    if env_path.exists():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    seen = set()
+    new_lines: List[str] = []
+    for line in lines:
+        m = re.match(r"^([A-Z0-9_]+)=(.*)$", line)
+        if m and m.group(1) in updates:
+            k = m.group(1)
+            new_lines.append(f"{k}={updates[k]}")
+            seen.add(k)
+        else:
+            new_lines.append(line)
+    for k, v in updates.items():
+        if k not in seen:
+            new_lines.append(f"{k}={v}")
+    tmp_path = env_path.with_suffix(".env.tmp")
+    tmp_path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
+    os.chmod(tmp_path, 0o600)
+    os.replace(tmp_path, env_path)
+    os.chmod(env_path, 0o600)
+
+
+async def _build_settings_response() -> Dict[str, Any]:
+    settings = get_settings()
+    key = settings.sarvam_api_key or ""
+    has_key = bool(key and "your_sarvam" not in key)
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, settings.max_live_api_calls)
+    ledger = await cache.ledger_summary()
+    uploads_b = _dir_size_bytes(settings.uploads_dir)
+    audio_b = _dir_size_bytes(settings.cache_audio_dir)
+    exports_b = _dir_size_bytes(settings.exports_dir)
+    db_b = _dir_size_bytes(settings.db_path)
+    return {
+        "has_api_key": has_key,
+        "api_key_hint": _mask_api_key(key),
+        "dry_run": settings.dry_run,
+        "max_live_api_calls": settings.max_live_api_calls,
+        "sarvam_base_url": settings.sarvam_base_url,
+        "sarvam_stt_model": settings.sarvam_stt_model,
+        "sarvam_llm_model": settings.sarvam_llm_model,
+        "sarvam_tts_beta_model": settings.sarvam_tts_beta_model,
+        "sarvam_tts_baseline_model": settings.sarvam_tts_baseline_model,
+        "sarvam_tts_timeout_sec": settings.sarvam_tts_timeout_sec,
+        "sarvam_stt_timeout_sec": settings.sarvam_stt_timeout_sec,
+        "sarvam_llm_timeout_sec": settings.sarvam_llm_timeout_sec,
+        "tts_max_concurrency": settings.tts_max_concurrency,
+        "enable_pro_streaming": settings.enable_pro_streaming,
+        "ledger": ledger,
+        "storage": {
+            "uploads_bytes": uploads_b,
+            "audio_cache_bytes": audio_b,
+            "exports_bytes": exports_b,
+            "db_bytes": db_b,
+            "total_bytes": uploads_b + audio_b + exports_b + db_b,
+        },
+        "options": {
+            "stt_models": ["saaras:v4", "saaras:v3"],
+            "llm_models": ["sarvam-105b", "sarvam-105b-conversations"],
+            "tts_beta_models": ["bulbul:v4-pro"],
+            "tts_baseline_models": ["bulbul:v4-flash", "bulbul:v3"],
+        },
+    }
+
+
+@app.get("/api/settings")
+async def get_app_settings() -> Dict[str, Any]:
+    return await _build_settings_response()
+
+
+@app.put("/api/settings")
+async def update_app_settings(body: SettingsUpdateRequest) -> Dict[str, Any]:
+    settings = get_settings()
+    env_path = settings.project_root / ".env"
+    updates: Dict[str, str] = {}
+
+    if body.clear_api_key:
+        updates["SARVAM_API_KEY"] = ""
+    elif body.sarvam_api_key is not None and body.sarvam_api_key.strip():
+        updates["SARVAM_API_KEY"] = body.sarvam_api_key.strip()
+
+    if body.dry_run is not None:
+        updates["DRY_RUN"] = "true" if body.dry_run else "false"
+    if body.max_live_api_calls is not None:
+        updates["MAX_LIVE_API_CALLS"] = str(int(body.max_live_api_calls))
+    if body.sarvam_stt_model is not None:
+        if body.sarvam_stt_model not in ("saaras:v4", "saaras:v3"):
+            raise HTTPException(status_code=400, detail="Unsupported STT model.")
+        updates["SARVAM_STT_MODEL"] = body.sarvam_stt_model
+    if body.sarvam_llm_model is not None:
+        if body.sarvam_llm_model not in ("sarvam-105b", "sarvam-105b-conversations"):
+            raise HTTPException(status_code=400, detail="Unsupported LLM model.")
+        updates["SARVAM_LLM_MODEL"] = body.sarvam_llm_model
+    if body.sarvam_tts_beta_model is not None:
+        if body.sarvam_tts_beta_model != "bulbul:v4-pro":
+            raise HTTPException(status_code=400, detail="Unsupported Pro TTS model.")
+        updates["SARVAM_TTS_BETA_MODEL"] = body.sarvam_tts_beta_model
+    if body.sarvam_tts_baseline_model is not None:
+        if body.sarvam_tts_baseline_model not in ("bulbul:v4-flash", "bulbul:v3"):
+            raise HTTPException(status_code=400, detail="Unsupported baseline TTS model.")
+        updates["SARVAM_TTS_BASELINE_MODEL"] = body.sarvam_tts_baseline_model
+    if body.sarvam_tts_timeout_sec is not None:
+        updates["SARVAM_TTS_TIMEOUT_SEC"] = str(int(body.sarvam_tts_timeout_sec))
+    if body.sarvam_stt_timeout_sec is not None:
+        updates["SARVAM_STT_TIMEOUT_SEC"] = str(int(body.sarvam_stt_timeout_sec))
+    if body.sarvam_llm_timeout_sec is not None:
+        updates["SARVAM_LLM_TIMEOUT_SEC"] = str(int(body.sarvam_llm_timeout_sec))
+    if body.tts_max_concurrency is not None:
+        updates["TTS_MAX_CONCURRENCY"] = str(int(body.tts_max_concurrency))
+    if body.enable_pro_streaming is not None:
+        updates["ENABLE_PRO_STREAMING"] = "true" if body.enable_pro_streaming else "false"
+
+    if updates:
+        _write_env_updates(env_path, updates)
+        for k, v in updates.items():
+            os.environ[k] = v
+        get_settings.cache_clear()
+
+    return await _build_settings_response()

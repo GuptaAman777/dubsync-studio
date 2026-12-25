@@ -104,6 +104,17 @@ export interface Segment {
   char_count: number;
 }
 
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  target_language: string;
+  localization_style: string;
+  status: "uploaded" | "processing" | "completed" | "error";
+  progress_pct: number;
+  duration_ms: number;
+  created_at: string;
+}
+
 export interface Project {
   id: string;
   title: string;
@@ -187,4 +198,51 @@ export interface BugTicket {
   audio_path: string | null;
   qa_snapshot: Record<string, unknown>;
   created_at: string;
+}
+
+export interface AppSettings {
+  has_api_key: boolean;
+  api_key_hint: string;
+  dry_run: boolean;
+  max_live_api_calls: number;
+  sarvam_base_url: string;
+  sarvam_stt_model: string;
+  sarvam_llm_model: string;
+  sarvam_tts_beta_model: string;
+  sarvam_tts_baseline_model: string;
+  sarvam_tts_timeout_sec: number;
+  sarvam_stt_timeout_sec: number;
+  sarvam_llm_timeout_sec: number;
+  tts_max_concurrency: number;
+  enable_pro_streaming: boolean;
+  ledger: LedgerSummary;
+  storage: {
+    uploads_bytes: number;
+    audio_cache_bytes: number;
+    exports_bytes: number;
+    db_bytes: number;
+    total_bytes: number;
+  };
+  options: {
+    stt_models: string[];
+    llm_models: string[];
+    tts_beta_models: string[];
+    tts_baseline_models: string[];
+  };
+}
+
+export interface SettingsUpdatePayload {
+  sarvam_api_key?: string;
+  clear_api_key?: boolean;
+  dry_run?: boolean;
+  max_live_api_calls?: number;
+  sarvam_stt_model?: string;
+  sarvam_llm_model?: string;
+  sarvam_tts_beta_model?: string;
+  sarvam_tts_baseline_model?: string;
+  sarvam_tts_timeout_sec?: number;
+  sarvam_stt_timeout_sec?: number;
+  sarvam_llm_timeout_sec?: number;
+  tts_max_concurrency?: number;
+  enable_pro_streaming?: boolean;
 }
