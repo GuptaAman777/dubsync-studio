@@ -12,6 +12,7 @@ from typing import Any, Dict, Optional
 import aiosqlite
 
 from backend.config import get_settings, sanitize_secret
+from backend.db.database import open_db
 
 
 class LiveBudgetExceededError(RuntimeError):
@@ -82,7 +83,7 @@ class RequestCache:
 
     async def get(self, cache_key: str) -> Optional[CacheEntry]:
         scoped = self._scope_key(cache_key)
-        async with aiosqlite.connect(str(self.db_path)) as db:
+        async with open_db(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 "SELECT * FROM api_cache WHERE cache_key = ? AND owner_id = ?",
@@ -146,7 +147,7 @@ class RequestCache:
         }
         now = datetime.now(timezone.utc).isoformat()
 
-        async with aiosqlite.connect(str(self.db_path)) as db:
+        async with open_db(self.db_path) as db:
             await db.execute(
                 """
                 INSERT OR REPLACE INTO api_cache (
@@ -198,7 +199,7 @@ class RequestCache:
         )
 
     async def count_live_calls(self) -> int:
-        async with aiosqlite.connect(str(self.db_path)) as db:
+        async with open_db(self.db_path) as db:
             cur = await db.execute(
                 "SELECT COUNT(*) FROM credit_ledger WHERE owner_id = ? AND cache_hit = 0 AND is_mock = 0",
                 (self.owner_id,),
@@ -218,7 +219,7 @@ class RequestCache:
         self, *, product: str, model: str, cache_hit: bool, is_mock: bool
     ) -> None:
         now = datetime.now(timezone.utc).isoformat()
-        async with aiosqlite.connect(str(self.db_path)) as db:
+        async with open_db(self.db_path) as db:
             await db.execute(
                 "INSERT INTO credit_ledger (owner_id, product, model, cache_hit, is_mock, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
@@ -227,7 +228,7 @@ class RequestCache:
             await db.commit()
 
     async def ledger_summary(self) -> Dict[str, Any]:
-        async with aiosqlite.connect(str(self.db_path)) as db:
+        async with open_db(self.db_path) as db:
             cur = await db.execute(
                 """
                 SELECT

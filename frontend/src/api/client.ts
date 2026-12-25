@@ -10,17 +10,53 @@ import type {
   TelemetrySummary,
 } from "../types";
 
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+function formatErrorDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const rec = item as { loc?: unknown[]; msg?: unknown };
+          const loc = Array.isArray(rec.loc) ? rec.loc.filter((x) => x !== "body").join(".") : "";
+          const msg = typeof rec.msg === "string" ? rec.msg : JSON.stringify(item);
+          return loc ? `${loc}: ${msg}` : msg;
+        }
+        return String(item);
+      })
+      .join("; ");
+  }
+  return JSON.stringify(detail);
+}
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try {
-      const data = await res.json();
-      msg = data.detail || JSON.stringify(data);
-    } catch {
-      msg = await res.text();
+    const raw = await res.text();
+    let msg = raw.trim() || `HTTP ${res.status}`;
+    if (raw.trim()) {
+      try {
+        const data = JSON.parse(raw) as { detail?: unknown };
+        if (data && typeof data === "object" && "detail" in data && data.detail !== undefined) {
+          msg = formatErrorDetail(data.detail);
+        } else {
+          msg = JSON.stringify(data);
+        }
+      } catch {
+        // plain-text or HTML error page (e.g. 502/504)
+        msg = raw.slice(0, 300).trim() || `HTTP ${res.status}`;
+      }
     }
-    throw new Error(msg);
+    throw new ApiError(res.status, msg);
   }
   return (await res.json()) as T;
 }
@@ -30,7 +66,8 @@ export const api = {
   catalog: () => req<ConfigCatalog>("/api/config/catalog"),
   telemetry: () => req<TelemetrySummary>("/api/telemetry"),
   listProjects: () => req<ProjectSummary[]>("/api/projects"),
-  getProject: (id: string) => req<Project>(`/api/projects/${id}`),
+  getProject: (id: string, signal?: AbortSignal) =>
+    req<Project>(`/api/projects/${id}`, signal ? { signal } : undefined),
   deleteProject: (id: string) =>
     req<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
   wipeSession: () =>

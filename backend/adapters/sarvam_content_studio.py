@@ -20,6 +20,7 @@ import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urljoin, urlparse
 
 import aiosqlite
 import httpx
@@ -27,6 +28,7 @@ import httpx
 from backend.config import Settings, get_settings
 from backend.core.cache import LiveBudgetExceededError, RequestCache
 from backend.core.media_engine import extract_compact_audio, mux_video_with_audio
+from backend.db.database import open_db
 
 CONTENT_STUDIO_POLL_INTERVAL_SEC = 3.0
 CONTENT_STUDIO_MAX_WAIT_SEC = 600.0
@@ -164,6 +166,46 @@ def estimate_dubbing_costs(
     }
 
 
+def _validate_https_url(url: str, *, label: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise RuntimeError(f"Refusing unsafe Content Studio {label} URL (HTTPS required).")
+    return url
+
+
+def _is_same_origin(url: str, base_url: str) -> bool:
+    p_url = urlparse(url)
+    p_base = urlparse(base_url)
+    return (
+        p_url.scheme.lower() == p_base.scheme.lower()
+        and p_url.netloc.lower() == p_base.netloc.lower()
+    )
+
+
+async def _safe_get_export(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    base_url: str,
+    api_key: str,
+    max_redirects: int = 5,
+) -> httpx.Response:
+    """GET signed export URL without ever leaking api-subscription-key across origins/redirects."""
+    current = _validate_https_url(url, label="download")
+    for _ in range(max_redirects + 1):
+        headers = {"api-subscription-key": api_key} if _is_same_origin(current, base_url) else {}
+        resp = await client.get(current, headers=headers, follow_redirects=False)
+        if resp.status_code in (301, 302, 303, 307, 308):
+            location = resp.headers.get("location")
+            if not location:
+                return resp
+            next_url = urljoin(current, location)
+            current = _validate_https_url(next_url, label="redirect")
+            continue
+        return resp
+    raise RuntimeError("Content Studio export download exceeded maximum redirect count.")
+
+
 def _extract_data(body: Dict[str, Any]) -> Dict[str, Any]:
     nested = body.get("data")
     return nested if isinstance(nested, dict) else body
@@ -194,7 +236,7 @@ class SarvamContentStudioAdapter:
             sets.append("cs_mode=?")
             vals.append(mode)
         vals.append(project_id)
-        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+        async with open_db(self.settings.db_path) as db:
             await db.execute(f"UPDATE projects SET {', '.join(sets)} WHERE id=?", vals)
             await db.commit()
 
@@ -214,7 +256,7 @@ class SarvamContentStudioAdapter:
         mode = "video" if input_mode == "video" else "audio"
         temp_m4a: Optional[Path] = None
         try:
-            async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            async with open_db(self.settings.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
                 row = await cur.fetchone()
@@ -284,7 +326,7 @@ class SarvamContentStudioAdapter:
                 await self.cache.record_ledger(
                     product="content_studio", model=f"dubbing-api-{mode}", cache_hit=False, is_mock=True
                 )
-                async with aiosqlite.connect(str(self.settings.db_path)) as db:
+                async with open_db(self.settings.db_path) as db:
                     await db.execute(
                         """
                         UPDATE projects
@@ -376,6 +418,7 @@ class SarvamContentStudioAdapter:
                     )
 
                 # Step 2: Upload raw media bytes directly to signed upload_url (never leak API key!)
+                _validate_https_url(upload_url, label="upload")
                 size_mb = upload_path.stat().st_size / (1024 * 1024)
                 await self._set_cs_progress(
                     project_id,
@@ -386,10 +429,13 @@ class SarvamContentStudioAdapter:
                     job_id=job_id,
                 )
                 put_headers = {"Content-Type": upload_mime}
-                if "blob.core.windows.net" in upload_url:
+                upload_host = (urlparse(upload_url).hostname or "").lower()
+                if upload_host.endswith(".blob.core.windows.net"):
                     put_headers["x-ms-blob-type"] = "BlockBlob"
                 media_bytes = upload_path.read_bytes()
-                r_put = await client.put(upload_url, headers=put_headers, content=media_bytes)
+                r_put = await client.put(
+                    upload_url, headers=put_headers, content=media_bytes, follow_redirects=False
+                )
                 if r_put.status_code >= 400:
                     raise RuntimeError(
                         f"Content Studio media upload failed (HTTP {r_put.status_code}): {r_put.text[:300]}"
@@ -498,12 +544,12 @@ class SarvamContentStudioAdapter:
                         continue
                     etype = e.get("export_type")
                     dl_url = str(e["download_url"])
-                    dl_headers = (
-                        {"api-subscription-key": self.settings.sarvam_api_key}
-                        if dl_url.startswith(base_url)
-                        else {}
+                    r_dl = await _safe_get_export(
+                        client,
+                        dl_url,
+                        base_url=base_url,
+                        api_key=self.settings.sarvam_api_key,
                     )
-                    r_dl = await client.get(dl_url, headers=dl_headers, follow_redirects=True)
                     if r_dl.status_code >= 400:
                         continue
                     if etype == "video" and not saved_mp4:
@@ -536,7 +582,7 @@ class SarvamContentStudioAdapter:
                         f"Content Studio finished, but no {primary_export} export URL was available yet."
                     )
 
-                async with aiosqlite.connect(str(self.settings.db_path)) as db:
+                async with open_db(self.settings.db_path) as db:
                     await db.execute(
                         """
                         UPDATE projects

@@ -80,12 +80,21 @@ export function SettingsModal({
     setSessionTtlHours(s.session_ttl_hours ?? 0);
   };
 
-  useEffect(() => {
+  const loadSettings = () => {
+    setLoading(true);
+    setError(null);
     api
       .getSettings()
       .then(hydrate)
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load settings"))
+      .catch((e) => {
+        setSettings(null);
+        setError(e instanceof Error ? e.message : "Failed to load settings");
+      })
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadSettings();
   }, []);
 
   useEffect(() => {
@@ -215,6 +224,19 @@ export function SettingsModal({
             <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#A6A9C8]">
               <Loader2 className="h-4 w-4 animate-spin text-[#E96C2F]" />
               Loading settings...
+            </div>
+          ) : !settings ? (
+            <div className="flex flex-col items-center justify-center gap-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 px-6 py-10 text-center">
+              <p className="text-xs text-[#A6A9C8]">
+                Could not load current settings, so saving is disabled to prevent overwriting your saved configuration.
+              </p>
+              <button
+                type="button"
+                onClick={loadSettings}
+                className="pixel-btn-sec px-4 py-1.5 text-xs"
+              >
+                Retry Loading Settings
+              </button>
             </div>
           ) : (
             <>
@@ -789,7 +811,7 @@ export function SettingsModal({
           </button>
           <button
             type="submit"
-            disabled={loading || saving}
+            disabled={loading || saving || !settings}
             className="pixel-btn-pri flex items-center gap-1.5 px-5 py-1.5 text-xs disabled:opacity-50"
           >
             {saving ? (

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
-import { api } from "./api/client";
+import { ApiError, api } from "./api/client";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
 import { ContentStudioCard, type ContentStudioRunOptions } from "./components/ContentStudioCard";
 import { DualVideoPlayer } from "./components/DualVideoPlayer";
@@ -39,11 +39,33 @@ function readInitialTabs(): TabItem[] {
   try {
     const raw = window.localStorage.getItem(TABS_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as TabItem[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const seen = new Set<string>();
+        const valid: TabItem[] = [];
+        for (const item of parsed) {
+          if (!item || typeof item !== "object") continue;
+          const rec = item as Record<string, unknown>;
+          if (typeof rec.id !== "string" || !rec.id.trim() || seen.has(rec.id)) continue;
+          const kind = rec.kind === "project" ? "project" : rec.kind === "home" ? "home" : null;
+          if (!kind) continue;
+          if (kind === "project" && (typeof rec.projectId !== "string" || !rec.projectId.trim())) {
+            continue;
+          }
+          if (rec.customTitle !== undefined && typeof rec.customTitle !== "string") continue;
+          seen.add(rec.id);
+          valid.push({
+            id: rec.id,
+            kind,
+            projectId: kind === "project" ? (rec.projectId as string) : undefined,
+            customTitle: typeof rec.customTitle === "string" ? rec.customTitle : undefined,
+          });
+        }
+        if (valid.length > 0) return valid;
+      }
     }
   } catch {
-    // ignore storage errors
+    // ignore storage errors / corrupt JSON
   }
   return [makeHomeTab()];
 }
@@ -94,6 +116,10 @@ export default function App() {
   const [xrayOpen, setXrayOpen] = useState(false);
   const [flagSegment, setFlagSegment] = useState<Segment | null>(null);
   const [warnDismissed, setWarnDismissed] = useState(false);
+  const deletedIdsRef = useRef<Set<string>>(new Set());
+  const wipeEpochRef = useRef(0);
+  const projectsRef = useRef<Record<string, Project>>({});
+  projectsRef.current = projectsById;
 
   const activeTabObj = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? tabs[0],
@@ -223,37 +249,85 @@ export default function App() {
   }, [activeProjectId, projectsById, activeTabId]);
 
   // Poll processing job progress across open tabs (main pipeline + opt-in Content Studio)
-  useEffect(() => {
-    const processingIds = Object.values(projectsById)
-      .filter((p) => p.status === "processing" || p.cs_status === "processing")
-      .map((p) => p.id);
-    if (processingIds.length === 0) return;
+  const processingIdsKey = useMemo(
+    () =>
+      Object.values(projectsById)
+        .filter((p) => p.status === "processing" || p.cs_status === "processing")
+        .map((p) => p.id)
+        .sort()
+        .join(","),
+    [projectsById]
+  );
 
-    const timer = setInterval(async () => {
-      try {
-        const updates = await Promise.all(processingIds.map((id) => api.getProject(id)));
-        const anyFinished = updates.some((u) => {
-          const prev = projectsById[u.id];
-          const mainDone = prev?.status === "processing" && u.status !== "processing";
-          const csDone = prev?.cs_status === "processing" && u.cs_status !== "processing";
-          return mainDone || csDone;
-        });
+  useEffect(() => {
+    if (!processingIdsKey) return;
+    const processingIds = processingIdsKey.split(",");
+    let cancelled = false;
+    let timer: number | null = null;
+    const controller = new AbortController();
+
+    const tick = async () => {
+      const startEpoch = wipeEpochRef.current;
+      const results = await Promise.allSettled(
+        processingIds.map((id) => api.getProject(id, controller.signal))
+      );
+      if (cancelled || wipeEpochRef.current !== startEpoch) return;
+
+      const updated: Project[] = [];
+      const goneIds: string[] = [];
+      results.forEach((res, idx) => {
+        const id = processingIds[idx];
+        if (deletedIdsRef.current.has(id)) return;
+        if (res.status === "fulfilled") {
+          updated.push(res.value);
+        } else if (res.reason instanceof ApiError && res.reason.status === 404) {
+          goneIds.push(id);
+        }
+      });
+
+      let anyFinished = goneIds.length > 0;
+      if (updated.length > 0) {
+        const curMap = projectsRef.current;
+        for (const u of updated) {
+          const prev = curMap[u.id];
+          if (!prev) continue;
+          const mainDone = prev.status === "processing" && u.status !== "processing";
+          const csDone = prev.cs_status === "processing" && u.cs_status !== "processing";
+          if (mainDone || csDone) anyFinished = true;
+        }
+      }
+
+      if (updated.length > 0 || goneIds.length > 0) {
         setProjectsById((prev) => {
           const next = { ...prev };
-          for (const u of updates) {
+          for (const id of goneIds) {
+            delete next[id];
+          }
+          for (const u of updated) {
+            if (deletedIdsRef.current.has(u.id)) continue;
+            // Don't resurrect an entry already removed by delete/wipe
+            if (!prev[u.id]) continue;
             next[u.id] = u;
           }
           return next;
         });
-        if (anyFinished) {
-          void refreshMeta();
-        }
-      } catch {
-        // ignore poll error
       }
-    }, 600);
-    return () => clearInterval(timer);
-  }, [projectsById, refreshMeta]);
+
+      if (anyFinished) {
+        void refreshMeta();
+      }
+      if (!cancelled) {
+        timer = window.setTimeout(() => void tick(), 600);
+      }
+    };
+
+    timer = window.setTimeout(() => void tick(), 600);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [processingIdsKey, refreshMeta]);
 
   const stopAllAudio = useCallback(() => {
     setVideoPauseSignal((n) => n + 1);
@@ -370,6 +444,7 @@ export default function App() {
     stopAllAudio();
     try {
       await api.deleteProject(id);
+      deletedIdsRef.current.add(id);
       setProjectsById((prev) => {
         const next = { ...prev };
         delete next[id];
@@ -399,6 +474,8 @@ export default function App() {
     stopAllAudio();
     try {
       await api.wipeSession();
+      wipeEpochRef.current += 1;
+      deletedIdsRef.current.clear();
       const fresh = makeHomeTab();
       setProjectsById({});
       setSavedProjects([]);

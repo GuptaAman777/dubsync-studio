@@ -25,6 +25,7 @@ from backend.core.media_engine import (
     mux_video_with_audio,
 )
 from backend.core.segment_pipeline import SegmentPipeline
+from backend.db.database import open_db
 
 
 class JobRunner:
@@ -41,7 +42,7 @@ class JobRunner:
         pct: int,
         error: Optional[str] = None,
     ) -> None:
-        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+        async with open_db(self.settings.db_path) as db:
             await db.execute(
                 "UPDATE projects SET status=?, progress_step=?, progress_pct=?, error_message=? WHERE id=?",
                 (status, step, pct, error, project_id),
@@ -49,7 +50,7 @@ class JobRunner:
             await db.commit()
 
     async def _get_project(self, project_id: str) -> Dict[str, Any]:
-        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+        async with open_db(self.settings.db_path) as db:
             db.row_factory = aiosqlite.Row
             cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
             row = await cur.fetchone()
@@ -58,7 +59,7 @@ class JobRunner:
         return dict(row)
 
     async def _get_segments(self, project_id: str) -> List[Dict[str, Any]]:
-        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+        async with open_db(self.settings.db_path) as db:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 "SELECT * FROM segments WHERE project_id = ? ORDER BY order_index ASC",
@@ -107,7 +108,7 @@ class JobRunner:
             )
             src_lang = source_language or proj["source_language"] or "unknown"
 
-            async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            async with open_db(self.settings.db_path) as db:
                 await db.execute(
                     "UPDATE projects SET target_language=?, localization_style=?, default_speaker_id=?, default_tts_model=?, source_language=? WHERE id=?",
                     (tgt_lang, style, speaker, tts_model, src_lang, project_id),
@@ -125,7 +126,7 @@ class JobRunner:
                 orig_wav,
                 original_sample_rate=int(proj.get("audio_sample_rate") or 44100),
             )
-            async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            async with open_db(self.settings.db_path) as db:
                 await db.execute(
                     "UPDATE projects SET stt_wav_path=?, original_wav_path=? WHERE id=?",
                     (str(stt_wav), str(orig_wav), project_id),
@@ -242,7 +243,7 @@ class JobRunner:
             synth_by_id = {sid: (ck, wp, qa) for sid, ck, wp, qa in synth_results}
 
             # Persist segments before final timeline alignment
-            async with aiosqlite.connect(str(self.settings.db_path)) as db:
+            async with open_db(self.settings.db_path) as db:
                 await db.execute("DELETE FROM segments WHERE project_id = ?", (project_id,))
                 for s in prepared:
                     ck, wp, qa = synth_by_id[s["id"]]
@@ -316,7 +317,7 @@ class JobRunner:
         force_refresh: bool = False,
     ) -> Dict[str, Any]:
         """Re-synthesize only ONE segment (0 credits for unchanged lines)."""
-        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+        async with open_db(self.settings.db_path) as db:
             db.row_factory = aiosqlite.Row
             cur = await db.execute("SELECT * FROM segments WHERE id = ?", (segment_id,))
             seg_row = await cur.fetchone()
@@ -366,7 +367,7 @@ class JobRunner:
         qa["language_code"] = target_lang
         actual_model = qa.get("model") or desired_model or "bulbul:v4-pro"
 
-        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+        async with open_db(self.settings.db_path) as db:
             if target == "beta":
                 await db.execute(
                     """
@@ -420,7 +421,7 @@ class JobRunner:
                 expected_audio += 1
                 candidate = self.cache.audio_file_path(ck, "wav")
                 if not candidate.exists():
-                    async with aiosqlite.connect(str(self.settings.db_path)) as db:
+                    async with open_db(self.settings.db_path) as db:
                         cur = await db.execute(
                             "SELECT audio_path FROM api_cache WHERE cache_key = ? AND owner_id = ?",
                             (ck, self.cache.owner_id),
@@ -457,7 +458,7 @@ class JobRunner:
         await mux_video_with_audio(Path(proj["original_video_path"]), master_wav, out_mp4)
         export_srt(align_inputs, out_srt, mode=srt_mode)
 
-        async with aiosqlite.connect(str(self.settings.db_path)) as db:
+        async with open_db(self.settings.db_path) as db:
             for t in timing_updates:
                 await db.execute(
                     "UPDATE segments SET speed_factor_applied=?, timing_overflow_warning=? WHERE id=?",

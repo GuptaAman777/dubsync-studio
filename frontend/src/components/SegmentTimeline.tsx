@@ -88,7 +88,7 @@ export function SegmentTimeline({
   onFlagBug,
 }: SegmentTimelineProps) {
   const [drafts, setDrafts] = useState<
-    Record<string, { text: string; params: ProParams; speaker: string }>
+    Record<string, { baseVersion: string; text: string; params: ProParams }>
   >({});
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -162,26 +162,42 @@ export function SegmentTimeline({
     }
   };
 
-  const getDraft = (seg: Segment) =>
-    drafts[seg.id] ?? {
+  const segVersion = (seg: Segment) =>
+    `${seg.beta_cache_key ?? ""}|${seg.speaker_id ?? ""}|${seg.dub_text ?? ""}`;
+
+  const getDraft = (seg: Segment) => {
+    const version = segVersion(seg);
+    const saved = drafts[seg.id];
+    if (saved && saved.baseVersion === version) {
+      return saved;
+    }
+    return {
+      baseVersion: version,
       text: seg.dub_text,
       params: { ...seg.pro_params },
-      speaker: seg.speaker_id,
     };
+  };
 
   const updateDraft = (
     seg: Segment,
-    patch: Partial<{ text: string; params: ProParams; speaker: string }>
+    patch: Partial<{ text: string; params: ProParams }>
   ) => {
-    const cur = getDraft(seg);
-    setDrafts((prev) => ({
-      ...prev,
-      [seg.id]: {
-        text: patch.text ?? cur.text,
-        params: patch.params ?? cur.params,
-        speaker: patch.speaker ?? cur.speaker,
-      },
-    }));
+    const version = segVersion(seg);
+    setDrafts((prev) => {
+      const saved = prev[seg.id];
+      const cur =
+        saved && saved.baseVersion === version
+          ? saved
+          : { baseVersion: version, text: seg.dub_text, params: { ...seg.pro_params } };
+      return {
+        ...prev,
+        [seg.id]: {
+          baseVersion: version,
+          text: patch.text ?? cur.text,
+          params: patch.params ?? cur.params,
+        },
+      };
+    });
   };
 
   const toggleSoundTag = (seg: Segment, tag: string) => {
@@ -204,7 +220,6 @@ export function SegmentTimeline({
       await onRedub(seg.id, {
         target,
         dub_text: draft.text,
-        speaker_id: draft.speaker,
         tts_model: target === "beta" ? segModel : undefined,
         pro_params: supportsTags
           ? draft.params

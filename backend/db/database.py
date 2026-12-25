@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import aiosqlite
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import AsyncIterator, Optional
+
+import aiosqlite
 
 from backend.config import get_settings
 
@@ -156,7 +158,7 @@ async def _ensure_column(db: aiosqlite.Connection, table: str, column: str, ddl:
 async def init_db(db_path: Optional[Path] = None) -> Path:
     path = db_path or get_settings().db_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    async with aiosqlite.connect(str(path)) as db:
+    async with open_db(path) as db:
         await db.executescript(SCHEMA_SQL)
         # Migrate existing single-user DBs cleanly without losing data
         for tbl in ("projects", "api_cache", "credit_ledger", "bug_tickets"):
@@ -185,6 +187,16 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         await db.execute("CREATE INDEX IF NOT EXISTS idx_cache_owner ON api_cache(owner_id)")
         await db.commit()
     return path
+
+
+@asynccontextmanager
+async def open_db(db_path: Optional[Path] = None) -> AsyncIterator[aiosqlite.Connection]:
+    """Open an aiosqlite connection with foreign-key cascades and busy timeout enabled."""
+    path = db_path or get_settings().db_path
+    async with aiosqlite.connect(str(path)) as db:
+        await db.execute("PRAGMA foreign_keys = ON")
+        await db.execute("PRAGMA busy_timeout = 5000")
+        yield db
 
 
 def get_db_connection(db_path: Optional[Path] = None) -> aiosqlite.Connection:

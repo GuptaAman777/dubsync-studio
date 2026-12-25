@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List, Literal, Optional
 
 import aiosqlite
+from urllib.parse import urlparse
+
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -58,7 +60,7 @@ from backend.core.security import (
     resolve_effective_settings,
     upsert_user_session,
 )
-from backend.db.database import init_db
+from backend.db.database import init_db, open_db
 from backend.db.models import (
     AutoDubRequest,
     BugTicketRequest,
@@ -98,17 +100,43 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="DubSync Studio API", version="1.0.0", lifespan=lifespan)
 
+_DEFAULT_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+_env_cors = os.environ.get("CORS_ALLOWED_ORIGINS", "").strip()
+_CORS_ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in _env_cors.split(",") if o.strip()] or _DEFAULT_CORS_ORIGINS
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_CORS_ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
 
+def _origin_is_allowed(request: Request) -> bool:
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return True
+    if origin in _CORS_ALLOWED_ORIGINS:
+        return True
+    p_origin = urlparse(origin)
+    req_host = (request.headers.get("host") or "").strip().lower()
+    return bool(p_origin.netloc and req_host and p_origin.netloc.lower() == req_host)
+
+
 @app.middleware("http")
 async def session_middleware(request: Request, call_next: Any) -> Response:
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.url.path.startswith("/api/"):
+        if not _origin_is_allowed(request):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Cross-origin state-changing request rejected."},
+            )
     settings = get_settings()
     if settings.public_demo_mode:
         owner_id, is_new = get_or_create_owner_id(request, settings)
@@ -179,7 +207,7 @@ def _range_stream_file(path: Path, request: Request, media_type: Optional[str] =
 async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[str, Any]:
     base = get_settings()
     eff = await resolve_effective_settings(base, owner_id)
-    async with aiosqlite.connect(str(base.db_path)) as db:
+    async with open_db(base.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
@@ -337,7 +365,7 @@ async def config_catalog(request: Request) -> Dict[str, Any]:
 async def list_projects(request: Request) -> List[Dict[str, Any]]:
     owner_id = _owner_id(request)
     settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT id, title, target_language, localization_style, status, progress_pct, duration_ms, created_at "
@@ -435,7 +463,7 @@ async def upload_project(
     now = datetime.now(timezone.utc).isoformat()
     proj_title = (title or Path(file.filename or "Untitled Video").stem).strip()
 
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         await db.execute(
             """
             INSERT INTO projects (
@@ -589,7 +617,7 @@ async def update_segment(
 ) -> Dict[str, Any]:
     owner_id = _owner_id(request)
     settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             """
@@ -627,7 +655,7 @@ async def redub_segment(
 ) -> Dict[str, Any]:
     owner_id = _owner_id(request)
     settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         cur = await db.execute(
             """
             SELECT s.project_id FROM segments s
@@ -706,7 +734,7 @@ async def rebuild_export(
 async def stream_project_media(project_id: str, kind: str, request: Request) -> Response:
     owner_id = _owner_id(request)
     settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
@@ -744,7 +772,7 @@ async def stream_project_media(project_id: str, kind: str, request: Request) -> 
 async def download_export(project_id: str, fmt: str, request: Request) -> Response:
     owner_id = _owner_id(request)
     settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
@@ -791,7 +819,7 @@ async def download_export(project_id: str, fmt: str, request: Request) -> Respon
 async def stream_cached_audio(cache_key: str, request: Request) -> Response:
     owner_id = _owner_id(request)
     settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         cur = await db.execute(
             "SELECT audio_path FROM api_cache WHERE cache_key = ? AND owner_id = ?",
             (cache_key, owner_id),
@@ -813,7 +841,7 @@ async def get_telemetry(request: Request) -> Dict[str, Any]:
 async def list_bugs(request: Request) -> List[Dict[str, Any]]:
     owner_id = _owner_id(request)
     settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM bug_tickets WHERE owner_id = ? ORDER BY created_at DESC",
@@ -834,8 +862,17 @@ async def create_bug_ticket(body: BugTicketRequest, request: Request) -> Dict[st
     audio_path = None
     qa_snapshot: Dict[str, Any] = {}
 
+    if body.project_id:
+        async with open_db(base.db_path) as db:
+            cur_p = await db.execute(
+                "SELECT id FROM projects WHERE id = ? AND owner_id = ?",
+                (body.project_id, owner_id),
+            )
+            if not await cur_p.fetchone():
+                raise HTTPException(status_code=404, detail="Project not found")
+
     if body.segment_id:
-        async with aiosqlite.connect(str(base.db_path)) as db:
+        async with open_db(base.db_path) as db:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 """
@@ -846,16 +883,19 @@ async def create_bug_ticket(body: BugTicketRequest, request: Request) -> Dict[st
                 (body.segment_id, owner_id),
             )
             seg = await cur.fetchone()
-            if seg:
-                qa_snapshot = json.loads(seg["qa_metrics_json"] or "{}")
-                repro_curl = sanitize_secret(qa_snapshot.get("repro_curl") or "", eff.sarvam_api_key)
-                if seg["beta_cache_key"]:
-                    audio_path = str(base.cache_audio_dir / f"{seg['beta_cache_key']}.wav")
+            if not seg:
+                raise HTTPException(status_code=404, detail="Segment not found")
+            if body.project_id and seg["project_id"] != body.project_id:
+                raise HTTPException(status_code=404, detail="Segment does not belong to project")
+            qa_snapshot = json.loads(seg["qa_metrics_json"] or "{}")
+            repro_curl = sanitize_secret(qa_snapshot.get("repro_curl") or "", eff.sarvam_api_key)
+            if seg["beta_cache_key"]:
+                audio_path = str(base.cache_audio_dir / f"{seg['beta_cache_key']}.wav")
 
     bug_id = f"bug_{uuid.uuid4().hex[:8]}"
     now = datetime.now(timezone.utc).isoformat()
     safe_notes = sanitize_secret(body.notes, eff.sarvam_api_key)
-    async with aiosqlite.connect(str(base.db_path)) as db:
+    async with open_db(base.db_path) as db:
         await db.execute(
             """
             INSERT INTO bug_tickets (
@@ -973,7 +1013,17 @@ def _mask_api_key(key: str) -> str:
     return f"••••••{key[-4:]}"
 
 
+def _validate_env_value(key: str, value: str) -> str:
+    if any(ch in value for ch in ("\r", "\n", "\x00")):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid control character in {key}.",
+        )
+    return value
+
+
 def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
+    safe_updates = {k: _validate_env_value(k, str(v)) for k, v in updates.items()}
     lines: List[str] = []
     if env_path.exists():
         lines = env_path.read_text(encoding="utf-8").splitlines()
@@ -981,18 +1031,22 @@ def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
     new_lines: List[str] = []
     for line in lines:
         m = re.match(r"^([A-Z0-9_]+)=(.*)$", line)
-        if m and m.group(1) in updates:
+        if m and m.group(1) in safe_updates:
             k = m.group(1)
-            new_lines.append(f"{k}={updates[k]}")
+            new_lines.append(f"{k}={safe_updates[k]}")
             seen.add(k)
         else:
             new_lines.append(line)
-    for k, v in updates.items():
+    for k, v in safe_updates.items():
         if k not in seen:
             new_lines.append(f"{k}={v}")
     tmp_path = env_path.with_suffix(".env.tmp")
-    tmp_path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
-    os.chmod(tmp_path, 0o600)
+    payload = ("\n".join(new_lines).rstrip() + "\n").encode("utf-8")
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, payload)
+    finally:
+        os.close(fd)
     os.replace(tmp_path, env_path)
     os.chmod(env_path, 0o600)
 
@@ -1118,7 +1172,9 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
     if body.clear_api_key:
         updates["SARVAM_API_KEY"] = ""
     elif body.sarvam_api_key is not None and body.sarvam_api_key.strip():
-        updates["SARVAM_API_KEY"] = body.sarvam_api_key.strip()
+        updates["SARVAM_API_KEY"] = _validate_env_value(
+            "SARVAM_API_KEY", body.sarvam_api_key.strip()
+        )
     if body.dry_run is not None:
         updates["DRY_RUN"] = "true" if body.dry_run else "false"
     if body.max_live_api_calls is not None:

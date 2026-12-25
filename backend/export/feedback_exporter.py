@@ -12,6 +12,7 @@ import numpy as np
 
 from backend.config import Settings, get_settings, sanitize_secret
 from backend.core.cache import RequestCache
+from backend.db.database import open_db
 
 
 async def compute_beta_telemetry(
@@ -20,7 +21,7 @@ async def compute_beta_telemetry(
 ) -> Dict[str, Any]:
     """Aggregate bulbul:v4-pro TTFA, latency, RTF, DSP flags, and timing fit metrics."""
     cfg = settings or get_settings()
-    async with aiosqlite.connect(str(cfg.db_path)) as db:
+    async with open_db(cfg.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             """
@@ -98,7 +99,7 @@ async def render_feedback_markdown(
     cfg = settings or get_settings()
     telemetry = await compute_beta_telemetry(cfg, owner_id=owner_id)
 
-    async with aiosqlite.connect(str(cfg.db_path)) as db:
+    async with open_db(cfg.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM bug_tickets WHERE owner_id = ? ORDER BY severity ASC, created_at DESC",

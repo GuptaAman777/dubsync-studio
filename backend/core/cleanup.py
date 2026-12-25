@@ -10,6 +10,7 @@ from typing import Iterable, Optional
 import aiosqlite
 
 from backend.config import Settings
+from backend.db.database import open_db
 
 
 def _unlink_many(paths: Iterable[Optional[str]]) -> int:
@@ -29,7 +30,7 @@ def _unlink_many(paths: Iterable[Optional[str]]) -> int:
 
 async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str) -> bool:
     """Delete one project (strictly matching owner_id) plus its upload/export files."""
-    async with aiosqlite.connect(str(db_path)) as db:
+    async with open_db(db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
@@ -79,7 +80,7 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
 
     # Remove segment cache WAVs only if no remaining segment references them
     if keys:
-        async with aiosqlite.connect(str(db_path)) as db:
+        async with open_db(db_path) as db:
             for k in keys:
                 cur_ref = await db.execute(
                     "SELECT 1 FROM segments WHERE beta_cache_key = ? OR baseline_cache_key = ? LIMIT 1",
@@ -112,7 +113,7 @@ async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
     deleted_sessions = 0
     deleted_cache_files = 0
 
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT id, owner_id FROM projects WHERE created_at < ?",
@@ -124,7 +125,7 @@ async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
         if await delete_project_and_files(settings.db_path, pid, oid):
             deleted_projects += 1
 
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    async with open_db(settings.db_path) as db:
         cur_c = await db.execute(
             "SELECT cache_key, audio_path FROM api_cache WHERE created_at < ?",
             (cutoff,),
@@ -161,7 +162,7 @@ async def periodic_cleanup_loop(settings: Settings, interval_sec: int = 600) -> 
 
 async def wipe_owner_session(db_path: Path, owner_id: str) -> dict[str, int]:
     """Immediately delete ALL projects, files, cache, bugs, ledger, and encrypted key for ONE owner."""
-    async with aiosqlite.connect(str(db_path)) as db:
+    async with open_db(db_path) as db:
         cur = await db.execute("SELECT id FROM projects WHERE owner_id = ?", (owner_id,))
         pids = [r[0] for r in await cur.fetchall()]
 
@@ -170,7 +171,7 @@ async def wipe_owner_session(db_path: Path, owner_id: str) -> dict[str, int]:
         if await delete_project_and_files(db_path, pid, owner_id):
             deleted_projects += 1
 
-    async with aiosqlite.connect(str(db_path)) as db:
+    async with open_db(db_path) as db:
         cur_c = await db.execute(
             "SELECT audio_path FROM api_cache WHERE owner_id = ?", (owner_id,)
         )

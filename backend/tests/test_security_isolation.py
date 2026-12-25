@@ -225,3 +225,118 @@ async def test_upload_caps_delete_and_ttl_cleanup(
         assert (await a.get(f"/api/projects/{old_pid}")).status_code == 404
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_p0_security_fk_cascade_and_redirect_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    from fastapi import HTTPException
+
+    from backend.adapters.sarvam_content_studio import (
+        _is_same_origin,
+        _safe_get_export,
+        _validate_https_url,
+    )
+    from backend.db.database import open_db
+    from backend.main import _write_env_updates
+
+    # 1. Exact origin checks & HTTPS guard
+    assert _is_same_origin("https://api.sarvam.ai/dubbing/1", "https://api.sarvam.ai") is True
+    assert _is_same_origin("https://api.sarvam.ai.evil.com/x", "https://api.sarvam.ai") is False
+    assert _is_same_origin("http://api.sarvam.ai/x", "https://api.sarvam.ai") is False
+    with pytest.raises(RuntimeError, match="HTTPS required"):
+        _validate_https_url("http://169.254.169.254/latest/meta-data", label="download")
+
+    # 2. Cross-origin redirect MUST strip api-subscription-key
+    seen_headers: list[tuple[str, str | None]] = []
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        seen_headers.append((str(request.url), request.headers.get("api-subscription-key")))
+        if request.url.host == "api.sarvam.ai":
+            return httpx.Response(
+                302, headers={"Location": "https://cdn.example.com/signed.wav"}
+            )
+        return httpx.Response(200, content=b"OK")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_mock_handler)) as client:
+        r = await _safe_get_export(
+            client,
+            "https://api.sarvam.ai/dubbing/export",
+            base_url="https://api.sarvam.ai",
+            api_key="sk_secret_test_key",
+        )
+        assert r.status_code == 200 and r.content == b"OK"
+    assert seen_headers == [
+        ("https://api.sarvam.ai/dubbing/export", "sk_secret_test_key"),
+        ("https://cdn.example.com/signed.wav", None),
+    ]
+
+    # 3. .env newline/NUL injection rejected and mode 0600 enforced
+    env_file = tmp_path / ".env"
+    with pytest.raises(HTTPException) as exc_info:
+        _write_env_updates(env_file, {"SARVAM_API_KEY": "abc\nSARVAM_BASE_URL=https://evil.test"})
+    assert exc_info.value.status_code == 400
+    assert not env_file.exists()
+
+    _write_env_updates(env_file, {"SARVAM_API_KEY": "sk_clean_123"})
+    assert (env_file.stat().st_mode & 0o777) == 0o600
+
+    # 4. FK cascade deletes segments + api_cache + wavs; CORS blocks evil Origin; /api/bugs validates ownership
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("SESSION_SECRET", "p0-test-session-secret-0123456789abcdef")
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    video = _make_tiny_mp4(tmp_path / "fk_clip.mp4")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://testserver") as owner, \
+               AsyncClient(transport=transport, base_url="https://testserver") as intruder:
+        # Cross-origin mutating request rejected with 403
+        r_cors = await owner.post(
+            "/api/session/wipe",
+            headers={"Origin": "https://evil.attacker.example"},
+        )
+        assert r_cors.status_code == 403
+
+        # Upload & Auto-Dub owner clip (populates segments + api_cache + wav)
+        with open(video, "rb") as f:
+            pid = (
+                await owner.post("/api/projects/upload", files={"file": ("fk.mp4", f, "video/mp4")})
+            ).json()["id"]
+        dub = (await owner.post(f"/api/projects/{pid}/dub-sync", json={})).json()
+        assert dub["status"] == "completed"
+        seg_id = dub["segments"][0]["id"]
+        cache_key = dub["segments"][0]["beta_cache_key"]
+        assert cache_key
+
+        # Intruder cannot attach bug ticket to owner's project or segment
+        r_bad_proj = await intruder.post(
+            "/api/bugs",
+            json={"project_id": pid, "severity": "P1", "category": "other", "title": "x"},
+        )
+        assert r_bad_proj.status_code == 404
+        r_bad_seg = await intruder.post(
+            "/api/bugs",
+            json={"segment_id": seg_id, "severity": "P1", "category": "other", "title": "x"},
+        )
+        assert r_bad_seg.status_code == 404
+
+        # Deleting project cascades segments AND removes orphaned api_cache rows + wav files
+        r_del = await owner.delete(f"/api/projects/{pid}")
+        assert r_del.status_code == 200
+        async with open_db(settings.db_path) as db:
+            seg_count = (await (await db.execute("SELECT COUNT(*) FROM segments")).fetchone())[0]
+            cache_row = await (
+                await db.execute("SELECT audio_path FROM api_cache WHERE cache_key = ?", (cache_key,))
+            ).fetchone()
+        assert seg_count == 0
+        assert cache_row is None
+        assert not (settings.cache_audio_dir / f"{cache_key}.wav").exists()
+
+    get_settings.cache_clear()

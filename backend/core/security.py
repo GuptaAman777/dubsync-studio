@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Request, Response
 
 from backend.config import Settings
+from backend.db.database import open_db
 
 SESSION_COOKIE_NAME = "dubsync_sid"
 SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30  # 30 days
@@ -115,7 +116,7 @@ def get_or_create_owner_id(request: Request, settings: Settings) -> tuple[str, b
 
 
 async def get_user_session_row(db_path: Path, owner_id: str) -> Optional[Dict[str, Any]]:
-    async with aiosqlite.connect(str(db_path)) as db:
+    async with open_db(db_path) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute("SELECT * FROM user_sessions WHERE owner_id = ?", (owner_id,))
         row = await cur.fetchone()
@@ -174,7 +175,7 @@ async def upsert_user_session(
     next_stream = bool(existing.get("enable_pro_streaming", 0)) if enable_pro_streaming is None else bool(enable_pro_streaming)
     now = datetime.now(timezone.utc).isoformat()
 
-    async with aiosqlite.connect(str(db_path)) as db:
+    async with open_db(db_path) as db:
         await db.execute(
             """
             INSERT INTO user_sessions (
