@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from backend.adapters.sarvam_llm import SarvamLLMAdapter
+from backend.adapters.sarvam_prism import SarvamPrismAdapter
 from backend.adapters.sarvam_stt import SarvamSTTAdapter
+from backend.adapters.sarvam_translate import SarvamTranslateAdapter
 from backend.adapters.sarvam_tts import SarvamTTSAdapter
 from backend.analysis.prosody import extract_prosody_for_segments
 from backend.config import Settings, get_settings
@@ -40,6 +42,8 @@ class SegmentPipeline:
         self.settings = settings or get_settings()
         self.cache = cache
         self.stt = SarvamSTTAdapter(cache, self.settings)
+        self.translator = SarvamTranslateAdapter(cache, self.settings)
+        self.prism = SarvamPrismAdapter(cache, self.settings)
         self.llm = SarvamLLMAdapter(cache, self.settings)
         self.tts = SarvamTTSAdapter(cache, self.settings)
 
@@ -60,6 +64,33 @@ class SegmentPipeline:
             enriched.append({**seg, "prosody": pros})
         return stt_res.get("language_code") or source_language, enriched
 
+    async def translate_segments(
+        self,
+        segments: List[Dict[str, Any]],
+        *,
+        source_language: str,
+        target_language: str,
+        localization_style: str,
+        speaker_id: str,
+    ) -> Dict[str, Any]:
+        """Dedicated translation pass via Mayura (mayura:v1) or Sarvam Translate."""
+        return await self.translator.translate_segments(
+            segments,
+            source_language=source_language,
+            target_language=target_language,
+            localization_style=localization_style,
+            speaker_id=speaker_id,
+        )
+
+    async def classify_emotions(
+        self,
+        segments: List[Dict[str, Any]],
+        *,
+        translated_by_id: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        """System-1 calibrated emotion & sound-cue classification via Sarvam Prism."""
+        return await self.prism.classify_segments(segments, translated_by_id=translated_by_id)
+
     async def localize_segments(
         self,
         segments: List[Dict[str, Any]],
@@ -68,6 +99,8 @@ class SegmentPipeline:
         default_speaker_id: str,
         source_language: str = "unknown",
         tts_model: str = "bulbul:v4-pro",
+        translated_drafts: Optional[Dict[str, str]] = None,
+        skip_emotion_selection: bool = False,
     ) -> Dict[str, Dict[str, Any]]:
         """Step 4: Single batched call to Sarvam-105B returning duration-aware localization."""
         res = await self.llm.localize_batch(
@@ -77,6 +110,8 @@ class SegmentPipeline:
             default_speaker_id=default_speaker_id,
             source_language=source_language,
             tts_model=tts_model,
+            translated_drafts=translated_drafts,
+            skip_emotion_selection=skip_emotion_selection,
         )
         by_id: Dict[str, Dict[str, Any]] = {}
         for item in res.get("segments") or []:

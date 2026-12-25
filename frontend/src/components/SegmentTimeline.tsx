@@ -394,6 +394,26 @@ export function SegmentTimeline({
                         <Zap className="h-3 w-3" />
                         {seg.prosody.summary || "Steady"}
                       </span>
+                      {seg.prism_scores?.model && (
+                        <span
+                          title={`Calibrated by ${seg.prism_scores.model} · intensity ${(seg.prism_scores.intensity_score ?? 0).toFixed(1)}/4`}
+                          className="font-pixel inline-flex items-center gap-1 rounded-full border border-[#8196F8] bg-[#1B224D] px-2 py-0.5 text-[8.5px] uppercase text-[#A8B8FF]"
+                        >
+                          PRISM{" "}
+                          {Math.round(
+                            (seg.emotion_confidence ?? seg.prism_scores.emotion_confidence ?? 0) * 100
+                          )}
+                          %
+                        </span>
+                      )}
+                      {seg.translate_model && (
+                        <span
+                          title={`Drafted by ${seg.translate_model}`}
+                          className="font-pixel inline-flex items-center rounded-full border border-[#6FD39C]/70 bg-[#13262B] px-2 py-0.5 text-[8.5px] uppercase text-[#6FD39C]"
+                        >
+                          {seg.translate_model}
+                        </span>
+                      )}
                       {seg.speed_factor_applied > 1.01 && (
                         <span className="font-pixel rounded-full border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[9px] text-[#F1F1F7]">
                           {seg.speed_factor_applied.toFixed(2)}×
@@ -424,6 +444,33 @@ export function SegmentTimeline({
                         Original Transcript
                       </div>
                       <p className="text-xs leading-relaxed text-[#A6A9C8]">{seg.source_text}</p>
+                      {seg.translated_draft_text &&
+                        seg.translated_draft_text.trim() !== seg.dub_text.trim() && (
+                          <div className="mt-2 border-t border-[#2A2D55] pt-1.5 text-[10px] text-[#6FD39C]/90">
+                            <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
+                              {seg.translate_model || "mayura:v1"} draft:{" "}
+                            </span>
+                            {seg.translated_draft_text}
+                          </div>
+                        )}
+                      {seg.prism_scores?.emotion_probabilities && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-[#2A2D55] pt-1.5">
+                          <span className="font-pixel mr-1 text-[7.5px] uppercase text-[#8196F8]">
+                            Prism:
+                          </span>
+                          {Object.entries(seg.prism_scores.emotion_probabilities)
+                            .sort((a, b) => b[1] - a[1])
+                            .slice(0, 3)
+                            .map(([k, v]) => (
+                              <span
+                                key={k}
+                                className="rounded-[3px] border border-[#2A2D55] bg-[#181A3A] px-1.5 py-0.5 font-mono text-[9px] text-[#A8B8FF]"
+                              >
+                                {k} {Math.round(v * 100)}%
+                              </span>
+                            ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3 focus-within:border-[#E96C2F]">

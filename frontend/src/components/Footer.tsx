@@ -1,9 +1,19 @@
 interface FooterProps {
-  models?: { stt?: string; llm?: string; tts_beta?: string; tts_baseline?: string };
+  models?: {
+    stt?: string;
+    translate?: string;
+    emotion?: string;
+    prism?: string;
+    llm?: string;
+    tts_beta?: string;
+    tts_baseline?: string;
+  };
 }
 
 export function Footer({ models }: FooterProps) {
   const stt = models?.stt || "saaras:v4";
+  const trans = models?.translate && models.translate !== "sarvam-105b" ? models.translate : null;
+  const prism = models?.emotion === "sarvam-prism" ? models?.prism || "sarvam-prism" : null;
   const llm = models?.llm || "sarvam-105b";
   return (
     <footer className="mt-12 border-t-2 border-[#2A2D55] bg-[#131313] text-[#A6A9C8]">
@@ -12,9 +22,21 @@ export function Footer({ models }: FooterProps) {
           <p className="text-[#F1F1F7]">
             <strong>DubSync Studio</strong> — powered by{" "}
             <span className="font-semibold text-[#FFB053]">Sarvam AI</span> (
-            <code>{stt}</code> · <code>{llm}</code> ·{" "}
-            <code>bulbul:v4-pro</code> · <code>bulbul:v4-flash</code> ·{" "}
-            <code>bulbul:v3</code>).
+            <code>{stt}</code>
+            {trans && (
+              <>
+                {" "}
+                · <code>{trans}</code>
+              </>
+            )}
+            {prism && (
+              <>
+                {" "}
+                · <code>{prism}</code>
+              </>
+            )}{" "}
+            · <code>{llm}</code> · <code>bulbul:v4-pro</code> ·{" "}
+            <code>bulbul:v4-flash</code> · <code>bulbul:v3</code>).
           </p>
           <p>
             UI design language inspired by and credited to the{" "}

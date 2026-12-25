@@ -66,48 +66,48 @@ MODEL_ID_TO_KEY: Dict[str, str] = {
 DEFAULT_ENABLED_TTS_MODELS = "bulbul:v4-pro,bulbul:v4-flash,bulbul:v3"
 SPEAKER_CATALOG: List[Dict[str, Any]] = [
     # Hindi (hi-IN)
-    {"id": "rehan_hi_social", "label": "Rehan (Hindi Reels / Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
-    {"id": "shalini_hi_social", "label": "Shalini (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
-    {"id": "ritu_hi_social_lively", "label": "Ritu Lively (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
-    {"id": "sunny_hi_reels", "label": "Sunny (Hindi Reels)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
-    {"id": "ratan_hi_social", "label": "Ratan (Hindi Host)", "lang": "hi-IN", "use_case": "Host / Ads", "models": ["pro", "flash"]},
-    {"id": "simran_hi_conversation", "label": "Simran (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
-    {"id": "mohit_hi_conversational", "label": "Mohit (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
-    {"id": "roopa_hi_conversational", "label": "Roopa (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
-    {"id": "shubh_enhi_companion", "label": "Shubh (Hinglish Companion)", "lang": "hi-IN", "use_case": "Companion", "models": ["pro", "flash"]},
-    {"id": "anand_hi_documentary", "label": "Anand (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
-    {"id": "mahesh_hi_documentary", "label": "Mahesh (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
-    {"id": "simran_hi_latenight", "label": "Simran Soft (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
-    {"id": "ratan_hi_latenight_warm", "label": "Ratan Warm (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
-    {"id": "roopa_hi_narration", "label": "Roopa (Hindi Narration)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
-    {"id": "mukul_hi_suspense", "label": "Mukul (Hindi Suspense)", "lang": "hi-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
-    {"id": "ratan_hi_sports", "label": "Ratan (Hindi Sports)", "lang": "hi-IN", "use_case": "Sports", "models": ["pro", "flash"]},
-    {"id": "ishita_hi_edtech", "label": "Ishita (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech", "models": ["pro", "flash"]},
-    {"id": "shruti_hi_edtech", "label": "Shruti (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech", "models": ["pro", "flash"]},
-    {"id": "ashok_hi_news", "label": "Ashok (Hindi News Anchor)", "lang": "hi-IN", "use_case": "News & Anchor", "models": ["pro", "flash"]},
-    {"id": "sanchita_hi_romantic", "label": "Sanchita (Hindi Romantic)", "lang": "hi-IN", "use_case": "Romantic Story", "models": ["pro", "flash"]},
-    {"id": "ishita_hi_ads_informal", "label": "Ishita (Hindi Ads & Promos)", "lang": "hi-IN", "use_case": "Ads & Promos", "models": ["pro", "flash"]},
-    {"id": "chhavi_hi_kids", "label": "Chhavi (Hindi Kids)", "lang": "hi-IN", "use_case": "Kids & Stories", "models": ["pro", "flash"]},
+    {"id": "rehan_hi_social", "label": "Rehan (Hindi Reels / Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "shalini_hi_social", "label": "Shalini (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "ritu_hi_social_lively", "label": "Ritu Lively (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "sunny_hi_reels", "label": "Sunny (Hindi Reels)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "ratan_hi_social", "label": "Ratan (Hindi Host)", "lang": "hi-IN", "use_case": "Host / Ads", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "simran_hi_conversation", "label": "Simran (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "mohit_hi_conversational", "label": "Mohit (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "roopa_hi_conversational", "label": "Roopa (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "shubh_enhi_companion", "label": "Shubh (Hinglish Companion)", "lang": "hi-IN", "use_case": "Companion", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "anand_hi_documentary", "label": "Anand (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "mahesh_hi_documentary", "label": "Mahesh (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "simran_hi_latenight", "label": "Simran Soft (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "ratan_hi_latenight_warm", "label": "Ratan Warm (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "roopa_hi_narration", "label": "Roopa (Hindi Narration)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "mukul_hi_suspense", "label": "Mukul (Hindi Suspense)", "lang": "hi-IN", "use_case": "Suspense", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "ratan_hi_sports", "label": "Ratan (Hindi Sports)", "lang": "hi-IN", "use_case": "Sports", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "ishita_hi_edtech", "label": "Ishita (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "shruti_hi_edtech", "label": "Shruti (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "ashok_hi_news", "label": "Ashok (Hindi News Anchor)", "lang": "hi-IN", "use_case": "News & Anchor", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "sanchita_hi_romantic", "label": "Sanchita (Hindi Romantic)", "lang": "hi-IN", "use_case": "Romantic Story", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "ishita_hi_ads_informal", "label": "Ishita (Hindi Ads & Promos)", "lang": "hi-IN", "use_case": "Ads & Promos", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "chhavi_hi_kids", "label": "Chhavi (Hindi Kids)", "lang": "hi-IN", "use_case": "Kids & Stories", "models": ["pro", "flash"], "gender": "Female"},
     # English (India) (en-IN)
-    {"id": "aparna_en_companion", "label": "Aparna (English Companion)", "lang": "en-IN", "use_case": "Companion", "models": ["pro", "flash"]},
-    {"id": "dev_en_conversational", "label": "Dev (English Conversational)", "lang": "en-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
-    {"id": "girish_en_documentary", "label": "Girish (English Documentary)", "lang": "en-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
-    {"id": "shubh_en_narration", "label": "Shubh (English Narration)", "lang": "en-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
-    {"id": "ashwin_en_sports_energetic", "label": "Ashwin (Sports Energetic)", "lang": "en-IN", "use_case": "Sports", "models": ["pro", "flash"]},
-    {"id": "payal_en_edtech", "label": "Payal (English EdTech)", "lang": "en-IN", "use_case": "EdTech", "models": ["pro", "flash"]},
-    {"id": "rustom_en_suspense", "label": "Rustom (English Suspense)", "lang": "en-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
-    {"id": "chandrika_en_stories", "label": "Chandrika (English Stories)", "lang": "en-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
-    {"id": "varun_en_ads", "label": "Varun (English Ads)", "lang": "en-IN", "use_case": "Ads & Promos", "models": ["pro", "flash"]},
-    {"id": "nupur_en_kids", "label": "Nupur (English Kids)", "lang": "en-IN", "use_case": "Kids & Stories", "models": ["pro", "flash"]},
+    {"id": "aparna_en_companion", "label": "Aparna (English Companion)", "lang": "en-IN", "use_case": "Companion", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "dev_en_conversational", "label": "Dev (English Conversational)", "lang": "en-IN", "use_case": "Podcast", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "girish_en_documentary", "label": "Girish (English Documentary)", "lang": "en-IN", "use_case": "Documentary", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "shubh_en_narration", "label": "Shubh (English Narration)", "lang": "en-IN", "use_case": "Documentary", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "ashwin_en_sports_energetic", "label": "Ashwin (Sports Energetic)", "lang": "en-IN", "use_case": "Sports", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "payal_en_edtech", "label": "Payal (English EdTech)", "lang": "en-IN", "use_case": "EdTech", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "rustom_en_suspense", "label": "Rustom (English Suspense)", "lang": "en-IN", "use_case": "Suspense", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "chandrika_en_stories", "label": "Chandrika (English Stories)", "lang": "en-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "varun_en_ads", "label": "Varun (English Ads)", "lang": "en-IN", "use_case": "Ads & Promos", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "nupur_en_kids", "label": "Nupur (English Kids)", "lang": "en-IN", "use_case": "Kids & Stories", "models": ["pro", "flash"], "gender": "Female"},
     # Regional Indic native Pro voices
-    {"id": "bimal_bn_suspense", "label": "Bimal (Bengali Suspense)", "lang": "bn-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
-    {"id": "mrunal_mr_narration", "label": "Mrunal (Marathi Narration)", "lang": "mr-IN", "use_case": "Narration", "models": ["pro", "flash"]},
-    {"id": "mukul_mr_stories", "label": "Mukul (Marathi Stories)", "lang": "mr-IN", "use_case": "Narration", "models": ["pro", "flash"]},
-    {"id": "gokul_ta_narration", "label": "Gokul (Tamil Narration)", "lang": "ta-IN", "use_case": "Narration", "models": ["pro", "flash"]},
-    {"id": "aravind_ta_suspense", "label": "Aravind (Tamil Suspense)", "lang": "ta-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
-    {"id": "kavitha_te_narration", "label": "Kavitha (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"]},
-    {"id": "tarun_te_narration", "label": "Tarun (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"]},
-    {"id": "suchitra_kn_narration", "label": "Suchitra (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    {"id": "bimal_bn_suspense", "label": "Bimal (Bengali Suspense)", "lang": "bn-IN", "use_case": "Suspense", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "mrunal_mr_narration", "label": "Mrunal (Marathi Narration)", "lang": "mr-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "mukul_mr_stories", "label": "Mukul (Marathi Stories)", "lang": "mr-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "gokul_ta_narration", "label": "Gokul (Tamil Narration)", "lang": "ta-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "aravind_ta_suspense", "label": "Aravind (Tamil Suspense)", "lang": "ta-IN", "use_case": "Suspense", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "kavitha_te_narration", "label": "Kavitha (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Female"},
+    {"id": "tarun_te_narration", "label": "Tarun (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Male"},
+    {"id": "suchitra_kn_narration", "label": "Suchitra (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Female"},
     {"id": "harpreet_pa_narration", "label": "Harpreet (Punjabi Narration)", "lang": "pa-IN", "use_case": "Narration", "models": ["pro", "flash"]},
 ]
 
@@ -321,6 +321,21 @@ PRO_MAX_CHARS = 500
 BASELINE_MAX_CHARS = 2500
 SAARAS_REST_MAX_SEC = 28.0  # Safety margin under Sarvam's 30s REST limit
 
+# Verified Sarvam Translate (POST /translate) & Sarvam Prism (POST /v2/systemone) options
+ALL_TRANSLATE_MODELS: Tuple[str, ...] = ("mayura:v1", "sarvam-translate:v1", "sarvam-105b")
+ALL_EMOTION_ENGINES: Tuple[str, ...] = ("sarvam-prism", "sarvam-105b")
+MAYURA_SUPPORTED_LANGUAGES = frozenset(SUPPORTED_LANGUAGES.keys())  # 11 languages
+MAYURA_MAX_CHARS = 1000
+SARVAM_TRANSLATE_MAX_CHARS = 2000
+
+
+def get_speaker_gender(speaker_id: str) -> str | None:
+    """Return 'Male' / 'Female' when verified in catalog, else None (never guess)."""
+    entry = SPEAKER_BY_ID.get(speaker_id)
+    if entry and entry.get("gender") in ("Male", "Female"):
+        return str(entry["gender"])
+    return None
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -336,6 +351,9 @@ class Settings(BaseSettings):
 
     sarvam_base_url: str = Field(default="https://api.sarvam.ai", alias="SARVAM_BASE_URL")
     sarvam_stt_model: str = Field(default="saaras:v4", alias="SARVAM_STT_MODEL")
+    sarvam_translate_model: str = Field(default="mayura:v1", alias="SARVAM_TRANSLATE_MODEL")
+    sarvam_emotion_engine: str = Field(default="sarvam-prism", alias="SARVAM_EMOTION_ENGINE")
+    sarvam_prism_model: str = Field(default="sarvam-prism", alias="SARVAM_PRISM_MODEL")
     sarvam_llm_model: str = Field(default="sarvam-105b", alias="SARVAM_LLM_MODEL")
     sarvam_tts_beta_model: str = Field(default="bulbul:v4-pro", alias="SARVAM_TTS_BETA_MODEL")
     sarvam_tts_baseline_model: str = Field(default="bulbul:v4-flash", alias="SARVAM_TTS_BASELINE_MODEL")
@@ -348,6 +366,8 @@ class Settings(BaseSettings):
     sarvam_tts_timeout_sec: float = Field(default=90.0, alias="SARVAM_TTS_TIMEOUT_SEC")
     sarvam_stt_timeout_sec: float = Field(default=60.0, alias="SARVAM_STT_TIMEOUT_SEC")
     sarvam_llm_timeout_sec: float = Field(default=90.0, alias="SARVAM_LLM_TIMEOUT_SEC")
+    sarvam_translate_timeout_sec: float = Field(default=30.0, alias="SARVAM_TRANSLATE_TIMEOUT_SEC")
+    sarvam_prism_timeout_sec: float = Field(default=30.0, alias="SARVAM_PRISM_TIMEOUT_SEC")
     tts_max_concurrency: int = Field(default=3, alias="TTS_MAX_CONCURRENCY")
     enable_pro_streaming: bool = Field(default=False, alias="ENABLE_PRO_STREAMING")
 

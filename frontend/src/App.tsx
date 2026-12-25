@@ -96,6 +96,8 @@ export default function App() {
       ? project.default_tts_model || ttsModel || "bulbul:v4-pro"
       : ttsModel || project?.default_tts_model || "bulbul:v4-pro";
   const activeSttModel = health?.models?.stt || "saaras:v4";
+  const activeTranslateModel = health?.models?.translate || "mayura:v1";
+  const activeEmotionEngine = health?.models?.emotion || "sarvam-prism";
   const activeLlmModel = health?.models?.llm || "sarvam-105b";
 
   // Keep activeTabId valid whenever tabs change
@@ -639,6 +641,8 @@ export default function App() {
             savedProjects={savedProjects}
             limits={health?.limits}
             sttModel={activeSttModel}
+            translateModel={activeTranslateModel}
+            emotionEngine={activeEmotionEngine}
             llmModel={activeLlmModel}
             ttsModel={ttsModel}
             uploading={uploading}
@@ -654,6 +658,8 @@ export default function App() {
             project={project}
             limits={health?.limits}
             sttModel={activeSttModel}
+            translateModel={activeTranslateModel}
+            emotionEngine={activeEmotionEngine}
             llmModel={activeLlmModel}
             ttsModel={project.status === "processing" ? project.default_tts_model || ttsModel : ttsModel}
             uploading={uploading}

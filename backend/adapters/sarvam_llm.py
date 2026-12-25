@@ -93,6 +93,8 @@ class SarvamLLMAdapter:
         default_speaker_id: str,
         source_language: str = "unknown",
         tts_model: str = "bulbul:v4-pro",
+        translated_drafts: Optional[Dict[str, str]] = None,
+        skip_emotion_selection: bool = False,
     ) -> List[Dict[str, str]]:
         lang_name = SUPPORTED_LANGUAGES.get(target_language, target_language)
         src_name = (
@@ -111,15 +113,18 @@ class SarvamLLMAdapter:
             dur_ms = max(400, int(s["end_ms"]) - int(s["start_ms"]))
             dur_sec = dur_ms / 1000.0
             max_words = max(2, int(round(dur_sec * (2.4 if is_english_target else 2.2))))
-            payload_segs.append(
-                {
-                    "id": f"seg_{idx:03d}",
-                    "duration_ms": dur_ms,
-                    "max_words": max_words,
-                    "source_text": s["source_text"],
-                    "prosody_hint": s.get("prosody") or {},
-                }
-            )
+            row_obj: Dict[str, Any] = {
+                "id": f"seg_{idx:03d}",
+                "duration_ms": dur_ms,
+                "max_words": max_words,
+                "source_text": s["source_text"],
+                "prosody_hint": s.get("prosody") or {},
+            }
+            orig_id = str(s.get("_orig_id") or s.get("id") or "")
+            draft = (translated_drafts or {}).get(orig_id) or (translated_drafts or {}).get(f"seg_{idx:03d}")
+            if draft:
+                row_obj["translated_draft"] = draft
+            payload_segs.append(row_obj)
 
         if is_english_target:
             script_rules = (
@@ -138,7 +143,14 @@ class SarvamLLMAdapter:
             )
 
         use_tags = supports_emotion_tags(tts_model)
-        if use_tags:
+        if skip_emotion_selection:
+            tag_rules = (
+                "4. EMOTION NOTE: A separate calibrated classifier (Sarvam Prism) selects `emotion_tag` and `sound_tags`. "
+                "Focus strictly on concise, natural phrasing that matches `duration_ms` and `max_words`. "
+                "Set `emotion_tag` to null and `sound_tags` to [] (leave `pace`/`pitch`/`loudness` neutral).\n"
+                "5. NEVER embed any `<happy>`, `<angry>`, `[LAUGH]`, `[SIGH]`, or stage directions inside `dub_text`.\n"
+            )
+        elif use_tags:
             tag_rules = (
                 "4. EMOTION & DELIVERY: Use `prosody_hint` (energy/pace/pitch) plus sentence meaning & punctuation to pick fitting "
                 "`emotion_label`, `emotion_tag`, `sound_tags`, `pace`, and `pitch`. Avoid leaving an obviously expressive, urgent, "
@@ -154,12 +166,19 @@ class SarvamLLMAdapter:
                 "5. NEVER embed any `<happy>`, `<angry>`, `[LAUGH]`, `[SIGH]`, or stage directions inside `dub_text`.\n"
             )
 
+        draft_rule = (
+            "0. GROUNDED DRAFT: Each segment may include `translated_draft` from Sarvam Translate / Mayura. "
+            "Keep its meaning and accurate gendered grammar, polishing ONLY for natural spoken creator style and `max_words` timing fit.\n"
+            if translated_drafts
+            else ""
+        )
         system_prompt = (
             f"You are DubSync Studio's translation, localization, and voice-direction engine for Sarvam {tts_model} TTS.\n"
             f"Source language: {src_name}.\n"
             f"Target language: {lang_name} ({target_language}).\n"
             f"Localization style: {style_desc}.\n"
             "STRICT RULES:\n"
+            f"{draft_rule}"
             f"{script_rules}"
             "3. TIMING BUDGET: Fit each segment inside `duration_ms` and stay at or under `max_words` words (and ALWAYS < 450 characters). "
             "Prefer tight, punchy spoken phrasing over literal word-for-word translation.\n"
@@ -200,6 +219,8 @@ class SarvamLLMAdapter:
         default_speaker_id: str,
         source_language: str = "unknown",
         tts_model: str = "bulbul:v4-pro",
+        translated_drafts: Optional[Dict[str, str]] = None,
+        skip_emotion_selection: bool = False,
     ) -> Dict[str, Any]:
         """Single batched call to Sarvam-105B (/v2/chat/completions) for all video segments."""
         if not segments:
@@ -208,7 +229,7 @@ class SarvamLLMAdapter:
         endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}/v2/chat/completions"
         model = self.settings.sarvam_llm_model
         ordinal_segs = [
-            {**s, "id": f"seg_{idx:03d}"} for idx, s in enumerate(segments)
+            {**s, "_orig_id": str(s["id"]), "id": f"seg_{idx:03d}"} for idx, s in enumerate(segments)
         ]
         messages = self.build_messages(
             ordinal_segs,
@@ -217,6 +238,8 @@ class SarvamLLMAdapter:
             default_speaker_id,
             source_language=source_language,
             tts_model=tts_model,
+            translated_drafts=translated_drafts,
+            skip_emotion_selection=skip_emotion_selection,
         )
         req_payload: Dict[str, Any] = {
             "model": model,

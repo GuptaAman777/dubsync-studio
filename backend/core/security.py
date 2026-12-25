@@ -132,6 +132,8 @@ async def upsert_user_session(
     dry_run: Optional[bool] = None,
     max_live_api_calls: Optional[int] = None,
     sarvam_stt_model: Optional[str] = None,
+    sarvam_translate_model: Optional[str] = None,
+    sarvam_emotion_engine: Optional[str] = None,
     sarvam_llm_model: Optional[str] = None,
     sarvam_tts_baseline_model: Optional[str] = None,
     enabled_tts_models: Optional[str] = None,
@@ -160,6 +162,8 @@ async def upsert_user_session(
 
     next_cap = int(existing.get("max_live_api_calls") or 25) if max_live_api_calls is None else int(max_live_api_calls)
     next_stt = sarvam_stt_model or existing.get("sarvam_stt_model") or settings.sarvam_stt_model
+    next_trans = sarvam_translate_model or existing.get("sarvam_translate_model") or settings.sarvam_translate_model
+    next_emo = sarvam_emotion_engine or existing.get("sarvam_emotion_engine") or settings.sarvam_emotion_engine
     next_llm = sarvam_llm_model or existing.get("sarvam_llm_model") or settings.sarvam_llm_model
     next_base = sarvam_tts_baseline_model or existing.get("sarvam_tts_baseline_model") or settings.sarvam_tts_baseline_model
     next_enabled = enabled_tts_models or existing.get("enabled_tts_models") or settings.enabled_tts_models
@@ -175,16 +179,19 @@ async def upsert_user_session(
             """
             INSERT INTO user_sessions (
                 owner_id, encrypted_api_key, api_key_hint, dry_run, max_live_api_calls,
-                sarvam_stt_model, sarvam_llm_model, sarvam_tts_baseline_model, enabled_tts_models,
+                sarvam_stt_model, sarvam_translate_model, sarvam_emotion_engine,
+                sarvam_llm_model, sarvam_tts_baseline_model, enabled_tts_models,
                 sarvam_tts_timeout_sec, sarvam_stt_timeout_sec, sarvam_llm_timeout_sec,
                 tts_max_concurrency, enable_pro_streaming, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(owner_id) DO UPDATE SET
                 encrypted_api_key=excluded.encrypted_api_key,
                 api_key_hint=excluded.api_key_hint,
                 dry_run=excluded.dry_run,
                 max_live_api_calls=excluded.max_live_api_calls,
                 sarvam_stt_model=excluded.sarvam_stt_model,
+                sarvam_translate_model=excluded.sarvam_translate_model,
+                sarvam_emotion_engine=excluded.sarvam_emotion_engine,
                 sarvam_llm_model=excluded.sarvam_llm_model,
                 sarvam_tts_baseline_model=excluded.sarvam_tts_baseline_model,
                 enabled_tts_models=excluded.enabled_tts_models,
@@ -202,6 +209,8 @@ async def upsert_user_session(
                 1 if next_dry else 0,
                 next_cap,
                 next_stt,
+                next_trans,
+                next_emo,
                 next_llm,
                 next_base,
                 next_enabled,
@@ -237,6 +246,8 @@ async def resolve_effective_settings(base: Settings, owner_id: str) -> Settings:
                 "dry_run": effective_dry,
                 "max_live_api_calls": int(row["max_live_api_calls"]) if row and row.get("max_live_api_calls") else 25,
                 "sarvam_stt_model": (row or {}).get("sarvam_stt_model") or base.sarvam_stt_model,
+                "sarvam_translate_model": (row or {}).get("sarvam_translate_model") or base.sarvam_translate_model,
+                "sarvam_emotion_engine": (row or {}).get("sarvam_emotion_engine") or base.sarvam_emotion_engine,
                 "sarvam_llm_model": (row or {}).get("sarvam_llm_model") or base.sarvam_llm_model,
                 "sarvam_tts_baseline_model": (row or {}).get("sarvam_tts_baseline_model") or base.sarvam_tts_baseline_model,
                 "enabled_tts_models": (row or {}).get("enabled_tts_models") or base.enabled_tts_models,

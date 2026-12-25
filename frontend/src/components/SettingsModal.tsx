@@ -29,6 +29,8 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
   const [dryRun, setDryRun] = useState(true);
   const [maxLiveCalls, setMaxLiveCalls] = useState(25);
   const [sttModel, setSttModel] = useState("saaras:v4");
+  const [translateModel, setTranslateModel] = useState("mayura:v1");
+  const [emotionEngine, setEmotionEngine] = useState("sarvam-prism");
   const [llmModel, setLlmModel] = useState("sarvam-105b");
   const [baselineModel, setBaselineModel] = useState("bulbul:v4-flash");
   const [enabledTtsModels, setEnabledTtsModels] = useState<string[]>([
@@ -50,6 +52,8 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
     setDryRun(s.dry_run);
     setMaxLiveCalls(s.max_live_api_calls);
     setSttModel(s.sarvam_stt_model);
+    setTranslateModel(s.sarvam_translate_model || "mayura:v1");
+    setEmotionEngine(s.sarvam_emotion_engine || "sarvam-prism");
     setLlmModel(s.sarvam_llm_model);
     setBaselineModel(s.sarvam_tts_baseline_model);
     setEnabledTtsModels(
@@ -105,6 +109,8 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
         dry_run: dryRun,
         max_live_api_calls: Number(maxLiveCalls),
         sarvam_stt_model: sttModel,
+        sarvam_translate_model: translateModel,
+        sarvam_emotion_engine: emotionEngine,
         sarvam_llm_model: llmModel,
         sarvam_tts_baseline_model: baselineModel,
         enabled_tts_models: enabledTtsModels,
@@ -337,6 +343,52 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                       options={(settings?.options.stt_models ?? ["saaras:v4", "saaras:v3"]).map(
                         (m) => ({ value: m, label: m })
                       )}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#A6A9C8]">Translation Engine</span>
+                    <PixelSelect
+                      ariaLabel="Translation Engine"
+                      value={translateModel}
+                      onChange={setTranslateModel}
+                      size="sm"
+                      menuMinWidth={240}
+                      options={(
+                        settings?.options.translate_models ?? [
+                          "mayura:v1",
+                          "sarvam-translate:v1",
+                          "sarvam-105b",
+                        ]
+                      ).map((m) => ({
+                        value: m,
+                        label: m,
+                        hint:
+                          m === "mayura:v1"
+                            ? "11 langs · colloquial, code-mixed & gender"
+                            : m === "sarvam-translate:v1"
+                            ? "23 scheduled langs · formal"
+                            : "LLM-only translation (fewer calls)",
+                      }))}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#A6A9C8]">Emotion Classifier</span>
+                    <PixelSelect
+                      ariaLabel="Emotion Classifier"
+                      value={emotionEngine}
+                      onChange={setEmotionEngine}
+                      size="sm"
+                      menuMinWidth={230}
+                      options={(
+                        settings?.options.emotion_engines ?? ["sarvam-prism", "sarvam-105b"]
+                      ).map((m) => ({
+                        value: m,
+                        label: m,
+                        hint:
+                          m === "sarvam-prism"
+                            ? "System-1 calibrated probs (~44 ms)"
+                            : "LLM picks emotion tags in JSON",
+                      }))}
                     />
                   </div>
                   <div className="flex flex-col gap-1">

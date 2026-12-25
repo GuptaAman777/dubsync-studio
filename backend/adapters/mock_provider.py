@@ -144,6 +144,84 @@ def mock_localize_segments(
     }
 
 
+def mock_translate_lines(
+    lines: List[str],
+    target_language: str,
+    localization_style: str = "hinglish_creator",
+) -> List[str]:
+    """Deterministic zero-credit mock for Mayura / Sarvam Translate."""
+    templates = MOCK_LOCALIZATIONS.get(target_language, MOCK_LOCALIZATIONS["hi-IN"])
+    out: List[str] = []
+    for i, _ in enumerate(lines):
+        txt = templates[i % len(templates)]
+        if localization_style == "formal_explainer":
+            txt = txt.replace("!", ".")
+        out.append(txt)
+    return out
+
+
+def mock_prism_decisions(
+    ordinal_segments: List[Dict[str, Any]],
+    model: str = "sarvam-prism",
+) -> Dict[str, Any]:
+    """Deterministic zero-credit mock matching POST /v2/systemone calibrated response shape."""
+    answers: Dict[str, Any] = {}
+    for idx, seg in enumerate(ordinal_segments):
+        oid = seg.get("id") or f"seg_{idx:03d}"
+        prosody = seg.get("prosody_hint") or {}
+        src_txt = str(seg.get("source_text") or "")
+        suggested = prosody.get("suggested_emotion_tag")
+        if suggested in PRO_EMOTION_TAGS:
+            chosen_emo = suggested
+        elif "?" in src_txt:
+            chosen_emo = "confused"
+        elif "!" in src_txt or idx == 0:
+            chosen_emo = "happy"
+        else:
+            chosen_emo = "none"
+
+        emo_probs = {k: 0.02 for k in ("none", *PRO_EMOTION_TAGS)}
+        emo_probs[chosen_emo] = 0.84
+        total = sum(emo_probs.values())
+        emo_probs = {k: round(v / total, 4) for k, v in emo_probs.items()}
+
+        snd_choice = "LAUGH" if idx == 0 else "none"
+        snd_probs = {k: 0.05 for k in ("none", *PRO_SOUND_TAGS)}
+        snd_probs[snd_choice] = 0.80 if snd_choice != "none" else 0.80
+        stotal = sum(snd_probs.values())
+        snd_probs = {k: round(v / stotal, 4) for k, v in snd_probs.items()}
+
+        intensity = 3.2 if prosody.get("energy_level") == "energetic_loud" else (
+            1.4 if prosody.get("energy_level") == "quiet_intimate" else 2.5
+        )
+        answers[f"{oid}_emotion"] = {
+            "type": "choice",
+            "choice": chosen_emo,
+            "confidence": round(emo_probs[chosen_emo], 4),
+            "probabilities": emo_probs,
+        }
+        answers[f"{oid}_sound"] = {
+            "type": "choice",
+            "choice": snd_choice,
+            "confidence": round(snd_probs[snd_choice], 4),
+            "probabilities": snd_probs,
+        }
+        answers[f"{oid}_intensity"] = {
+            "type": "score",
+            "score": intensity,
+            "confidence": 0.82,
+            "legend": {"0": "calm", "1": "mild", "2": "normal", "3": "energetic", "4": "intense"},
+            "probabilities": {"0": 0.02, "1": 0.08, "2": 0.25, "3": 0.45, "4": 0.20},
+        }
+
+    return {
+        "request_id": f"mock-prism-{len(ordinal_segments)}",
+        "model": model,
+        "answers": answers,
+        "usage": {"input_tokens": 120 * max(1, len(ordinal_segments)), "output_tokens": 0},
+    }
+
+
 def mock_synthesize_wav(
     *,
     text: str,

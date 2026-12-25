@@ -419,6 +419,13 @@ async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytes
         assert ledger_after_p2["cache_hits"] > ledger_before_p2["cache_hits"]
         assert ledger_after_p2["live_calls"] == 0
 
+        # Verify all 5 Sarvam products ran and recorded telemetry in DRY_RUN
+        products_used = {b["product"] for b in ledger_after_p2["breakdown"]}
+        assert {"stt", "translate", "prism", "llm", "tts"}.issubset(products_used)
+        assert seg0["translate_model"] == "mayura:v1"
+        assert seg0["prism_scores"]["model"] == "sarvam-prism"
+        assert seg0["emotion_confidence"] is not None
+
     # Also test stateless SegmentPipeline directly (future YouTube live-stream interface)
     cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=0)
     pipeline = SegmentPipeline(cache, settings)
@@ -432,5 +439,125 @@ async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytes
     # Verify live-call hard cap raises LiveBudgetExceededError when budget = 0
     with pytest.raises(LiveBudgetExceededError):
         await cache.enforce_live_budget()
+
+    get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_mayura_translate_and_sarvam_prism_schemas_and_caching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.adapters.sarvam_prism import SarvamPrismAdapter, intensity_to_pace_loudness
+    from backend.adapters.sarvam_translate import SarvamTranslateAdapter
+
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=0)
+    tr = SarvamTranslateAdapter(cache, settings)
+    pr = SarvamPrismAdapter(cache, settings)
+
+    # Mayura payload: native script + code-mixed + verified speaker_gender
+    hi_payload = tr._build_payload(
+        text="Hello friends",
+        model="mayura:v1",
+        source_language="en-IN",
+        target_language="hi-IN",
+        localization_style="hinglish_creator",
+        speaker_id="rehan_hi_social",
+    )
+    assert hi_payload["mode"] == "code-mixed"
+    assert hi_payload["output_script"] == "fully-native"
+    assert hi_payload["numerals_format"] == "international"
+    assert hi_payload["speaker_gender"] == "Male"
+
+    # Mayura en-IN target: modern-colloquial, no output_script forcing Indic
+    en_payload = tr._build_payload(
+        text="नमस्ते",
+        model="mayura:v1",
+        source_language="hi-IN",
+        target_language="en-IN",
+        localization_style="hinglish_creator",
+        speaker_id="aparna_en_companion",
+    )
+    assert en_payload["mode"] == "modern-colloquial"
+    assert "output_script" not in en_payload
+    assert en_payload["speaker_gender"] == "Female"
+
+    # sarvam-translate:v1: strictly omits unsupported fields
+    st_payload = tr._build_payload(
+        text="Hello friends",
+        model="sarvam-translate:v1",
+        source_language="en-IN",
+        target_language="hi-IN",
+        localization_style="hinglish_creator",
+        speaker_id="rehan_hi_social",
+    )
+    assert st_payload["mode"] == "formal"
+    assert "output_script" not in st_payload
+    assert "numerals_format" not in st_payload
+    assert "speaker_gender" not in st_payload
+
+    # Same-language skips translation without wasting a call
+    segs = [
+        {"id": "s0", "start_ms": 0, "end_ms": 2000, "source_text": "Hey everyone!", "prosody": {"energy_level": "energetic_loud"}},
+        {"id": "s1", "start_ms": 2100, "end_ms": 4000, "source_text": "Wait, really?", "prosody": {}},
+    ]
+    same = await tr.translate_segments(
+        segs,
+        source_language="hi-IN",
+        target_language="hi-IN",
+        localization_style="hinglish_creator",
+        speaker_id="rehan_hi_social",
+    )
+    assert same["skipped"] is True
+
+    # Batched DRY_RUN translation + repeat cache hit
+    t_res1 = await tr.translate_segments(
+        segs,
+        source_language="en-IN",
+        target_language="hi-IN",
+        localization_style="hinglish_creator",
+        speaker_id="rehan_hi_social",
+    )
+    assert not t_res1["fallback"]
+    assert set(t_res1["translations"].keys()) == {"s0", "s1"}
+
+    # Prism schema: choice & score questions, calibrated thresholds & intensity scaling
+    qs = pr._build_questions(segs)
+    assert "seg_000_emotion" in qs and qs["seg_000_emotion"]["type"] == "choice"
+    assert "seg_000_sound" in qs and qs["seg_000_sound"]["type"] == "choice"
+    assert "seg_000_intensity" in qs and qs["seg_000_intensity"]["type"] == "score"
+
+    p_res = await pr.classify_segments(segs, translated_by_id=t_res1["translations"])
+    assert not p_res["fallback"]
+    assert p_res["scores_by_id"]["s0"]["emotion_tag"] == "happy"
+    assert p_res["scores_by_id"]["s0"]["sound_tags"] == ["LAUGH"]
+    assert p_res["scores_by_id"]["s1"]["emotion_tag"] == "confused"
+    assert p_res["scores_by_id"]["s1"]["sound_tags"] == []
+
+    # Repeat Prism call hits cache
+    p_res2 = await pr.classify_segments(segs, translated_by_id=t_res1["translations"])
+    assert p_res2["cache_hit"] is True
+
+    # Threshold suppresses low-confidence noisy tags
+    parsed_low = pr._parse_answers(
+        {
+            "seg_000_emotion": {"choice": "fear", "confidence": 0.2, "probabilities": {"fear": 0.2, "none": 0.8}},
+            "seg_000_sound": {"choice": "COUGH", "confidence": 0.3, "probabilities": {"COUGH": 0.3, "none": 0.7}},
+            "seg_000_intensity": {"score": 4.0, "confidence": 0.9},
+        },
+        [segs[0]],
+        "sarvam-prism",
+    )
+    assert parsed_low["s0"]["emotion_tag"] is None
+    assert parsed_low["s0"]["sound_tags"] == []
+    pace_hi, loud_hi = intensity_to_pace_loudness(4.0)
+    assert pace_hi > 1.1 and loud_hi > 1.1
 
     get_settings.cache_clear()

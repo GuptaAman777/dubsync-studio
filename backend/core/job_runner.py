@@ -71,6 +71,7 @@ class JobRunner:
             d["pro_params"] = json.loads(d.pop("pro_params_json") or "{}")
             d["qa_metrics"] = json.loads(d.pop("qa_metrics_json") or "{}")
             d["baseline_qa_metrics"] = json.loads(d.pop("baseline_qa_metrics_json") or "{}")
+            d["prism_scores"] = json.loads(d.pop("prism_scores_json", "{}") or "{}")
             d["timing_overflow_warning"] = bool(d["timing_overflow_warning"])
             out.append(d)
         return out
@@ -144,9 +145,41 @@ class JobRunner:
             for idx, seg in enumerate(enriched):
                 seg["id"] = f"{project_id}_seg_{idx:03d}"
 
-            # Step 4: Batched Localization (Sarvam LLM)
+            # Step 4a: Dedicated translation pass (Mayura / Sarvam Translate) when enabled
+            trans_model = self.settings.sarvam_translate_model
+            translated_drafts: Dict[str, str] = {}
+            used_translate_model = ""
+            if trans_model != "sarvam-105b":
+                await self._set_progress(
+                    project_id, "processing", f"Translating ({trans_model})", 52
+                )
+                trans_res = await self.pipeline.translate_segments(
+                    enriched,
+                    source_language=detected_lang,
+                    target_language=tgt_lang,
+                    localization_style=style,
+                    speaker_id=speaker,
+                )
+                translated_drafts = trans_res.get("translations") or {}
+                if translated_drafts and not trans_res.get("skipped"):
+                    used_translate_model = str(trans_res.get("model") or trans_model)
+
+            # Step 4b: Calibrated emotion & sound-cue classification (Sarvam Prism) when enabled
+            prism_scores_by_id: Dict[str, Dict[str, Any]] = {}
+            if self.settings.sarvam_emotion_engine == "sarvam-prism":
+                await self._set_progress(
+                    project_id, "processing", f"Scoring Emotions ({self.settings.sarvam_prism_model})", 58
+                )
+                prism_res = await self.pipeline.classify_emotions(
+                    enriched,
+                    translated_by_id=translated_drafts or None,
+                )
+                if not prism_res.get("fallback"):
+                    prism_scores_by_id = prism_res.get("scores_by_id") or {}
+
+            # Step 4c: Batched duration-aware polish & cultural adaptation (Sarvam 105B)
             await self._set_progress(
-                project_id, "processing", f"Localizing ({self.settings.sarvam_llm_model})", 60
+                project_id, "processing", f"Localizing ({self.settings.sarvam_llm_model})", 64
             )
             localized_map = await self.pipeline.localize_segments(
                 enriched,
@@ -155,6 +188,8 @@ class JobRunner:
                 default_speaker_id=speaker,
                 source_language=detected_lang,
                 tts_model=tts_model,
+                translated_drafts=translated_drafts or None,
+                skip_emotion_selection=bool(prism_scores_by_id),
             )
 
             use_tags = supports_emotion_tags(tts_model)
@@ -162,9 +197,22 @@ class JobRunner:
             for seg in enriched:
                 loc = localized_map.get(seg["id"], {})
                 pro_p = dict(loc.get("pro_params") or {})
+                prism_s = prism_scores_by_id.get(seg["id"]) or {}
+                emo_label = loc.get("emotion_label") or "neutral"
+                emo_conf: Optional[float] = None
+                if prism_s:
+                    emo_conf = prism_s.get("emotion_confidence")
+                    emo_choice = prism_s.get("emotion_choice") or "none"
+                    emo_label = prism_s.get("emotion_tag") or ("neutral" if emo_choice == "none" else emo_choice)
+                    pro_p["pace"] = prism_s.get("suggested_pace", pro_p.get("pace", 1.0))
+                    pro_p["loudness"] = prism_s.get("suggested_loudness", pro_p.get("loudness", 1.0))
+                    if use_tags:
+                        pro_p["emotion_tag"] = prism_s.get("emotion_tag")
+                        pro_p["sound_tags"] = prism_s.get("sound_tags") or []
                 if not use_tags:
                     pro_p["emotion_tag"] = None
                     pro_p["sound_tags"] = []
+                draft_txt = translated_drafts.get(seg["id"], "")
                 prepared.append(
                     {
                         "id": seg["id"],
@@ -173,9 +221,13 @@ class JobRunner:
                         "start_ms": seg["start_ms"],
                         "end_ms": seg["end_ms"],
                         "source_text": seg["source_text"],
-                        "dub_text": loc.get("dub_text") or seg["source_text"],
+                        "dub_text": loc.get("dub_text") or draft_txt or seg["source_text"],
+                        "translated_draft_text": draft_txt,
+                        "translate_model": used_translate_model,
                         "prosody": seg.get("prosody") or {},
-                        "emotion_label": loc.get("emotion_label") or "neutral",
+                        "emotion_label": emo_label,
+                        "emotion_confidence": emo_conf,
+                        "prism_scores": prism_s,
                         # Keep user's selected voice so speaker & tts_model never mismatch
                         "speaker_id": speaker,
                         "tts_model": tts_model,
@@ -202,9 +254,10 @@ class JobRunner:
                         INSERT INTO segments (
                             id, project_id, order_index, start_ms, end_ms,
                             source_text, dub_text, prosody_json, emotion_label,
+                            emotion_confidence, prism_scores_json, translated_draft_text, translate_model,
                             speaker_id, tts_model, pro_params_json, beta_cache_key,
                             qa_metrics_json, speed_factor_applied, timing_overflow_warning
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 0)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 0)
                         """,
                         (
                             s["id"],
@@ -216,6 +269,10 @@ class JobRunner:
                             s["dub_text"],
                             json.dumps(s["prosody"], ensure_ascii=False),
                             s["emotion_label"],
+                            s.get("emotion_confidence"),
+                            json.dumps(s.get("prism_scores") or {}, ensure_ascii=False),
+                            s.get("translated_draft_text") or "",
+                            s.get("translate_model") or "",
                             s["speaker_id"],
                             resolved_model,
                             json.dumps(s["pro_params"], ensure_ascii=False),

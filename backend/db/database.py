@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     dry_run INTEGER NOT NULL DEFAULT 1,
     max_live_api_calls INTEGER NOT NULL DEFAULT 25,
     sarvam_stt_model TEXT,
+    sarvam_translate_model TEXT,
+    sarvam_emotion_engine TEXT,
     sarvam_llm_model TEXT,
     sarvam_tts_baseline_model TEXT,
     enabled_tts_models TEXT,
@@ -68,6 +70,10 @@ CREATE TABLE IF NOT EXISTS segments (
     dub_text TEXT NOT NULL DEFAULT '',
     prosody_json TEXT NOT NULL DEFAULT '{}',
     emotion_label TEXT DEFAULT 'neutral',
+    emotion_confidence REAL,
+    prism_scores_json TEXT NOT NULL DEFAULT '{}',
+    translated_draft_text TEXT NOT NULL DEFAULT '',
+    translate_model TEXT NOT NULL DEFAULT '',
     speaker_id TEXT NOT NULL DEFAULT 'rehan_hi_social',
     tts_model TEXT NOT NULL DEFAULT 'bulbul:v4-pro',
     pro_params_json TEXT NOT NULL DEFAULT '{}',
@@ -147,8 +153,14 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         for tbl in ("projects", "api_cache", "credit_ledger", "bug_tickets"):
             await _ensure_column(db, tbl, "owner_id", "TEXT NOT NULL DEFAULT 'legacy'")
         await _ensure_column(db, "user_sessions", "enabled_tts_models", "TEXT")
+        await _ensure_column(db, "user_sessions", "sarvam_translate_model", "TEXT")
+        await _ensure_column(db, "user_sessions", "sarvam_emotion_engine", "TEXT")
         await _ensure_column(db, "projects", "default_tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
         await _ensure_column(db, "segments", "tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
+        await _ensure_column(db, "segments", "emotion_confidence", "REAL")
+        await _ensure_column(db, "segments", "prism_scores_json", "TEXT NOT NULL DEFAULT '{}'")
+        await _ensure_column(db, "segments", "translated_draft_text", "TEXT NOT NULL DEFAULT ''")
+        await _ensure_column(db, "segments", "translate_model", "TEXT NOT NULL DEFAULT ''")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_id, created_at)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner ON credit_ledger(owner_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_bugs_owner ON bug_tickets(owner_id, created_at)")

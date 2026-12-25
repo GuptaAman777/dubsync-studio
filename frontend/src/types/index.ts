@@ -84,6 +84,21 @@ export interface QAMetrics {
   raw_request?: Record<string, unknown>;
 }
 
+export interface PrismScores {
+  model?: string;
+  emotion_choice?: string;
+  emotion_tag?: string | null;
+  emotion_confidence?: number;
+  emotion_probabilities?: Record<string, number>;
+  sound_choice?: string;
+  sound_tags?: string[];
+  sound_confidence?: number;
+  intensity_score?: number;
+  intensity_confidence?: number;
+  suggested_pace?: number;
+  suggested_loudness?: number;
+}
+
 export interface Segment {
   id: string;
   project_id: string;
@@ -96,6 +111,10 @@ export interface Segment {
   tagged_text: string;
   prosody: ProsodyHint;
   emotion_label: string;
+  emotion_confidence?: number | null;
+  prism_scores?: PrismScores;
+  translated_draft_text?: string;
+  translate_model?: string;
   speaker_id: string;
   tts_model?: string;
   pro_params: ProParams;
@@ -171,6 +190,9 @@ export interface HealthInfo {
   public_demo_mode?: boolean;
   models: {
     stt: string;
+    translate?: string;
+    emotion?: string;
+    prism?: string;
     llm: string;
     tts_beta: string;
     tts_baseline: string;
@@ -222,6 +244,8 @@ export interface AppSettings {
   max_live_api_calls: number;
   sarvam_base_url: string;
   sarvam_stt_model: string;
+  sarvam_translate_model?: string;
+  sarvam_emotion_engine?: string;
   sarvam_llm_model: string;
   sarvam_tts_beta_model: string;
   sarvam_tts_baseline_model: string;
@@ -244,6 +268,8 @@ export interface AppSettings {
   };
   options: {
     stt_models: string[];
+    translate_models?: string[];
+    emotion_engines?: string[];
     llm_models: string[];
     tts_beta_models: string[];
     tts_baseline_models: string[];
@@ -256,6 +282,8 @@ export interface SettingsUpdatePayload {
   dry_run?: boolean;
   max_live_api_calls?: number;
   sarvam_stt_model?: string;
+  sarvam_translate_model?: string;
+  sarvam_emotion_engine?: string;
   sarvam_llm_model?: string;
   sarvam_tts_beta_model?: string;
   sarvam_tts_baseline_model?: string;

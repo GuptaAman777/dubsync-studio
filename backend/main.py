@@ -220,6 +220,10 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
                 "tagged_text": tagged,
                 "prosody": json.loads(s["prosody_json"] or "{}"),
                 "emotion_label": s["emotion_label"] or "neutral",
+                "emotion_confidence": s.get("emotion_confidence"),
+                "prism_scores": json.loads(s.get("prism_scores_json") or "{}"),
+                "translated_draft_text": s.get("translated_draft_text") or "",
+                "translate_model": s.get("translate_model") or "",
                 "speaker_id": s["speaker_id"],
                 "tts_model": seg_model,
                 "pro_params": pro_params,
@@ -278,6 +282,9 @@ async def health(request: Request) -> Dict[str, Any]:
         "public_demo_mode": base.public_demo_mode,
         "models": {
             "stt": eff.sarvam_stt_model,
+            "translate": eff.sarvam_translate_model,
+            "emotion": eff.sarvam_emotion_engine,
+            "prism": eff.sarvam_prism_model,
             "llm": eff.sarvam_llm_model,
             "tts_beta": eff.sarvam_tts_beta_model,
             "tts_baseline": eff.sarvam_tts_baseline_model,
@@ -851,6 +858,8 @@ class SettingsUpdateRequest(BaseModel):
     dry_run: Optional[bool] = None
     max_live_api_calls: Optional[int] = Field(default=None, ge=1, le=500)
     sarvam_stt_model: Optional[str] = None
+    sarvam_translate_model: Optional[str] = None
+    sarvam_emotion_engine: Optional[str] = None
     sarvam_llm_model: Optional[str] = None
     sarvam_tts_beta_model: Optional[str] = None
     sarvam_tts_baseline_model: Optional[str] = None
@@ -947,6 +956,8 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "max_live_api_calls": eff.max_live_api_calls,
         "sarvam_base_url": eff.sarvam_base_url,
         "sarvam_stt_model": eff.sarvam_stt_model,
+        "sarvam_translate_model": eff.sarvam_translate_model,
+        "sarvam_emotion_engine": eff.sarvam_emotion_engine,
         "sarvam_llm_model": eff.sarvam_llm_model,
         "sarvam_tts_beta_model": eff.sarvam_tts_beta_model,
         "sarvam_tts_baseline_model": eff.sarvam_tts_baseline_model,
@@ -963,6 +974,8 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "storage": storage,
         "options": {
             "stt_models": ["saaras:v4", "saaras:v3"],
+            "translate_models": ["mayura:v1", "sarvam-translate:v1", "sarvam-105b"],
+            "emotion_engines": ["sarvam-prism", "sarvam-105b"],
             "llm_models": ["sarvam-105b", "sarvam-105b-conversations"],
             "tts_beta_models": ["bulbul:v4-pro"],
             "tts_baseline_models": ["bulbul:v4-flash", "bulbul:v3"],
@@ -982,6 +995,10 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
 
     if body.sarvam_stt_model is not None and body.sarvam_stt_model not in ("saaras:v4", "saaras:v3"):
         raise HTTPException(status_code=400, detail="Unsupported STT model.")
+    if body.sarvam_translate_model is not None and body.sarvam_translate_model not in ("mayura:v1", "sarvam-translate:v1", "sarvam-105b"):
+        raise HTTPException(status_code=400, detail="Unsupported translation model.")
+    if body.sarvam_emotion_engine is not None and body.sarvam_emotion_engine not in ("sarvam-prism", "sarvam-105b"):
+        raise HTTPException(status_code=400, detail="Unsupported emotion engine.")
     if body.sarvam_llm_model is not None and body.sarvam_llm_model not in ("sarvam-105b", "sarvam-105b-conversations"):
         raise HTTPException(status_code=400, detail="Unsupported LLM model.")
     if body.sarvam_tts_beta_model is not None and body.sarvam_tts_beta_model != "bulbul:v4-pro":
@@ -1006,6 +1023,8 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
             dry_run=body.dry_run,
             max_live_api_calls=body.max_live_api_calls,
             sarvam_stt_model=body.sarvam_stt_model,
+            sarvam_translate_model=body.sarvam_translate_model,
+            sarvam_emotion_engine=body.sarvam_emotion_engine,
             sarvam_llm_model=body.sarvam_llm_model,
             sarvam_tts_baseline_model=body.sarvam_tts_baseline_model,
             enabled_tts_models=enabled_csv,
@@ -1030,6 +1049,10 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         updates["MAX_LIVE_API_CALLS"] = str(int(body.max_live_api_calls))
     if body.sarvam_stt_model is not None:
         updates["SARVAM_STT_MODEL"] = body.sarvam_stt_model
+    if body.sarvam_translate_model is not None:
+        updates["SARVAM_TRANSLATE_MODEL"] = body.sarvam_translate_model
+    if body.sarvam_emotion_engine is not None:
+        updates["SARVAM_EMOTION_ENGINE"] = body.sarvam_emotion_engine
     if body.sarvam_llm_model is not None:
         updates["SARVAM_LLM_MODEL"] = body.sarvam_llm_model
     if body.sarvam_tts_beta_model is not None:

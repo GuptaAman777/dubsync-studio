@@ -3,7 +3,13 @@ import { ArrowRight, CheckCircle2, Film, Loader2, Trash2 } from "lucide-react";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
-function getPipelineSteps(sttModel: string, llmModel: string, ttsModel: string) {
+function getPipelineSteps(
+  sttModel: string,
+  translateModel: string,
+  emotionEngine: string,
+  llmModel: string,
+  ttsModel: string
+) {
   const dubLabel =
     ttsModel === "bulbul:v4-pro"
       ? "Expressive Dub"
@@ -11,9 +17,18 @@ function getPipelineSteps(sttModel: string, llmModel: string, ttsModel: string) 
       ? "Fast Dub"
       : "Classic Dub";
   return [
-    { key: "Extract", label: "Extract Audio", sub: "FFmpeg" },
+    { key: "Extracting", label: "Extract Audio", sub: "FFmpeg" },
     { key: "Transcribing", label: "Transcribe", sub: sttModel },
-    { key: "Prosody", label: "Prosody DSP", sub: "0 Credits" },
+    {
+      key: "Translating",
+      label: translateModel === "sarvam-105b" ? "Prosody DSP" : "Translate",
+      sub: translateModel === "sarvam-105b" ? "0 Credits" : translateModel,
+    },
+    {
+      key: "Scoring",
+      label: "Emotions",
+      sub: emotionEngine === "sarvam-prism" ? "sarvam-prism" : "Prosody + LLM",
+    },
     { key: "Localizing", label: "Localize", sub: llmModel },
     { key: "Dubbing", label: dubLabel, sub: ttsModel },
     { key: "Muxing", label: "Mux Video", sub: "-c:v copy" },
@@ -45,11 +60,11 @@ const QUICK_STEPS = [
 ];
 
 const TRACKER_DONE = [
-  "End-to-end dubbing flow: saaras:v4 → local DSP → sarvam-105b → bulbul:v4-pro",
+  "5-product Sarvam stack: saaras:v4 → mayura:v1 → sarvam-prism → sarvam-105b → bulbul",
+  "Calibrated emotion confidence & sound-cue gating via Sarvam Prism (POST /v2/systemone)",
   "Single-line edit & re-dub + bulbul:v4-flash A/B compare (unchanged lines stay cached)",
   "Persistent video tabs, collapsible timeline & lossless -c:v copy MP4 / WAV / SRT export",
-  "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + sanitized FEEDBACK.md",
-  "Encrypted per-user sessions & BYOK (Fernet AES + HMAC) live on Railway",
+  "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + encrypted BYOK on Railway",
 ];
 
 const TRACKER_NEXT = [
@@ -63,6 +78,8 @@ interface UploadDropzoneProps {
   savedProjects?: ProjectSummary[];
   limits?: { max_upload_mb: number; max_video_duration_sec: number; session_ttl_hours: number };
   sttModel?: string;
+  translateModel?: string;
+  emotionEngine?: string;
   llmModel?: string;
   ttsModel?: string;
   uploading: boolean;
@@ -77,6 +94,8 @@ export function UploadDropzone({
   savedProjects = [],
   limits,
   sttModel = "saaras:v4",
+  translateModel = "mayura:v1",
+  emotionEngine = "sarvam-prism",
   llmModel = "sarvam-105b",
   ttsModel = "bulbul:v4-pro",
   uploading,
@@ -96,13 +115,18 @@ export function UploadDropzone({
   };
 
   const activeTtsModel = ttsModel || project?.default_tts_model || "bulbul:v4-pro";
-  const pipelineSteps = getPipelineSteps(sttModel, llmModel, activeTtsModel);
+  const pipelineSteps = getPipelineSteps(sttModel, translateModel, emotionEngine, llmModel, activeTtsModel);
   const isProcessing = project?.status === "processing";
   const activePct = project?.progress_pct ?? 0;
-  const activeStepIdx = Math.min(
-    pipelineSteps.length - 1,
-    Math.floor((activePct / 100) * pipelineSteps.length)
-  );
+  const stepText = project?.progress_step || "";
+  const matchedStepIdx = pipelineSteps.findIndex((s) => stepText.startsWith(s.key));
+  const activeStepIdx =
+    matchedStepIdx >= 0
+      ? matchedStepIdx
+      : Math.min(
+          pipelineSteps.length - 1,
+          Math.floor((activePct / 100) * pipelineSteps.length)
+        );
   const totalItems = TRACKER_DONE.length + TRACKER_NEXT.length;
   const donePct = Math.round((TRACKER_DONE.length / totalItems) * 100);
 
@@ -254,7 +278,7 @@ export function UploadDropzone({
               style={{ width: `${activePct}%` }}
             />
           </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
             {pipelineSteps.map((st, idx) => {
               const done = project?.status === "completed" || idx < activeStepIdx;
               const active = isProcessing && idx === activeStepIdx;

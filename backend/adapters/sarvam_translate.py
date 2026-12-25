@@ -1,0 +1,294 @@
+"""Sarvam Mayura (mayura:v1) & Sarvam Translate (sarvam-translate:v1) adapter."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List, Optional
+
+from backend.adapters.base import post_json_raw
+from backend.adapters.mock_provider import mock_translate_lines
+from backend.config import (
+    MAYURA_MAX_CHARS,
+    MAYURA_SUPPORTED_LANGUAGES,
+    SARVAM_TRANSLATE_MAX_CHARS,
+    Settings,
+    get_settings,
+    get_speaker_gender,
+)
+from backend.core.cache import LiveBudgetExceededError, RequestCache, compute_cache_key
+
+
+def map_style_to_mayura_mode(localization_style: str, target_language: str) -> str:
+    """Map DubSync style onto verified mayura:v1 `mode` enum."""
+    if localization_style == "formal_explainer":
+        return "formal"
+    if localization_style == "hinglish_creator":
+        # Keep English targets pure English rather than mixing source Indic words back in
+        return "modern-colloquial" if target_language == "en-IN" else "code-mixed"
+    return "modern-colloquial"
+
+
+def _pack_chunks(texts: List[str], max_chars: int) -> List[List[int]]:
+    """Group segment indices into newline-delimited batches <= max_chars (saves API credits)."""
+    batches: List[List[int]] = []
+    cur: List[int] = []
+    cur_len = 0
+    for idx, t in enumerate(texts):
+        line = (t or "").replace("\n", " ").strip()
+        add_len = len(line) + (1 if cur else 0)
+        if cur and cur_len + add_len > max_chars:
+            batches.append(cur)
+            cur = [idx]
+            cur_len = len(line)
+        else:
+            cur.append(idx)
+            cur_len += add_len
+    if cur:
+        batches.append(cur)
+    return batches
+
+
+class SarvamTranslateAdapter:
+    def __init__(self, cache: RequestCache, settings: Optional[Settings] = None) -> None:
+        self.cache = cache
+        self.settings = settings or get_settings()
+
+    def _build_payload(
+        self,
+        *,
+        text: str,
+        model: str,
+        source_language: str,
+        target_language: str,
+        localization_style: str,
+        speaker_id: str,
+    ) -> Dict[str, Any]:
+        if model == "mayura:v1":
+            src = source_language if source_language and source_language != "unknown" else "auto"
+            payload: Dict[str, Any] = {
+                "input": text,
+                "source_language_code": src,
+                "target_language_code": target_language,
+                "model": "mayura:v1",
+                "mode": map_style_to_mayura_mode(localization_style, target_language),
+                "numerals_format": "international",
+            }
+            if target_language != "en-IN":
+                payload["output_script"] = "fully-native"
+            gender = get_speaker_gender(speaker_id)
+            if gender:
+                payload["speaker_gender"] = gender
+            return payload
+
+        # sarvam-translate:v1 (23 languages, formal style, no output_script/gender/auto)
+        return {
+            "input": text,
+            "source_language_code": source_language,
+            "target_language_code": target_language,
+            "model": "sarvam-translate:v1",
+            "mode": "formal",
+        }
+
+    async def _translate_one_text(
+        self,
+        *,
+        text: str,
+        model: str,
+        source_language: str,
+        target_language: str,
+        localization_style: str,
+        speaker_id: str,
+        ordinal_texts: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}/translate"
+        payload = self._build_payload(
+            text=text,
+            model=model,
+            source_language=source_language,
+            target_language=target_language,
+            localization_style=localization_style,
+            speaker_id=speaker_id,
+        )
+        cache_key = compute_cache_key("translate", model, endpoint, payload)
+
+        cached = await self.cache.get(cache_key)
+        if cached and (self.settings.dry_run or not cached.is_mock):
+            await self.cache.record_ledger(
+                product="translate", model=model, cache_hit=True, is_mock=cached.is_mock
+            )
+            return {
+                "translated_text": cached.response_body.get("translated_text", ""),
+                "source_language_code": cached.response_body.get("source_language_code", source_language),
+                "request_id": cached.request_id,
+                "cache_hit": True,
+                "is_mock": cached.is_mock,
+            }
+
+        if self.settings.dry_run:
+            lines = ordinal_texts if ordinal_texts is not None else text.split("\n")
+            mock_lines = mock_translate_lines(lines, target_language, localization_style)
+            body = {
+                "request_id": f"mock-translate-{cache_key[:8]}",
+                "translated_text": "\n".join(mock_lines),
+                "source_language_code": payload["source_language_code"],
+            }
+            sanitized_curl = (
+                f"curl -X POST {endpoint} \\\n"
+                f"  --max-time {int(self.settings.sarvam_translate_timeout_sec)} \\\n"
+                f'  -H "api-subscription-key: $SARVAM_API_KEY" \\\n'
+                f'  -H "Content-Type: application/json" \\\n'
+                f"  -d '{json.dumps(payload, ensure_ascii=False)}'"
+            )
+            await self.cache.put(
+                cache_key=cache_key,
+                product="translate",
+                model=model,
+                endpoint=endpoint,
+                request_json=payload,
+                response_status=200,
+                response_headers={"x-mock": "true"},
+                response_body=body,
+                ttfa_ms=95.0,
+                total_latency_ms=95.0,
+                repro_curl=sanitized_curl,
+                request_id=body["request_id"],
+                is_mock=True,
+            )
+            await self.cache.record_ledger(
+                product="translate", model=model, cache_hit=False, is_mock=True
+            )
+            return {**body, "cache_hit": False, "is_mock": True}
+
+        await self.cache.enforce_live_budget()
+        raw = await post_json_raw(
+            endpoint,
+            payload,
+            api_key=self.settings.sarvam_api_key,
+            timeout_sec=self.settings.sarvam_translate_timeout_sec,
+        )
+        body = raw.json()
+        await self.cache.record_ledger(
+            product="translate", model=model, cache_hit=False, is_mock=False
+        )
+        if raw.status_code >= 400:
+            raise RuntimeError(f"Sarvam Translate ({model}) HTTP {raw.status_code}: {body}")
+
+        stored = {
+            "request_id": body.get("request_id") or raw.headers.get("x-request-id"),
+            "translated_text": str(body.get("translated_text") or ""),
+            "source_language_code": str(body.get("source_language_code") or payload["source_language_code"]),
+        }
+        await self.cache.put(
+            cache_key=cache_key,
+            product="translate",
+            model=model,
+            endpoint=endpoint,
+            request_json=payload,
+            response_status=raw.status_code,
+            response_headers=raw.headers,
+            response_body=stored,
+            ttfa_ms=raw.ttfa_ms,
+            total_latency_ms=raw.total_latency_ms,
+            repro_curl=raw.repro_curl,
+            request_id=stored["request_id"],
+            is_mock=False,
+        )
+        return {**stored, "cache_hit": False, "is_mock": False}
+
+    async def translate_segments(
+        self,
+        segments: List[Dict[str, Any]],
+        *,
+        source_language: str,
+        target_language: str,
+        localization_style: str,
+        speaker_id: str,
+    ) -> Dict[str, Any]:
+        """
+        Translate all segments via Mayura or Sarvam Translate using newline batching
+        so typical short videos consume only 1 API call.
+        Falls back cleanly (fallback=True) if disabled, same-language, or API returns 4xx.
+        """
+        model = (self.settings.sarvam_translate_model or "mayura:v1").strip()
+        if not segments or model == "sarvam-105b":
+            return {"translations": {}, "model": "sarvam-105b", "skipped": True, "fallback": False}
+
+        # Skip redundant translation when source and target languages match
+        if source_language and source_language != "unknown" and source_language == target_language:
+            return {
+                "translations": {str(s["id"]): str(s.get("source_text") or "") for s in segments},
+                "model": model,
+                "skipped": True,
+                "fallback": False,
+            }
+
+        if model == "mayura:v1" and target_language not in MAYURA_SUPPORTED_LANGUAGES:
+            model = "sarvam-translate:v1"
+
+        if model == "sarvam-translate:v1" and (not source_language or source_language == "unknown"):
+            return {
+                "translations": {},
+                "model": model,
+                "skipped": False,
+                "fallback": True,
+                "error": "sarvam-translate:v1 requires a known source_language_code; falling back to LLM.",
+            }
+
+        limit = MAYURA_MAX_CHARS - 150 if model == "mayura:v1" else SARVAM_TRANSLATE_MAX_CHARS - 200
+        cleaned_texts = [str(s.get("source_text") or "").replace("\n", " ").strip() for s in segments]
+        batches = _pack_chunks(cleaned_texts, max_chars=limit)
+        translations: Dict[str, str] = {}
+
+        try:
+            for idxs in batches:
+                batch_lines = [cleaned_texts[i] for i in idxs]
+                joined = "\n".join(batch_lines)
+                res = await self._translate_one_text(
+                    text=joined,
+                    model=model,
+                    source_language=source_language,
+                    target_language=target_language,
+                    localization_style=localization_style,
+                    speaker_id=speaker_id,
+                    ordinal_texts=batch_lines,
+                )
+                out_lines = [ln.strip() for ln in str(res.get("translated_text") or "").splitlines() if ln.strip()]
+                if len(out_lines) == len(idxs):
+                    for i, line_out in zip(idxs, out_lines):
+                        translations[str(segments[i]["id"])] = line_out
+                elif len(idxs) == 1 and out_lines:
+                    translations[str(segments[idxs[0]]["id"])] = " ".join(out_lines)
+                else:
+                    # Line count changed in batch output -> translate individually for exact alignment
+                    for i in idxs:
+                        if not cleaned_texts[i]:
+                            continue
+                        one = await self._translate_one_text(
+                            text=cleaned_texts[i],
+                            model=model,
+                            source_language=source_language,
+                            target_language=target_language,
+                            localization_style=localization_style,
+                            speaker_id=speaker_id,
+                            ordinal_texts=[cleaned_texts[i]],
+                        )
+                        txt = str(one.get("translated_text") or "").strip()
+                        if txt:
+                            translations[str(segments[i]["id"])] = txt
+        except LiveBudgetExceededError:
+            raise
+        except Exception as exc:
+            return {
+                "translations": translations,
+                "model": model,
+                "skipped": False,
+                "fallback": True,
+                "error": str(exc)[:300],
+            }
+
+        return {
+            "translations": translations,
+            "model": model,
+            "skipped": False,
+            "fallback": False,
+        }
