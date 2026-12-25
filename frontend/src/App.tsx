@@ -611,29 +611,31 @@ export default function App() {
           </div>
         )}
 
-        <DubConfigBar
-          catalog={catalog}
-          targetLang={targetLang}
-          dubStyle={dubStyle}
-          speakerId={speakerId}
-          ttsModel={ttsModel}
-          onTargetLangChange={handleTargetLangChange}
-          onDubStyleChange={setDubStyle}
-          onVoiceChange={(nextSp, nextModel) => {
-            setSpeakerId(nextSp);
-            setTtsModel(nextModel);
-          }}
-          compact={activeTabObj?.kind === "project" && project?.status === "completed"}
-          showRedubAction={
-            activeTabObj?.kind === "project" &&
-            Boolean(project) &&
-            (project?.status === "completed" || project?.status === "processing" || project?.status === "error")
-          }
-          hasConfigChanged={hasConfigChanged}
-          isProcessing={project?.status === "processing"}
-          progressPct={project?.progress_pct ?? 0}
-          onRedubVideo={handleStartDub}
-        />
+        {activeTabObj?.kind === "project" && Boolean(project) && (
+          <DubConfigBar
+            catalog={catalog}
+            targetLang={targetLang}
+            dubStyle={dubStyle}
+            speakerId={speakerId}
+            ttsModel={ttsModel}
+            onTargetLangChange={handleTargetLangChange}
+            onDubStyleChange={setDubStyle}
+            onVoiceChange={(nextSp, nextModel) => {
+              setSpeakerId(nextSp);
+              setTtsModel(nextModel);
+            }}
+            compact={project?.status === "completed"}
+            showRedubAction={
+              project?.status === "completed" ||
+              project?.status === "processing" ||
+              project?.status === "error"
+            }
+            hasConfigChanged={hasConfigChanged}
+            isProcessing={project?.status === "processing"}
+            progressPct={project?.progress_pct ?? 0}
+            onRedubVideo={handleStartDub}
+          />
+        )}
 
         {activeTabObj?.kind === "home" ? (
           <UploadDropzone
