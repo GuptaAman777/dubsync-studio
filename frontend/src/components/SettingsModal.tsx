@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, PanelLeft, PanelTop, Trash2, X } from "lucide-react";
 import { api } from "../api/client";
 import type { AppSettings } from "../types";
+import type { TabLayout } from "./ProjectTabBar";
 import { PixelIcon } from "./PixelIcon";
 import { PixelSelect } from "./PixelSelect";
 
 interface SettingsModalProps {
+  tabLayout: TabLayout;
+  onTabLayoutChange: (layout: TabLayout) => void;
   onClose: () => void;
   onSaved: (updated: AppSettings) => void;
 }
@@ -16,7 +19,12 @@ function fmtBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
+export function SettingsModal({
+  tabLayout,
+  onTabLayoutChange,
+  onClose,
+  onSaved,
+}: SettingsModalProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -462,7 +470,63 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                 </div>
               </section>
 
-              {/* 3. Collapsible Advanced Drawer (STT, LLM, Baseline, Streaming, Timeouts, Limits, Storage) */}
+              {/* 3. Workspace Layout (Horizontal vs Vertical Tabs) */}
+              <section className="space-y-2.5 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-pixel text-[10px] uppercase text-[#6FD39C]">
+                    Tab Layout
+                  </span>
+                  <span className="text-[10px] text-[#A6A9C8]">
+                    Double-click any tab to rename it
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {(
+                    [
+                      {
+                        id: "horizontal" as const,
+                        title: "Horizontal Tabs",
+                        desc: "Classic top bar strip",
+                        Icon: PanelTop,
+                      },
+                      {
+                        id: "vertical" as const,
+                        title: "Vertical Sidebar",
+                        desc: "More room for long names + collapsible",
+                        Icon: PanelLeft,
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = tabLayout === opt.id;
+                    const Icon = opt.Icon;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onTabLayoutChange(opt.id)}
+                        aria-pressed={active}
+                        className={`flex items-center gap-3 rounded-[4px] border-2 px-3 py-2.5 text-left transition ${
+                          active
+                            ? "border-[#E96C2F] bg-[#211B3F] text-[#F1F1F7] shadow-[2px_2px_0_#E96C2F]"
+                            : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] hover:border-[#F1F1F7]/60 hover:text-[#F1F1F7]"
+                        }`}
+                      >
+                        <Icon
+                          className={`h-4 w-4 shrink-0 ${
+                            active ? "text-[#FFB053]" : "text-[#A6A9C8]"
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#F1F1F7]">{opt.title}</div>
+                          <div className="text-[10px] text-[#A6A9C8]">{opt.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* 4. Collapsible Advanced Drawer (STT, LLM, Baseline, Streaming, Timeouts, Limits, Storage) */}
               <section className="rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70">
                 <button
                   type="button"

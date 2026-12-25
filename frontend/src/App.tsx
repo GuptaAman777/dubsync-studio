@@ -7,7 +7,7 @@ import { DubConfigBar } from "./components/DubConfigBar";
 import { ExportModal } from "./components/ExportModal";
 import { FlagQuirkModal } from "./components/FlagQuirkModal";
 import { Footer } from "./components/Footer";
-import { ProjectTabBar, type TabItem } from "./components/ProjectTabBar";
+import { ProjectTabBar, type TabItem, type TabLayout } from "./components/ProjectTabBar";
 import { SegmentTimeline } from "./components/SegmentTimeline";
 import { SettingsModal } from "./components/SettingsModal";
 import { TopBar } from "./components/TopBar";
@@ -25,6 +25,7 @@ import type {
 
 const TABS_KEY = "dubsync_tabs_v2";
 const ACTIVE_TAB_KEY = "dubsync_active_tab_v2";
+const TAB_LAYOUT_KEY = "dubsync_tab_layout_v1";
 
 function makeHomeTab(): TabItem {
   return {
@@ -54,6 +55,15 @@ export default function App() {
 
   const [savedProjects, setSavedProjects] = useState<ProjectSummary[]>([]);
   const [tabs, setTabs] = useState<TabItem[]>(readInitialTabs);
+  const [tabLayout, setTabLayout] = useState<TabLayout>(() => {
+    try {
+      const saved = window.localStorage.getItem(TAB_LAYOUT_KEY);
+      if (saved === "vertical" || saved === "horizontal") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "horizontal";
+  });
   const [activeTabId, setActiveTabId] = useState<string>(() => {
     try {
       const saved = window.localStorage.getItem(ACTIVE_TAB_KEY);
@@ -290,6 +300,25 @@ export default function App() {
     setTabs((prev) => [...prev, nextTab]);
     setActiveTabId(nextTab.id);
     setPlayheadMs(0);
+  };
+
+  const handleTabLayoutChange = (next: TabLayout) => {
+    setTabLayout(next);
+    try {
+      window.localStorage.setItem(TAB_LAYOUT_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleRenameTab = (tabId: string, nextTitle: string) => {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId
+          ? { ...t, customTitle: nextTitle ? nextTitle : undefined }
+          : t
+      )
+    );
   };
 
   const handleCloseTab = (tabId: string) => {
@@ -563,16 +592,19 @@ export default function App() {
         xrayOpen={xrayOpen}
       />
 
-      <ProjectTabBar
-        tabs={tabs}
-        projectsBySummary={projectsBySummary}
-        activeTabId={activeTabObj?.id ?? ""}
-        onSelectTab={handleSelectTab}
-        onNewHomeTab={handleNewHomeTab}
-        onCloseTab={handleCloseTab}
-      />
+      <div className={`flex flex-1 ${tabLayout === "vertical" ? "flex-col md:flex-row" : "flex-col"}`}>
+        <ProjectTabBar
+          tabs={tabs}
+          projectsBySummary={projectsBySummary}
+          activeTabId={activeTabObj?.id ?? ""}
+          layout={tabLayout}
+          onSelectTab={handleSelectTab}
+          onNewHomeTab={handleNewHomeTab}
+          onCloseTab={handleCloseTab}
+          onRenameTab={handleRenameTab}
+        />
 
-      <main className="mx-auto w-full max-w-[1600px] flex-1 px-5 py-5">
+        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 py-5 sm:px-5">
         {health?.public_demo_mode && !warnDismissed && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border-2 border-[#FFB053]/70 bg-[#3A2A12]/80 px-4 py-2.5 text-xs text-[#FFB053]">
             <div className="flex items-center gap-2">
@@ -713,6 +745,7 @@ export default function App() {
           </div>
         )}
       </main>
+      </div>
 
       {exportOpen && project && (
         <ExportModal
@@ -732,6 +765,8 @@ export default function App() {
 
       {settingsOpen && (
         <SettingsModal
+          tabLayout={tabLayout}
+          onTabLayoutChange={handleTabLayoutChange}
           onClose={() => setSettingsOpen(false)}
           onSaved={() => {
             api.catalog().then((c) => {
