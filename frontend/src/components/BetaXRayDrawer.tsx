@@ -6,6 +6,7 @@ import { PixelSelect } from "./PixelSelect";
 interface BetaXRayDrawerProps {
   open: boolean;
   onClose: () => void;
+  activeTtsModel?: string;
   telemetry: TelemetrySummary | null;
   bugs: BugTicket[];
   segments: Segment[];
@@ -15,6 +16,7 @@ interface BetaXRayDrawerProps {
 export function BetaXRayDrawer({
   open,
   onClose,
+  activeTtsModel = "bulbul:v4-pro",
   telemetry,
   bugs,
   segments,
@@ -46,7 +48,7 @@ export function BetaXRayDrawer({
           <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
             SPECIAL TRACK · TELEMETRY
           </div>
-          <h3 className="text-sm font-bold text-[#F1F1F7]">Beta X-Ray · bulbul:v4-pro QA</h3>
+          <h3 className="text-sm font-bold text-[#F1F1F7]">Beta X-Ray · {activeTtsModel} QA</h3>
         </div>
         <button
           onClick={onClose}

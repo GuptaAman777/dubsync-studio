@@ -3,14 +3,22 @@ import { ArrowRight, CheckCircle2, Film, Loader2, Trash2 } from "lucide-react";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
-const PIPELINE_STEPS = [
-  { key: "Extract", label: "Extract Audio", sub: "FFmpeg" },
-  { key: "Transcribing", label: "Transcribe", sub: "Saaras v4" },
-  { key: "Prosody", label: "Prosody DSP", sub: "0 Credits" },
-  { key: "Localizing", label: "Localize", sub: "Sarvam 105B" },
-  { key: "Dubbing", label: "Expressive Dub", sub: "bulbul:v4-pro" },
-  { key: "Muxing", label: "Mux Video", sub: "-c:v copy" },
-];
+function getPipelineSteps(sttModel: string, llmModel: string, ttsModel: string) {
+  const dubLabel =
+    ttsModel === "bulbul:v4-pro"
+      ? "Expressive Dub"
+      : ttsModel === "bulbul:v4-flash"
+      ? "Fast Dub"
+      : "Classic Dub";
+  return [
+    { key: "Extract", label: "Extract Audio", sub: "FFmpeg" },
+    { key: "Transcribing", label: "Transcribe", sub: sttModel },
+    { key: "Prosody", label: "Prosody DSP", sub: "0 Credits" },
+    { key: "Localizing", label: "Localize", sub: llmModel },
+    { key: "Dubbing", label: dubLabel, sub: ttsModel },
+    { key: "Muxing", label: "Mux Video", sub: "-c:v copy" },
+  ];
+}
 
 const QUICK_STEPS = [
   {
@@ -54,6 +62,9 @@ interface UploadDropzoneProps {
   project: Project | null;
   savedProjects?: ProjectSummary[];
   limits?: { max_upload_mb: number; max_video_duration_sec: number; session_ttl_hours: number };
+  sttModel?: string;
+  llmModel?: string;
+  ttsModel?: string;
   uploading: boolean;
   onUpload: (file: File) => void;
   onStartDub: () => void;
@@ -65,6 +76,9 @@ export function UploadDropzone({
   project,
   savedProjects = [],
   limits,
+  sttModel = "saaras:v4",
+  llmModel = "sarvam-105b",
+  ttsModel = "bulbul:v4-pro",
   uploading,
   onUpload,
   onStartDub,
@@ -81,11 +95,13 @@ export function UploadDropzone({
     if (file) onUpload(file);
   };
 
+  const activeTtsModel = ttsModel || project?.default_tts_model || "bulbul:v4-pro";
+  const pipelineSteps = getPipelineSteps(sttModel, llmModel, activeTtsModel);
   const isProcessing = project?.status === "processing";
   const activePct = project?.progress_pct ?? 0;
   const activeStepIdx = Math.min(
-    PIPELINE_STEPS.length - 1,
-    Math.floor((activePct / 100) * PIPELINE_STEPS.length)
+    pipelineSteps.length - 1,
+    Math.floor((activePct / 100) * pipelineSteps.length)
   );
   const totalItems = TRACKER_DONE.length + TRACKER_NEXT.length;
   const donePct = Math.round((TRACKER_DONE.length / totalItems) * 100);
@@ -110,7 +126,11 @@ export function UploadDropzone({
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
             <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
-              Flat voice → <strong className="text-[#E96C2F]">bulbul:v4-pro tags</strong>
+              Flat voice →{" "}
+              <strong className="text-[#E96C2F]">
+                {activeTtsModel}
+                {activeTtsModel === "bulbul:v4-pro" ? " tags" : " voice"}
+              </strong>
             </span>
             <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
               Redo whole clip → <strong className="text-[#FFB053]">1-line re-dub</strong>
@@ -208,7 +228,7 @@ export function UploadDropzone({
             onClick={onStartDub}
             className="pixel-btn-pri flex items-center gap-2 px-7 py-3 text-sm"
           >
-            Auto-Dub Video with bulbul:v4-pro
+            Auto-Dub Video with {activeTtsModel}
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
@@ -235,7 +255,7 @@ export function UploadDropzone({
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-            {PIPELINE_STEPS.map((st, idx) => {
+            {pipelineSteps.map((st, idx) => {
               const done = project?.status === "completed" || idx < activeStepIdx;
               const active = isProcessing && idx === activeStepIdx;
               return (

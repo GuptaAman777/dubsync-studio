@@ -131,7 +131,9 @@ class JobRunner:
                 await db.commit()
 
             # Step 2 + Step 3: Transcribe (Saaras) + Prosody DSP
-            await self._set_progress(project_id, "processing", "Transcribing (Saaras)", 30)
+            await self._set_progress(
+                project_id, "processing", f"Transcribing ({self.settings.sarvam_stt_model})", 30
+            )
             detected_lang, enriched = await self.pipeline.transcribe_and_analyze(
                 stt_wav, source_language=src_lang
             )
@@ -142,8 +144,10 @@ class JobRunner:
             for idx, seg in enumerate(enriched):
                 seg["id"] = f"{project_id}_seg_{idx:03d}"
 
-            # Step 4: Batched Localization (Sarvam 105B)
-            await self._set_progress(project_id, "processing", "Localizing (Sarvam 105B)", 60)
+            # Step 4: Batched Localization (Sarvam LLM)
+            await self._set_progress(
+                project_id, "processing", f"Localizing ({self.settings.sarvam_llm_model})", 60
+            )
             localized_map = await self.pipeline.localize_segments(
                 enriched,
                 target_language=tgt_lang,

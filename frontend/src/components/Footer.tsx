@@ -1,4 +1,10 @@
-export function Footer() {
+interface FooterProps {
+  models?: { stt?: string; llm?: string; tts_beta?: string; tts_baseline?: string };
+}
+
+export function Footer({ models }: FooterProps) {
+  const stt = models?.stt || "saaras:v4";
+  const llm = models?.llm || "sarvam-105b";
   return (
     <footer className="mt-12 border-t-2 border-[#2A2D55] bg-[#131313] text-[#A6A9C8]">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-5 py-6 text-xs sm:flex-row sm:items-center sm:justify-between">
@@ -6,8 +12,9 @@ export function Footer() {
           <p className="text-[#F1F1F7]">
             <strong>DubSync Studio</strong> — powered by{" "}
             <span className="font-semibold text-[#FFB053]">Sarvam AI</span> (
-            <code>saaras:v4</code> · <code>sarvam-105b</code> ·{" "}
-            <code>bulbul:v4-pro</code> · <code>bulbul:v4-flash</code>).
+            <code>{stt}</code> · <code>{llm}</code> ·{" "}
+            <code>bulbul:v4-pro</code> · <code>bulbul:v4-flash</code> ·{" "}
+            <code>bulbul:v3</code>).
           </p>
           <p>
             UI design language inspired by and credited to the{" "}

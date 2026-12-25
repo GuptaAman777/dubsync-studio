@@ -44,6 +44,22 @@ export function DualVideoPlayer({
   const [showSubs, setShowSubs] = useState(true);
   const [curMs, setCurMs] = useState(0);
 
+  const uniqueModels = Array.from(
+    new Set(
+      (project.segments || [])
+        .map((s) => s.tts_model || s.qa_metrics?.model)
+        .filter((m): m is string => Boolean(m))
+    )
+  );
+  const dubModelLabel =
+    uniqueModels.length === 1
+      ? uniqueModels[0]
+      : uniqueModels.length > 1
+      ? "Mixed models"
+      : project.default_tts_model || "bulbul:v4-pro";
+  const dubModelTitle =
+    uniqueModels.length > 1 ? `Models used: ${uniqueModels.join(", ")}` : `Dubbed with ${dubModelLabel}`;
+
   // Use pure dub-only stem when available so zero original audio leaks in Dubbed / Side-by-Side
   const dubTrackBase = project.dub_only_audio_url || project.dubbed_audio_url;
   const dubTrackSrc = dubTrackBase
@@ -232,13 +248,14 @@ export function DualVideoPlayer({
           <button
             type="button"
             onClick={() => setTrackMode("dubbed")}
+            title={dubModelTitle}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
               trackMode === "dubbed"
                 ? "bg-[#E96C2F] text-[#131313]"
                 : "text-[#A6A9C8] hover:text-[#F1F1F7]"
             }`}
           >
-            Dubbed (bulbul:v4-pro)
+            Dubbed ({dubModelLabel})
           </button>
           <button
             type="button"

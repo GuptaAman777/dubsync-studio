@@ -4,6 +4,7 @@ import { PixelIcon } from "./PixelIcon";
 
 interface TopBarProps {
   health: HealthInfo | null;
+  activeTtsModel?: string;
   onOpenExport: () => void;
   onOpenSettings: () => void;
   onToggleXRay: () => void;
@@ -13,6 +14,7 @@ interface TopBarProps {
 
 export function TopBar({
   health,
+  activeTtsModel,
   onOpenExport,
   onOpenSettings,
   onToggleXRay,
@@ -21,6 +23,13 @@ export function TopBar({
 }: TopBarProps) {
   const ledger = health?.ledger;
   const isDry = health?.dry_run ?? true;
+  const displayModel = activeTtsModel || health?.models?.tts_beta || "bulbul:v4-pro";
+  const modelBadgeCls =
+    displayModel === "bulbul:v4-pro"
+      ? "bg-[#E96C2F] text-[#131313]"
+      : displayModel === "bulbul:v4-flash"
+      ? "bg-[#8196F8] text-[#131313]"
+      : "bg-[#6FD39C] text-[#131313]";
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/15 bg-[#1B1C4B]/95 backdrop-blur-md">
@@ -34,8 +43,10 @@ export function TopBar({
             <h1 className="whitespace-nowrap text-[16px] font-bold tracking-[-0.02em] text-[#FBFAFA]">
               DubSync Studio
             </h1>
-            <span className="font-pixel whitespace-nowrap rounded-[4px] border-[1.5px] border-[#131313] bg-[#E96C2F] px-1.5 py-0.5 text-[9px] uppercase leading-tight text-[#131313]">
-              bulbul:v4-pro
+            <span
+              className={`font-pixel whitespace-nowrap rounded-[4px] border-[1.5px] border-[#131313] px-1.5 py-0.5 text-[9px] uppercase leading-tight ${modelBadgeCls}`}
+            >
+              {displayModel}
             </span>
           </div>
         </div>

@@ -91,6 +91,12 @@ export default function App() {
 
   const activeProjectId = activeTabObj?.kind === "project" ? activeTabObj.projectId ?? null : null;
   const project = activeProjectId ? projectsById[activeProjectId] ?? null : null;
+  const activeTtsModel =
+    project?.status === "completed"
+      ? project.default_tts_model || ttsModel || "bulbul:v4-pro"
+      : ttsModel || project?.default_tts_model || "bulbul:v4-pro";
+  const activeSttModel = health?.models?.stt || "saaras:v4";
+  const activeLlmModel = health?.models?.llm || "sarvam-105b";
 
   // Keep activeTabId valid whenever tabs change
   useEffect(() => {
@@ -544,6 +550,7 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-[#0E0F26] text-[#F1F1F7]">
       <TopBar
         health={health}
+        activeTtsModel={activeTtsModel}
         onOpenExport={() => setExportOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onToggleXRay={() => {
@@ -631,6 +638,9 @@ export default function App() {
             project={null}
             savedProjects={savedProjects}
             limits={health?.limits}
+            sttModel={activeSttModel}
+            llmModel={activeLlmModel}
+            ttsModel={ttsModel}
             uploading={uploading}
             onUpload={handleUpload}
             onStartDub={handleStartDub}
@@ -643,6 +653,9 @@ export default function App() {
           <UploadDropzone
             project={project}
             limits={health?.limits}
+            sttModel={activeSttModel}
+            llmModel={activeLlmModel}
+            ttsModel={project.status === "processing" ? project.default_tts_model || ttsModel : ttsModel}
             uploading={uploading}
             onUpload={handleUpload}
             onStartDub={handleStartDub}
@@ -736,13 +749,14 @@ export default function App() {
       <BetaXRayDrawer
         open={xrayOpen}
         onClose={() => setXrayOpen(false)}
+        activeTtsModel={activeTtsModel}
         telemetry={telemetry}
         bugs={bugs}
         segments={project?.segments ?? []}
         onExportFeedback={handleExportFeedback}
       />
 
-      <Footer />
+      <Footer models={health?.models} />
     </div>
   );
 }

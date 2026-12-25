@@ -21,6 +21,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const segModel = segment.tts_model || segment.qa_metrics?.model || "bulbul:v4-pro";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +45,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
             </div>
             <div>
               <div className="font-pixel text-[9px] uppercase text-[#FFB053]">BETA FEEDBACK</div>
-              <h3 className="text-sm font-bold text-[#F1F1F7]">Flag bulbul:v4-pro Quirk</h3>
+              <h3 className="text-sm font-bold text-[#F1F1F7]">Flag {segModel} Quirk</h3>
             </div>
           </div>
           <button
