@@ -210,6 +210,70 @@ async def test_speaker_catalog_models_partition_and_flash_only_guard(
             target="beta",
         )
 
+    # 7. Explicit PRO vs FLASH choice on the SAME v4 voice while ALL 3 models are enabled
+    ck_pro, _, qa_pro = await tts.synthesize_segment(
+        dub_text="<ANGRY>Stop right there! [YAWN] (whispering)",
+        language_code="hi-IN",
+        speaker_id="rehan_hi_social",
+        pro_params={"emotion_tag": "angry", "sound_tags": ["LAUGH"], "dict_id": "p_12345678"},
+        target="beta",
+        model_override="bulbul:v4-pro",
+    )
+    ck_fl, _, qa_fl = await tts.synthesize_segment(
+        dub_text="<ANGRY>Stop right there! [/LAUGH] [YAWN] (whispering)",
+        language_code="hi-IN",
+        speaker_id="rehan_hi_social",
+        pro_params={"emotion_tag": "angry", "sound_tags": ["LAUGH"], "dict_id": "p_12345678"},
+        target="beta",
+        model_override="bulbul:v4-flash",
+    )
+    assert ck_pro != ck_fl
+    assert qa_pro["model"] == "bulbul:v4-pro"
+    assert qa_pro["raw_request"]["text"].startswith("<angry>")
+    assert "[LAUGH]" in qa_pro["raw_request"]["text"]
+    assert "[YAWN]" not in qa_pro["raw_request"]["text"]
+    assert qa_pro["raw_request"].get("dict_id") == "p_12345678"
+
+    assert qa_fl["model"] == "bulbul:v4-flash"
+    for forbidden in ("<angry>", "<ANGRY>", "[LAUGH]", "[/LAUGH]", "[YAWN]", "(whispering)"):
+        assert forbidden not in qa_fl["raw_request"]["text"]
+
+    # 8. dict_id omitted on bulbul:v3, and v4 persona rejected on explicit bulbul:v3
+    _, _, qa_v3 = await tts.synthesize_segment(
+        dub_text="<happy>नमस्ते दोस्तों! [laugh]",
+        language_code="hi-IN",
+        speaker_id="priya",
+        pro_params={"emotion_tag": "happy", "sound_tags": ["LAUGH"], "dict_id": "p_12345678"},
+        target="beta",
+        model_override="bulbul:v3",
+    )
+    assert qa_v3["model"] == "bulbul:v3"
+    assert "dict_id" not in qa_v3["raw_request"]
+    assert "<happy>" not in qa_v3["raw_request"]["text"]
+    assert "[laugh]" not in qa_v3["raw_request"]["text"]
+
+    with pytest.raises(ValueError, match="v4 persona"):
+        await tts.synthesize_segment(
+            dub_text="Hello",
+            language_code="hi-IN",
+            speaker_id="rehan_hi_social",
+            target="beta",
+            model_override="bulbul:v3",
+        )
+
+    # 9. LLM system prompt omits tag instructions when targeting Flash / v3
+    from backend.adapters.sarvam_llm import SarvamLLMAdapter
+    llm = SarvamLLMAdapter(cache, settings)
+    fl_prompt = llm.build_messages(
+        [{"start_ms": 0, "end_ms": 3000, "source_text": "Hello world"}],
+        "hi-IN", "hinglish_creator", "rehan_hi_social",
+        source_language="en-IN", tts_model="bulbul:v4-flash",
+    )[0]["content"]
+    assert "does NOT support emotion/sound tags" in fl_prompt
+
+    # 10. Case-insensitive tag stripping helper
+    assert strip_pro_tags("<ANGRY>Hey </sad> [laugh] [/CRY] [YAWN] (whispering) bro!") == "Hey bro!"
+
 
 @pytest.mark.asyncio
 async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

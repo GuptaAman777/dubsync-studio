@@ -410,15 +410,17 @@ def export_srt(
     out_srt_path: Path,
     mode: str = "dub",
 ) -> Path:
-    """Generate synced .srt file in 'dub' or 'bilingual' mode."""
+    """Generate synced .srt file in 'dub' or 'bilingual' mode (always tag-free)."""
+    from backend.adapters.sarvam_tts import strip_pro_tags
+
     out_srt_path.parent.mkdir(parents=True, exist_ok=True)
     sorted_segs = sorted(segments, key=lambda s: int(s["start_ms"]))
     lines: List[str] = []
     for i, seg in enumerate(sorted_segs, start=1):
         start_ts = _fmt_srt_time(int(seg["start_ms"]))
         end_ts = _fmt_srt_time(max(int(seg["start_ms"]) + 300, int(seg["end_ms"])))
-        dub = str(seg.get("dub_text") or seg.get("source_text") or "").strip()
-        src = str(seg.get("source_text") or "").strip()
+        dub = strip_pro_tags(str(seg.get("dub_text") or seg.get("source_text") or ""))
+        src = strip_pro_tags(str(seg.get("source_text") or ""))
         text_block = f"{dub}\n{src}" if mode == "bilingual" and src and src != dub else dub
         lines.append(f"{i}\n{start_ts} --> {end_ts}\n{text_block}\n")
     out_srt_path.write_text("\n".join(lines), encoding="utf-8")

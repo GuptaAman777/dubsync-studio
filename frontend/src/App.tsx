@@ -68,6 +68,7 @@ export default function App() {
   const [targetLang, setTargetLang] = useState("hi-IN");
   const [dubStyle, setDubStyle] = useState("hinglish_creator");
   const [speakerId, setSpeakerId] = useState("rehan_hi_social");
+  const [ttsModel, setTtsModel] = useState("bulbul:v4-pro");
 
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -355,11 +356,20 @@ export default function App() {
 
   const handleTargetLangChange = (lang: string) => {
     setTargetLang(lang);
+    const enabled =
+      catalog?.enabled_tts_models && catalog.enabled_tts_models.length > 0
+        ? catalog.enabled_tts_models
+        : ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"];
     const enabledKeys = new Set(
-      (catalog?.enabled_tts_models ?? ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"]).map((m) =>
+      enabled.map((m) =>
         m === "bulbul:v4-pro" ? "pro" : m === "bulbul:v4-flash" ? "flash" : "v3"
       )
     );
+    const preferredV4Model = enabled.includes("bulbul:v4-pro")
+      ? "bulbul:v4-pro"
+      : enabled.includes("bulbul:v4-flash")
+      ? "bulbul:v4-flash"
+      : "bulbul:v3";
     const avail = (catalog?.speakers ?? []).filter((sp) =>
       (sp.models ?? ["pro", "flash"]).some((k) => enabledKeys.has(k))
     );
@@ -368,10 +378,14 @@ export default function App() {
     if (matching.length > 0) {
       const validDefault = matching.find((sp) => sp.id === defaultSp);
       setSpeakerId(validDefault ? validDefault.id : matching[0].id);
+      setTtsModel(preferredV4Model);
     } else if (defaultSp && avail.some((sp) => sp.id === defaultSp)) {
+      const spObj = avail.find((sp) => sp.id === defaultSp);
       setSpeakerId(defaultSp);
+      setTtsModel(spObj?.models?.[0] === "v3" ? "bulbul:v3" : preferredV4Model);
     } else if (avail.length > 0) {
       setSpeakerId(avail[0].id);
+      setTtsModel(avail[0].models?.[0] === "v3" ? "bulbul:v3" : preferredV4Model);
     }
   };
 
@@ -382,6 +396,9 @@ export default function App() {
     setDubStyle(project.localization_style || "hinglish_creator");
     const avail = catalog?.speakers ?? [];
     const matching = avail.filter((sp) => sp.lang === project.target_language);
+    if (project.default_tts_model) {
+      setTtsModel(project.default_tts_model);
+    }
     if (
       project.default_speaker_id &&
       avail.some((sp) => sp.id === project.default_speaker_id)
@@ -392,14 +409,22 @@ export default function App() {
     } else if (project.default_speaker_id) {
       setSpeakerId(project.default_speaker_id);
     }
-  }, [project?.id, project?.target_language, project?.localization_style, project?.default_speaker_id, catalog]);
+  }, [
+    project?.id,
+    project?.target_language,
+    project?.localization_style,
+    project?.default_speaker_id,
+    project?.default_tts_model,
+    catalog,
+  ]);
 
   const hasConfigChanged = Boolean(
     project &&
       (project.status === "completed" || project.status === "error") &&
       (targetLang !== project.target_language ||
         dubStyle !== project.localization_style ||
-        speakerId !== project.default_speaker_id)
+        speakerId !== project.default_speaker_id ||
+        ttsModel !== (project.default_tts_model || "bulbul:v4-pro"))
   );
 
   // Uploading inside a Home tab turns THAT exact tab into the video's tab
@@ -412,6 +437,7 @@ export default function App() {
         target_language: targetLang,
         localization_style: dubStyle,
         default_speaker_id: speakerId,
+        default_tts_model: ttsModel,
       });
       setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       setTabs((prev) => {
@@ -441,6 +467,7 @@ export default function App() {
         target_language: targetLang,
         localization_style: dubStyle,
         default_speaker_id: speakerId,
+        default_tts_model: ttsModel,
       });
       setProjectsById((prev) => ({
         ...prev,
@@ -449,6 +476,7 @@ export default function App() {
           target_language: targetLang,
           localization_style: dubStyle,
           default_speaker_id: speakerId,
+          default_tts_model: ttsModel,
           status: "processing",
           progress_step: "Starting pipeline...",
           progress_pct: 5,
@@ -467,6 +495,7 @@ export default function App() {
       dub_text?: string;
       emotion_label?: string;
       speaker_id?: string;
+      tts_model?: string;
       pro_params?: ProParams;
     }
   ) => {
@@ -577,9 +606,13 @@ export default function App() {
           targetLang={targetLang}
           dubStyle={dubStyle}
           speakerId={speakerId}
+          ttsModel={ttsModel}
           onTargetLangChange={handleTargetLangChange}
           onDubStyleChange={setDubStyle}
-          onSpeakerChange={setSpeakerId}
+          onVoiceChange={(nextSp, nextModel) => {
+            setSpeakerId(nextSp);
+            setTtsModel(nextModel);
+          }}
           compact={activeTabObj?.kind === "project" && project?.status === "completed"}
           showRedubAction={
             activeTabObj?.kind === "project" &&
@@ -617,7 +650,7 @@ export default function App() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
             <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
               <DualVideoPlayer
-                key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.segments[0]?.beta_cache_key ?? ""}`}
+                key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.default_tts_model ?? ""}_${project.segments[0]?.beta_cache_key ?? ""}`}
                 project={project}
                 seekMs={seekMs}
                 pauseSignal={videoPauseSignal}
@@ -679,7 +712,21 @@ export default function App() {
         <SettingsModal
           onClose={() => setSettingsOpen(false)}
           onSaved={() => {
-            api.catalog().then((c) => setCatalog(c));
+            api.catalog().then((c) => {
+              setCatalog(c);
+              const enabled = c.enabled_tts_models ?? ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"];
+              if (!enabled.includes(ttsModel)) {
+                const nextModel = enabled[0];
+                setTtsModel(nextModel);
+                if (nextModel === "bulbul:v3") {
+                  const firstV3 = c.speakers.find((sp) => sp.models?.includes("v3"));
+                  if (firstV3) setSpeakerId(firstV3.id);
+                } else {
+                  const match = c.speakers.find((sp) => sp.lang === targetLang && sp.models?.includes(nextModel === "bulbul:v4-pro" ? "pro" : "flash"));
+                  if (match) setSpeakerId(match.id);
+                }
+              }
+            });
             refreshMeta();
           }}
         />

@@ -231,16 +231,37 @@ def validate_speaker_for_model(speaker_id: str, model: str) -> None:
         )
 
 
+def supports_emotion_tags(model: str) -> bool:
+    """Only bulbul:v4-pro supports inline <emotion> and [SOUND] tags."""
+    return (model or "").strip().lower() == "bulbul:v4-pro"
+
+
 def resolve_tts_model_for_speaker(
     speaker_id: str,
     *,
     target: str = "beta",
+    model_override: str | None = None,
     beta_model: str = "bulbul:v4-pro",
     baseline_model: str = "bulbul:v4-flash",
     enabled_models: List[str] | None = None,
 ) -> str:
     """Route a speaker cleanly to its compatible enabled Sarvam TTS model."""
     enabled = parse_enabled_tts_models(enabled_models) if enabled_models is not None else list(ALL_TTS_MODELS)
+
+    if model_override:
+        chosen = model_override.strip()
+        if chosen not in ALL_TTS_MODELS:
+            raise ValueError(f"Unsupported TTS model '{chosen}'. Allowed: {', '.join(ALL_TTS_MODELS)}.")
+        if chosen not in enabled:
+            raise ValueError(
+                f"Model '{chosen}' is currently disabled in Studio Settings. Enable it there to use it."
+            )
+        if chosen == "bulbul:v3" and not is_v3_only_speaker(speaker_id) and speaker_id in SPEAKER_BY_ID:
+            raise ValueError(
+                f"Speaker '{speaker_id}' is a v4 persona and cannot be used with bulbul:v3. Pick a Classic v3 voice."
+            )
+        validate_speaker_for_model(speaker_id, chosen)
+        return chosen
 
     if target == "baseline":
         if is_v3_only_speaker(speaker_id):

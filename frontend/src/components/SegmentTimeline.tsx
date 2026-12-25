@@ -29,6 +29,7 @@ interface SegmentTimelineProps {
       dub_text?: string;
       emotion_label?: string;
       speaker_id?: string;
+      tts_model?: string;
       pro_params?: ProParams;
     }
   ) => Promise<void>;
@@ -190,11 +191,16 @@ export function SegmentTimeline({
     setBusyId(seg.id);
     setBusyMode(target);
     try {
+      const segModel = seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro";
+      const supportsTags = segModel === "bulbul:v4-pro";
       await onRedub(seg.id, {
         target,
         dub_text: draft.text,
         speaker_id: draft.speaker,
-        pro_params: draft.params,
+        tts_model: target === "beta" ? segModel : undefined,
+        pro_params: supportsTags
+          ? draft.params
+          : { ...draft.params, emotion_tag: null, sound_tags: [] },
       });
     } finally {
       setBusyId(null);
@@ -246,9 +252,18 @@ export function SegmentTimeline({
             qa.dead_air_flag ||
             seg.timing_overflow_warning
         );
+        const segModel = seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro";
+        const supportsTags = segModel === "bulbul:v4-pro";
         const charLen =
           draft.text.length +
-          (draft.params.emotion_tag ? draft.params.emotion_tag.length + 2 : 0);
+          (supportsTags && draft.params.emotion_tag ? draft.params.emotion_tag.length + 2 : 0);
+        const charLimit = supportsTags ? 500 : 2500;
+        const modelBadge =
+          segModel === "bulbul:v4-pro"
+            ? { text: "PRO", cls: "border-[#E96C2F]/70 bg-[#3A2212] text-[#FFB053]" }
+            : segModel === "bulbul:v4-flash"
+            ? { text: "FLASH", cls: "border-[#8196F8]/70 bg-[#1B224D] text-[#A8B8FF]" }
+            : { text: "V3", cls: "border-[#6FD39C]/70 bg-[#13262B] text-[#6FD39C]" };
         const betaKey = `${seg.id}:beta`;
         const baseKey = `${seg.id}:baseline`;
         const isBetaPlaying = playingKey === betaKey;
@@ -299,20 +314,28 @@ export function SegmentTimeline({
                 {draft.text}
               </span>
 
-              {draft.params.emotion_tag && (
+              {supportsTags && draft.params.emotion_tag && (
                 <span className="hidden shrink-0 rounded-[4px] border border-[#E96C2F]/60 bg-[#211B3F] px-1.5 py-0.5 font-mono text-[10px] text-[#FFB053] sm:inline-block">
                   &lt;{draft.params.emotion_tag}&gt;
                 </span>
               )}
 
-              {(draft.params.sound_tags ?? []).slice(0, 1).map((t) => (
-                <span
-                  key={t}
-                  className="font-pixel hidden shrink-0 rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] text-[#A6A9C8] xl:inline-block"
-                >
-                  [{t}]
-                </span>
-              ))}
+              {supportsTags &&
+                (draft.params.sound_tags ?? []).slice(0, 1).map((t) => (
+                  <span
+                    key={t}
+                    className="font-pixel hidden shrink-0 rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] text-[#A6A9C8] xl:inline-block"
+                  >
+                    [{t}]
+                  </span>
+                ))}
+
+              <span
+                title={`Synthesized with ${segModel}`}
+                className={`font-pixel hidden shrink-0 rounded-[3px] border px-1.5 py-0.5 text-[7.5px] uppercase sm:inline-block ${modelBadge.cls}`}
+              >
+                {modelBadge.text}
+              </span>
 
               {seg.timing_overflow_warning && (
                 <span
@@ -410,10 +433,10 @@ export function SegmentTimeline({
                         </span>
                         <span
                           className={`font-pixel shrink-0 text-[9px] ${
-                            charLen > 480 ? "text-[#FF8A80]" : "text-[#A6A9C8]"
+                            charLen > charLimit - 20 ? "text-[#FF8A80]" : "text-[#A6A9C8]"
                           }`}
                         >
-                          {charLen}/500
+                          {charLen}/{charLimit}
                         </span>
                       </div>
                       <textarea
@@ -429,46 +452,54 @@ export function SegmentTimeline({
                   <div className="flex flex-col gap-2.5 border-t border-[#2A2D55] pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <PixelSelect
-                          ariaLabel="Emotion tag"
-                          value={draft.params.emotion_tag || ""}
-                          onChange={(val) =>
-                            updateDraft(seg, {
-                              params: { ...draft.params, emotion_tag: val || null },
-                            })
-                          }
-                          options={[
-                            { value: "", label: "No emotion tag" },
-                            ...(catalog?.emotion_tags ?? []).map((t) => ({
-                              value: t,
-                              label: `<${t}>`,
-                            })),
-                          ]}
-                          size="sm"
-                          accent="coral"
-                          menuMinWidth={165}
-                          className="w-[132px] shrink-0"
-                        />
+                        {supportsTags ? (
+                          <>
+                            <PixelSelect
+                              ariaLabel="Emotion tag"
+                              value={draft.params.emotion_tag || ""}
+                              onChange={(val) =>
+                                updateDraft(seg, {
+                                  params: { ...draft.params, emotion_tag: val || null },
+                                })
+                              }
+                              options={[
+                                { value: "", label: "No emotion tag" },
+                                ...(catalog?.emotion_tags ?? []).map((t) => ({
+                                  value: t,
+                                  label: `<${t}>`,
+                                })),
+                              ]}
+                              size="sm"
+                              accent="coral"
+                              menuMinWidth={165}
+                              className="w-[132px] shrink-0"
+                            />
 
-                        <div className="flex shrink-0 items-center gap-1">
-                          {(catalog?.sound_tags ?? ["LAUGH", "CRY", "SIGH", "COUGH"]).map((tag) => {
-                            const active = (draft.params.sound_tags ?? []).includes(tag);
-                            return (
-                              <button
-                                key={tag}
-                                type="button"
-                                onClick={() => toggleSoundTag(seg, tag)}
-                                className={`font-pixel whitespace-nowrap rounded-[4px] border px-1.5 py-1 text-[9px] transition ${
-                                  active
-                                    ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
-                                    : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
-                                }`}
-                              >
-                                [{tag}]
-                              </button>
-                            );
-                          })}
-                        </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {(catalog?.sound_tags ?? ["LAUGH", "CRY", "SIGH", "COUGH"]).map((tag) => {
+                                const active = (draft.params.sound_tags ?? []).includes(tag);
+                                return (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={() => toggleSoundTag(seg, tag)}
+                                    className={`font-pixel whitespace-nowrap rounded-[4px] border px-1.5 py-1 text-[9px] transition ${
+                                      active
+                                        ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
+                                        : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                                    }`}
+                                  >
+                                    [{tag}]
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-2.5 py-1 text-[10px] text-[#A6A9C8]">
+                            No emotion/sound tags on <code>{segModel}</code> (automatically stripped)
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-3">

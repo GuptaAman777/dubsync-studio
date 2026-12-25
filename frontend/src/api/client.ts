@@ -44,6 +44,7 @@ export const api = {
       target_language: string;
       localization_style: string;
       default_speaker_id: string;
+      default_tts_model?: string;
     }
   ) => {
     const fd = new FormData();
@@ -52,6 +53,9 @@ export const api = {
     fd.append("target_language", opts.target_language);
     fd.append("localization_style", opts.localization_style);
     fd.append("default_speaker_id", opts.default_speaker_id);
+    if (opts.default_tts_model) {
+      fd.append("default_tts_model", opts.default_tts_model);
+    }
     return req<Project>("/api/projects/upload", { method: "POST", body: fd });
   },
   startDub: (
@@ -60,6 +64,7 @@ export const api = {
       target_language: string;
       localization_style: string;
       default_speaker_id: string;
+      default_tts_model?: string;
     }
   ) =>
     req<{ project_id: string; status: string }>(`/api/projects/${projectId}/dub`, {
@@ -74,6 +79,7 @@ export const api = {
       dub_text?: string;
       emotion_label?: string;
       speaker_id?: string;
+      tts_model?: string;
       pro_params?: ProParams;
       force_refresh?: boolean;
     }

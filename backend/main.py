@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend.adapters.sarvam_tts import format_tagged_text
+from backend.adapters.sarvam_tts import format_tagged_text, strip_pro_tags
 from backend.config import (
     ALL_SPEAKERS,
     ALL_TTS_MODELS,
@@ -34,7 +34,9 @@ from backend.config import (
     check_ffmpeg_binaries,
     get_settings,
     parse_enabled_tts_models,
+    resolve_tts_model_for_speaker,
     sanitize_secret,
+    supports_emotion_tags,
 )
 from backend.core.cache import LiveBudgetExceededError, RequestCache
 from backend.core.cleanup import (
@@ -192,9 +194,14 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
     segments: List[Dict[str, Any]] = []
     for s in seg_rows:
         pro_params = json.loads(s["pro_params_json"] or "{}")
-        tagged = format_tagged_text(s["dub_text"], pro_params)
         qa = json.loads(s["qa_metrics_json"] or "{}")
         b_qa = json.loads(s["baseline_qa_metrics_json"] or "{}")
+        seg_model = s.get("tts_model") or qa.get("model") or proj.get("default_tts_model") or "bulbul:v4-pro"
+        tagged = (
+            format_tagged_text(s["dub_text"], pro_params)
+            if supports_emotion_tags(seg_model)
+            else strip_pro_tags(s["dub_text"])
+        )
         # Ensure API key can never leak into serialized QA
         if qa.get("repro_curl"):
             qa["repro_curl"] = sanitize_secret(qa["repro_curl"], eff.sarvam_api_key)
@@ -214,6 +221,7 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
                 "prosody": json.loads(s["prosody_json"] or "{}"),
                 "emotion_label": s["emotion_label"] or "neutral",
                 "speaker_id": s["speaker_id"],
+                "tts_model": seg_model,
                 "pro_params": pro_params,
                 "beta_cache_key": s["beta_cache_key"],
                 "baseline_cache_key": s["baseline_cache_key"],
@@ -239,6 +247,7 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
         "target_language": proj["target_language"],
         "localization_style": proj["localization_style"],
         "default_speaker_id": proj["default_speaker_id"],
+        "default_tts_model": proj.get("default_tts_model") or "bulbul:v4-pro",
         "original_duck_volume": float(proj["original_duck_volume"] or 0.08),
         "status": proj["status"],
         "progress_step": proj["progress_step"],
@@ -323,6 +332,7 @@ async def upload_project(
     target_language: str = Form("hi-IN"),
     localization_style: str = Form("hinglish_creator"),
     default_speaker_id: Optional[str] = Form(None),
+    default_tts_model: Optional[str] = Form(None),
     source_language: str = Form("unknown"),
 ) -> Dict[str, Any]:
     owner_id = _owner_id(request)
@@ -386,6 +396,19 @@ async def upload_project(
         )
 
     speaker = default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(target_language, "rehan_hi_social")
+    eff = await resolve_effective_settings(settings, owner_id)
+    try:
+        resolved_model = resolve_tts_model_for_speaker(
+            speaker,
+            target="beta",
+            model_override=default_tts_model or None,
+            beta_model=eff.sarvam_tts_beta_model,
+            baseline_model=eff.sarvam_tts_baseline_model,
+            enabled_models=eff.enabled_tts_models_list,
+        )
+    except ValueError as exc:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(exc))
     now = datetime.now(timezone.utc).isoformat()
     proj_title = (title or Path(file.filename or "Untitled Video").stem).strip()
 
@@ -395,8 +418,8 @@ async def upload_project(
             INSERT INTO projects (
                 id, owner_id, title, original_video_path, duration_ms, width, height, fps,
                 audio_sample_rate, source_language, target_language, localization_style,
-                default_speaker_id, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
+                default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
             """,
             (
                 project_id,
@@ -412,6 +435,7 @@ async def upload_project(
                 target_language,
                 localization_style,
                 speaker,
+                resolved_model,
                 now,
             ),
         )
@@ -436,6 +460,7 @@ async def start_auto_dub(
         target_language=body.target_language,
         localization_style=body.localization_style,
         default_speaker_id=body.default_speaker_id,
+        default_tts_model=body.default_tts_model,
         source_language=body.source_language,
     )
     return {"project_id": project_id, "status": "processing"}
@@ -457,6 +482,7 @@ async def run_auto_dub_sync(
             target_language=body.target_language,
             localization_style=body.localization_style,
             default_speaker_id=body.default_speaker_id,
+            default_tts_model=body.default_tts_model,
             source_language=body.source_language,
         )
     except LiveBudgetExceededError as exc:
@@ -558,11 +584,14 @@ async def redub_segment(
             dub_text=body.dub_text,
             emotion_label=body.emotion_label,
             speaker_id=body.speaker_id,
+            tts_model=body.tts_model,
             pro_params=body.pro_params,
             force_refresh=body.force_refresh,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except LiveBudgetExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc))
     except Exception as exc:

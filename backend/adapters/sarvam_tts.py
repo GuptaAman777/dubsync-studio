@@ -13,6 +13,7 @@ from backend.adapters.base import post_json_raw
 from backend.adapters.mock_provider import mock_synthesize_wav
 from backend.analysis.audio_qa import analyze_tts_audio
 from backend.config import (
+    BASELINE_MAX_CHARS,
     DEFAULT_SPEAKER_BY_LANG,
     PRO_EMOTION_TAGS,
     PRO_MAX_CHARS,
@@ -20,11 +21,17 @@ from backend.config import (
     Settings,
     get_settings,
     resolve_tts_model_for_speaker,
+    supports_emotion_tags,
     validate_speaker_for_model,
 )
 from backend.core.cache import RequestCache, compute_cache_key
 
-_TAG_STRIP_RE = re.compile(r"</?(?:happy|sad|angry|fear|confused|lust|whisper|shout)>|\[(?:LAUGH|CRY|SIGH|COUGH)\]")
+_TAG_STRIP_RE = re.compile(
+    r"</?(?:happy|sad|angry|fear|confused|lust|whisper|shout)\s*>"
+    r"|\[/?(?:LAUGH|CRY|SIGH|COUGH|YAWN|CHUCKLE|GASP|GROAN|WHISPER|SHOUT|LAUGHING|CRYING|SIGHING|COUGHING)\]"
+    r"|\((?:whispering|laughing|crying|sighing|coughing|shouting|angry|sad|happy)\)",
+    re.IGNORECASE,
+)
 
 
 def format_tagged_text(dub_text: str, pro_params: Dict[str, Any]) -> str:
@@ -100,24 +107,27 @@ class SarvamTTSAdapter:
         speaker_id: Optional[str],
         pro_params: Optional[Dict[str, Any]] = None,
         target: Literal["beta", "baseline"] = "beta",
+        model_override: Optional[str] = None,
         target_duration_ms: Optional[int] = None,
         force_refresh: bool = False,
     ) -> Tuple[str, Path, Dict[str, Any]]:
         """
-        Synthesize one segment via bulbul:v4-pro (`target="beta"`) or public baseline
-        (`target="baseline"`). Returns (cache_key, wav_path, qa_metrics_dict).
+        Synthesize one segment via bulbul:v4-pro, bulbul:v4-flash, or bulbul:v3.
+        Tags are STRICTLY sent ONLY to bulbul:v4-pro and ALWAYS stripped for Flash/v3.
+        Returns (cache_key, wav_path, qa_metrics_dict).
         """
         params = dict(pro_params or {})
         speaker = speaker_id or DEFAULT_SPEAKER_BY_LANG.get(language_code, "rehan_hi_social")
         model = resolve_tts_model_for_speaker(
             speaker,
             target=target,
+            model_override=model_override,
             beta_model=self.settings.sarvam_tts_beta_model,
             baseline_model=self.settings.sarvam_tts_baseline_model,
             enabled_models=self.settings.enabled_tts_models_list,
         )
         validate_speaker_for_model(speaker, model)
-        use_pro_tags = model == "bulbul:v4-pro"
+        use_pro_tags = supports_emotion_tags(model)
 
         if use_pro_tags:
             text_to_send = format_tagged_text(dub_text, params)
@@ -125,6 +135,8 @@ class SarvamTTSAdapter:
                 raise ValueError("Cannot synthesize empty text on bulbul:v4-pro (returns 400).")
         else:
             text_to_send = strip_pro_tags(dub_text)
+            if len(text_to_send) > BASELINE_MAX_CHARS:
+                text_to_send = text_to_send[:BASELINE_MAX_CHARS].rsplit(" ", 1)[0]
             if not text_to_send:
                 raise ValueError(f"Cannot synthesize empty text on {model}.")
 
@@ -141,7 +153,8 @@ class SarvamTTSAdapter:
             "speech_sample_rate": int(params.get("speech_sample_rate") or 22050),
             "output_audio_codec": "wav",
         }
-        if params.get("dict_id"):
+        # Only v4 models support pronunciation dictionaries (dict_id)
+        if params.get("dict_id") and model.startswith("bulbul:v4"):
             payload["dict_id"] = str(params["dict_id"])
 
         use_stream = bool(use_pro_tags and self.settings.enable_pro_streaming)

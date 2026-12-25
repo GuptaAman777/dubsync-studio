@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from backend.adapters.base import post_json_raw
 from backend.adapters.mock_provider import mock_localize_segments
+from backend.adapters.sarvam_tts import strip_pro_tags
 from backend.config import (
     ALL_KNOWN_SPEAKERS,
     LOCALIZATION_STYLES,
@@ -16,6 +17,7 @@ from backend.config import (
     SUPPORTED_LANGUAGES,
     Settings,
     get_settings,
+    supports_emotion_tags,
 )
 from backend.core.cache import RequestCache, compute_cache_key
 
@@ -90,6 +92,7 @@ class SarvamLLMAdapter:
         localization_style: str,
         default_speaker_id: str,
         source_language: str = "unknown",
+        tts_model: str = "bulbul:v4-pro",
     ) -> List[Dict[str, str]]:
         lang_name = SUPPORTED_LANGUAGES.get(target_language, target_language)
         src_name = (
@@ -134,8 +137,25 @@ class SarvamLLMAdapter:
                 "Keep only short tech/brand acronyms or numbers (e.g., RTX 5090, GPU, CPU, RAM) natural for spoken delivery.\n"
             )
 
+        use_tags = supports_emotion_tags(tts_model)
+        if use_tags:
+            tag_rules = (
+                "4. EMOTION & DELIVERY: Use `prosody_hint` (energy/pace/pitch) plus sentence meaning & punctuation to pick fitting "
+                "`emotion_label`, `emotion_tag`, `sound_tags`, `pace`, and `pitch`. Avoid leaving an obviously expressive, urgent, "
+                "angry, sad, funny, or excited line as plain neutral/null.\n"
+                "5. Do NOT embed tags directly inside `dub_text`. Instead output `emotion_tag` and `sound_tags` in `pro_params`.\n"
+                f"6. Allowed `emotion_tag` values (or null): {list(PRO_EMOTION_TAGS)}.\n"
+                f"7. Allowed `sound_tags` values (0 to 2 items): {list(PRO_SOUND_TAGS)}.\n"
+            )
+        else:
+            tag_rules = (
+                f"4. DELIVERY ({tts_model} does NOT support emotion/sound tags): Set `emotion_tag` to null and `sound_tags` to []. "
+                "Use `prosody_hint` only to pick `emotion_label`, `pace`, `pitch`, and `loudness`.\n"
+                "5. NEVER embed any `<happy>`, `<angry>`, `[LAUGH]`, `[SIGH]`, or stage directions inside `dub_text`.\n"
+            )
+
         system_prompt = (
-            "You are DubSync Studio's translation, localization, and voice-direction engine for Sarvam bulbul:v4-pro TTS.\n"
+            f"You are DubSync Studio's translation, localization, and voice-direction engine for Sarvam {tts_model} TTS.\n"
             f"Source language: {src_name}.\n"
             f"Target language: {lang_name} ({target_language}).\n"
             f"Localization style: {style_desc}.\n"
@@ -143,19 +163,14 @@ class SarvamLLMAdapter:
             f"{script_rules}"
             "3. TIMING BUDGET: Fit each segment inside `duration_ms` and stay at or under `max_words` words (and ALWAYS < 450 characters). "
             "Prefer tight, punchy spoken phrasing over literal word-for-word translation.\n"
-            "4. EMOTION & DELIVERY: Use `prosody_hint` (energy/pace/pitch) plus sentence meaning & punctuation to pick fitting "
-            "`emotion_label`, `emotion_tag`, `sound_tags`, `pace`, and `pitch`. Avoid leaving an obviously expressive, urgent, "
-            "angry, sad, funny, or excited line as plain neutral/null.\n"
-            "5. Do NOT embed tags directly inside `dub_text`. Instead output `emotion_tag` and `sound_tags` in `pro_params`.\n"
-            f"6. Allowed `emotion_tag` values (or null): {list(PRO_EMOTION_TAGS)}.\n"
-            f"7. Allowed `sound_tags` values (0 to 2 items): {list(PRO_SOUND_TAGS)}.\n"
+            f"{tag_rules}"
             "8. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
             "9. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
-            f"10. Use speaker_id `{default_speaker_id}` unless a segment clearly calls for another voice.\n"
+            f"10. Use speaker_id `{default_speaker_id}`.\n"
             "Return STRICT JSON ONLY with schema:\n"
             '{"segments": [{"id": "seg_000", "dub_text": "...", "emotion_label": "...", '
             f'"speaker_id": "{default_speaker_id}", '
-            '"pro_params": {"emotion_tag": "happy", "sound_tags": [], "pace": 1.0, "pitch": 0.0, "loudness": 1.0}}]}'
+            '"pro_params": {"emotion_tag": null, "sound_tags": [], "pace": 1.0, "pitch": 0.0, "loudness": 1.0}}]}'
         )
 
         return [
@@ -184,6 +199,7 @@ class SarvamLLMAdapter:
         localization_style: str,
         default_speaker_id: str,
         source_language: str = "unknown",
+        tts_model: str = "bulbul:v4-pro",
     ) -> Dict[str, Any]:
         """Single batched call to Sarvam-105B (/v2/chat/completions) for all video segments."""
         if not segments:
@@ -200,6 +216,7 @@ class SarvamLLMAdapter:
             localization_style,
             default_speaker_id,
             source_language=source_language,
+            tts_model=tts_model,
         )
         req_payload: Dict[str, Any] = {
             "model": model,
@@ -282,18 +299,23 @@ class SarvamLLMAdapter:
             raw, parsed = await self._call_llm_json(endpoint, retry_payload, model)
 
         body = raw.json()
+        use_tags = supports_emotion_tags(tts_model)
         normalized_segs = []
         for item in parsed.get("segments") or []:
             spk = item.get("speaker_id") or default_speaker_id
             if spk not in ALL_KNOWN_SPEAKERS:
                 spk = default_speaker_id
+            pro_p = _sanitize_pro_params(item.get("pro_params") or {})
+            if not use_tags:
+                pro_p["emotion_tag"] = None
+                pro_p["sound_tags"] = []
             normalized_segs.append(
                 {
                     "id": item.get("id"),
-                    "dub_text": str(item.get("dub_text") or "").strip(),
+                    "dub_text": strip_pro_tags(str(item.get("dub_text") or "")),
                     "emotion_label": str(item.get("emotion_label") or "neutral"),
                     "speaker_id": spk,
-                    "pro_params": _sanitize_pro_params(item.get("pro_params") or {}),
+                    "pro_params": pro_p,
                 }
             )
 

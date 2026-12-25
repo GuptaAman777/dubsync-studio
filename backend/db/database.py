@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS projects (
     target_language TEXT NOT NULL DEFAULT 'hi-IN',
     localization_style TEXT NOT NULL DEFAULT 'hinglish_creator',
     default_speaker_id TEXT NOT NULL DEFAULT 'rehan_hi_social',
+    default_tts_model TEXT NOT NULL DEFAULT 'bulbul:v4-pro',
     original_duck_volume REAL NOT NULL DEFAULT 0.08,
     status TEXT NOT NULL DEFAULT 'uploaded',
     progress_step TEXT NOT NULL DEFAULT 'uploaded',
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS segments (
     prosody_json TEXT NOT NULL DEFAULT '{}',
     emotion_label TEXT DEFAULT 'neutral',
     speaker_id TEXT NOT NULL DEFAULT 'rehan_hi_social',
+    tts_model TEXT NOT NULL DEFAULT 'bulbul:v4-pro',
     pro_params_json TEXT NOT NULL DEFAULT '{}',
     beta_cache_key TEXT,
     baseline_cache_key TEXT,
@@ -145,6 +147,8 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         for tbl in ("projects", "api_cache", "credit_ledger", "bug_tickets"):
             await _ensure_column(db, tbl, "owner_id", "TEXT NOT NULL DEFAULT 'legacy'")
         await _ensure_column(db, "user_sessions", "enabled_tts_models", "TEXT")
+        await _ensure_column(db, "projects", "default_tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
+        await _ensure_column(db, "segments", "tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_id, created_at)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner ON credit_ledger(owner_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_bugs_owner ON bug_tickets(owner_id, created_at)")

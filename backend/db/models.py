@@ -73,6 +73,7 @@ class SegmentResponse(BaseModel):
     prosody: Dict[str, Any]
     emotion_label: str
     speaker_id: str
+    tts_model: str = "bulbul:v4-pro"
     pro_params: Dict[str, Any]
     beta_cache_key: Optional[str] = None
     baseline_cache_key: Optional[str] = None
@@ -97,6 +98,7 @@ class ProjectResponse(BaseModel):
     target_language: str
     localization_style: str
     default_speaker_id: str
+    default_tts_model: str = "bulbul:v4-pro"
     original_duck_volume: float
     status: str
     progress_step: str
@@ -115,6 +117,7 @@ class AutoDubRequest(BaseModel):
     target_language: Optional[str] = None
     localization_style: Optional[str] = None
     default_speaker_id: Optional[str] = None
+    default_tts_model: Optional[str] = None
     source_language: Optional[str] = None
 
 
@@ -130,6 +133,7 @@ class RedubRequest(BaseModel):
     dub_text: Optional[str] = None
     emotion_label: Optional[str] = None
     speaker_id: Optional[str] = None
+    tts_model: Optional[str] = None
     pro_params: Optional[Dict[str, Any]] = None
     force_refresh: bool = False
 

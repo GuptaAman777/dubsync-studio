@@ -97,6 +97,7 @@ export interface Segment {
   prosody: ProsodyHint;
   emotion_label: string;
   speaker_id: string;
+  tts_model?: string;
   pro_params: ProParams;
   beta_cache_key: string | null;
   baseline_cache_key: string | null;
@@ -132,6 +133,7 @@ export interface Project {
   target_language: string;
   localization_style: string;
   default_speaker_id: string;
+  default_tts_model?: string;
   original_duck_volume: number;
   status: "uploaded" | "processing" | "completed" | "error";
   progress_step: string;

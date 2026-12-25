@@ -9,7 +9,13 @@ from typing import Any, Dict, List, Literal, Optional
 
 import aiosqlite
 
-from backend.config import DEFAULT_SPEAKER_BY_LANG, Settings, get_settings
+from backend.config import (
+    DEFAULT_SPEAKER_BY_LANG,
+    Settings,
+    get_settings,
+    resolve_tts_model_for_speaker,
+    supports_emotion_tags,
+)
 from backend.core.cache import RequestCache
 from backend.core.media_engine import (
     build_master_dubbed_wav,
@@ -76,6 +82,7 @@ class JobRunner:
         target_language: Optional[str] = None,
         localization_style: Optional[str] = None,
         default_speaker_id: Optional[str] = None,
+        default_tts_model: Optional[str] = None,
         source_language: Optional[str] = None,
     ) -> None:
         """Execute Steps 1–6 end-to-end and persist all telemetry & outputs to SQLite."""
@@ -88,12 +95,20 @@ class JobRunner:
                 or proj["default_speaker_id"]
                 or DEFAULT_SPEAKER_BY_LANG.get(tgt_lang, "rehan_hi_social")
             )
+            tts_model = resolve_tts_model_for_speaker(
+                speaker,
+                target="beta",
+                model_override=default_tts_model or proj.get("default_tts_model") or None,
+                beta_model=self.settings.sarvam_tts_beta_model,
+                baseline_model=self.settings.sarvam_tts_baseline_model,
+                enabled_models=self.settings.enabled_tts_models_list,
+            )
             src_lang = source_language or proj["source_language"] or "unknown"
 
             async with aiosqlite.connect(str(self.settings.db_path)) as db:
                 await db.execute(
-                    "UPDATE projects SET target_language=?, localization_style=?, default_speaker_id=?, source_language=? WHERE id=?",
-                    (tgt_lang, style, speaker, src_lang, project_id),
+                    "UPDATE projects SET target_language=?, localization_style=?, default_speaker_id=?, default_tts_model=?, source_language=? WHERE id=?",
+                    (tgt_lang, style, speaker, tts_model, src_lang, project_id),
                 )
                 await db.commit()
 
@@ -135,11 +150,17 @@ class JobRunner:
                 localization_style=style,
                 default_speaker_id=speaker,
                 source_language=detected_lang,
+                tts_model=tts_model,
             )
 
+            use_tags = supports_emotion_tags(tts_model)
             prepared: List[Dict[str, Any]] = []
             for seg in enriched:
                 loc = localized_map.get(seg["id"], {})
+                pro_p = dict(loc.get("pro_params") or {})
+                if not use_tags:
+                    pro_p["emotion_tag"] = None
+                    pro_p["sound_tags"] = []
                 prepared.append(
                     {
                         "id": seg["id"],
@@ -151,13 +172,15 @@ class JobRunner:
                         "dub_text": loc.get("dub_text") or seg["source_text"],
                         "prosody": seg.get("prosody") or {},
                         "emotion_label": loc.get("emotion_label") or "neutral",
-                        "speaker_id": loc.get("speaker_id") or speaker,
-                        "pro_params": loc.get("pro_params") or {},
+                        # Keep user's selected voice so speaker & tts_model never mismatch
+                        "speaker_id": speaker,
+                        "tts_model": tts_model,
+                        "pro_params": pro_p,
                     }
                 )
 
-            # Step 5: Cached Expressive TTS (bulbul:v4-pro)
-            await self._set_progress(project_id, "processing", "Dubbing (bulbul:v4-pro)", 76)
+            # Step 5: Cached Expressive TTS
+            await self._set_progress(project_id, "processing", f"Dubbing ({tts_model})", 76)
             synth_results = await self.pipeline.synthesize_batch(prepared, target_language=tgt_lang)
             synth_by_id = {sid: (ck, wp, qa) for sid, ck, wp, qa in synth_results}
 
@@ -169,14 +192,15 @@ class JobRunner:
                     s["beta_cache_key"] = ck
                     s["audio_path"] = str(wp)
                     s["qa_metrics"] = qa
+                    resolved_model = qa.get("model") or tts_model
                     await db.execute(
                         """
                         INSERT INTO segments (
                             id, project_id, order_index, start_ms, end_ms,
                             source_text, dub_text, prosody_json, emotion_label,
-                            speaker_id, pro_params_json, beta_cache_key,
+                            speaker_id, tts_model, pro_params_json, beta_cache_key,
                             qa_metrics_json, speed_factor_applied, timing_overflow_warning
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 0)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 0)
                         """,
                         (
                             s["id"],
@@ -189,6 +213,7 @@ class JobRunner:
                             json.dumps(s["prosody"], ensure_ascii=False),
                             s["emotion_label"],
                             s["speaker_id"],
+                            resolved_model,
                             json.dumps(s["pro_params"], ensure_ascii=False),
                             ck,
                             json.dumps(qa, ensure_ascii=False),
@@ -223,6 +248,7 @@ class JobRunner:
         dub_text: Optional[str] = None,
         emotion_label: Optional[str] = None,
         speaker_id: Optional[str] = None,
+        tts_model: Optional[str] = None,
         pro_params: Optional[Dict[str, Any]] = None,
         force_refresh: bool = False,
     ) -> Dict[str, Any]:
@@ -239,6 +265,12 @@ class JobRunner:
         new_dub_text = dub_text if dub_text is not None else seg["dub_text"]
         new_emotion = emotion_label if emotion_label is not None else seg["emotion_label"]
         new_speaker = speaker_id if speaker_id is not None else seg["speaker_id"]
+        desired_model = (
+            tts_model
+            or seg.get("tts_model")
+            or proj.get("default_tts_model")
+            or None
+        )
         cur_params = json.loads(seg["pro_params_json"] or "{}")
         new_params = {**cur_params, **(pro_params or {})}
         dur_ms = max(400, int(seg["end_ms"]) - int(seg["start_ms"]))
@@ -249,16 +281,18 @@ class JobRunner:
             speaker_id=new_speaker,
             pro_params=new_params,
             target=target,
+            model_override=desired_model if target == "beta" else None,
             target_duration_ms=dur_ms,
             force_refresh=force_refresh,
         )
+        actual_model = qa.get("model") or desired_model or "bulbul:v4-pro"
 
         async with aiosqlite.connect(str(self.settings.db_path)) as db:
             if target == "beta":
                 await db.execute(
                     """
                     UPDATE segments
-                    SET dub_text=?, emotion_label=?, speaker_id=?, pro_params_json=?,
+                    SET dub_text=?, emotion_label=?, speaker_id=?, tts_model=?, pro_params_json=?,
                         beta_cache_key=?, qa_metrics_json=?
                     WHERE id=?
                     """,
@@ -266,6 +300,7 @@ class JobRunner:
                         new_dub_text,
                         new_emotion,
                         new_speaker,
+                        actual_model,
                         json.dumps(new_params, ensure_ascii=False),
                         cache_key,
                         json.dumps(qa, ensure_ascii=False),

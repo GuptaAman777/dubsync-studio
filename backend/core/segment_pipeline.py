@@ -67,6 +67,7 @@ class SegmentPipeline:
         localization_style: str,
         default_speaker_id: str,
         source_language: str = "unknown",
+        tts_model: str = "bulbul:v4-pro",
     ) -> Dict[str, Dict[str, Any]]:
         """Step 4: Single batched call to Sarvam-105B returning duration-aware localization."""
         res = await self.llm.localize_batch(
@@ -75,6 +76,7 @@ class SegmentPipeline:
             localization_style=localization_style,
             default_speaker_id=default_speaker_id,
             source_language=source_language,
+            tts_model=tts_model,
         )
         by_id: Dict[str, Dict[str, Any]] = {}
         for item in res.get("segments") or []:
@@ -90,16 +92,18 @@ class SegmentPipeline:
         speaker_id: str,
         pro_params: Dict[str, Any],
         target: Literal["beta", "baseline"] = "beta",
+        model_override: Optional[str] = None,
         target_duration_ms: Optional[int] = None,
         force_refresh: bool = False,
     ) -> Tuple[str, Path, Dict[str, Any]]:
-        """Step 5 (single segment): cached bulbul:v4-pro or public baseline synthesis + local QA."""
+        """Step 5 (single segment): cached TTS synthesis + local QA."""
         return await self.tts.synthesize_segment(
             dub_text=dub_text,
             language_code=target_language,
             speaker_id=speaker_id,
             pro_params=pro_params,
             target=target,
+            model_override=model_override,
             target_duration_ms=target_duration_ms,
             force_refresh=force_refresh,
         )
@@ -123,6 +127,7 @@ class SegmentPipeline:
                     speaker_id=seg["speaker_id"],
                     pro_params=seg.get("pro_params") or {},
                     target="beta",
+                    model_override=seg.get("tts_model") or None,
                     target_duration_ms=dur,
                 )
                 return str(seg["id"]), cache_key, wav_path, qa
