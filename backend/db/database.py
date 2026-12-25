@@ -1,4 +1,4 @@
-"""SQLite database initialization and WAL-mode helpers for DubSync Studio."""
+"""SQLite database initialization, WAL-mode helpers, and owner_id migrations."""
 
 from __future__ import annotations
 
@@ -12,8 +12,26 @@ SCHEMA_SQL = """
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS user_sessions (
+    owner_id TEXT PRIMARY KEY,
+    encrypted_api_key TEXT NOT NULL DEFAULT '',
+    api_key_hint TEXT NOT NULL DEFAULT '',
+    dry_run INTEGER NOT NULL DEFAULT 1,
+    max_live_api_calls INTEGER NOT NULL DEFAULT 25,
+    sarvam_stt_model TEXT,
+    sarvam_llm_model TEXT,
+    sarvam_tts_baseline_model TEXT,
+    sarvam_tts_timeout_sec REAL,
+    sarvam_stt_timeout_sec REAL,
+    sarvam_llm_timeout_sec REAL,
+    tts_max_concurrency INTEGER,
+    enable_pro_streaming INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL DEFAULT 'legacy',
     title TEXT NOT NULL,
     original_video_path TEXT NOT NULL,
     stt_wav_path TEXT,
@@ -63,6 +81,7 @@ CREATE INDEX IF NOT EXISTS idx_segments_project_order ON segments(project_id, or
 
 CREATE TABLE IF NOT EXISTS api_cache (
     cache_key TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL DEFAULT 'legacy',
     product TEXT NOT NULL,
     model TEXT NOT NULL,
     endpoint TEXT NOT NULL,
@@ -82,6 +101,7 @@ CREATE TABLE IF NOT EXISTS api_cache (
 
 CREATE TABLE IF NOT EXISTS credit_ledger (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id TEXT NOT NULL DEFAULT 'legacy',
     product TEXT NOT NULL,
     model TEXT NOT NULL,
     cache_hit INTEGER NOT NULL DEFAULT 0,
@@ -91,6 +111,7 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 
 CREATE TABLE IF NOT EXISTS bug_tickets (
     id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL DEFAULT 'legacy',
     project_id TEXT,
     segment_id TEXT,
     severity TEXT NOT NULL,
@@ -107,11 +128,25 @@ CREATE TABLE IF NOT EXISTS bug_tickets (
 """
 
 
+async def _ensure_column(db: aiosqlite.Connection, table: str, column: str, ddl: str) -> None:
+    cur = await db.execute(f"PRAGMA table_info({table})")
+    cols = {row[1] for row in await cur.fetchall()}
+    if column not in cols:
+        await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 async def init_db(db_path: Optional[Path] = None) -> Path:
     path = db_path or get_settings().db_path
     path.parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(str(path)) as db:
         await db.executescript(SCHEMA_SQL)
+        # Migrate existing single-user DBs cleanly without losing data
+        for tbl in ("projects", "api_cache", "credit_ledger", "bug_tickets"):
+            await _ensure_column(db, tbl, "owner_id", "TEXT NOT NULL DEFAULT 'legacy'")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_id, created_at)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner ON credit_ledger(owner_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_bugs_owner ON bug_tickets(owner_id, created_at)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_cache_owner ON api_cache(owner_id)")
         await db.commit()
     return path
 

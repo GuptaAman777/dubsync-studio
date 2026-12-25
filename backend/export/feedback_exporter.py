@@ -14,16 +14,28 @@ from backend.config import Settings, get_settings, sanitize_secret
 from backend.core.cache import RequestCache
 
 
-async def compute_beta_telemetry(settings: Optional[Settings] = None) -> Dict[str, Any]:
+async def compute_beta_telemetry(
+    settings: Optional[Settings] = None,
+    owner_id: str = "legacy",
+) -> Dict[str, Any]:
     """Aggregate bulbul:v4-pro TTFA, latency, RTF, DSP flags, and timing fit metrics."""
     cfg = settings or get_settings()
     async with aiosqlite.connect(str(cfg.db_path)) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
-            "SELECT * FROM segments WHERE qa_metrics_json != '{}' ORDER BY id ASC"
+            """
+            SELECT s.* FROM segments s
+            JOIN projects p ON p.id = s.project_id
+            WHERE p.owner_id = ? AND s.qa_metrics_json != '{}'
+            ORDER BY s.id ASC
+            """,
+            (owner_id,),
         )
         seg_rows = [dict(r) for r in await cur.fetchall()]
-        cur_bugs = await db.execute("SELECT * FROM bug_tickets ORDER BY created_at DESC")
+        cur_bugs = await db.execute(
+            "SELECT * FROM bug_tickets WHERE owner_id = ? ORDER BY created_at DESC",
+            (owner_id,),
+        )
         bugs = [dict(r) for r in await cur_bugs.fetchall()]
 
     ttfas: List[float] = []
@@ -56,7 +68,9 @@ async def compute_beta_telemetry(settings: Optional[Settings] = None) -> Dict[st
     total = len(seg_rows)
     timing_fit_rate = round(((total - overflow_count) / total) * 100.0, 1) if total > 0 else 100.0
 
-    cache = RequestCache(cfg.db_path, cfg.cache_audio_dir, cfg.max_live_api_calls)
+    cache = RequestCache(
+        cfg.db_path, cfg.cache_audio_dir, cfg.max_live_api_calls, owner_id=owner_id
+    )
     ledger = await cache.ledger_summary()
 
     return {
@@ -76,16 +90,26 @@ async def compute_beta_telemetry(settings: Optional[Settings] = None) -> Dict[st
     }
 
 
-async def generate_feedback_markdown(settings: Optional[Settings] = None) -> Path:
-    """Write sanitized FEEDBACK.md report with metrics, bugs, and cURL repros."""
+async def render_feedback_markdown(
+    settings: Optional[Settings] = None,
+    owner_id: str = "legacy",
+) -> str:
+    """Build sanitized FEEDBACK.md report content scoped to `owner_id`."""
     cfg = settings or get_settings()
-    telemetry = await compute_beta_telemetry(cfg)
+    telemetry = await compute_beta_telemetry(cfg, owner_id=owner_id)
 
     async with aiosqlite.connect(str(cfg.db_path)) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute("SELECT * FROM bug_tickets ORDER BY severity ASC, created_at DESC")
+        cur = await db.execute(
+            "SELECT * FROM bug_tickets WHERE owner_id = ? ORDER BY severity ASC, created_at DESC",
+            (owner_id,),
+        )
         bugs = [dict(r) for r in await cur.fetchall()]
-        cur_p = await db.execute("SELECT id, title, target_language, localization_style, duration_ms FROM projects ORDER BY created_at DESC")
+        cur_p = await db.execute(
+            "SELECT id, title, target_language, localization_style, duration_ms "
+            "FROM projects WHERE owner_id = ? ORDER BY created_at DESC",
+            (owner_id,),
+        )
         projects = [dict(r) for r in await cur_p.fetchall()]
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -152,6 +176,15 @@ async def generate_feedback_markdown(settings: Optional[Settings] = None) -> Pat
                 lines.extend(["- **Sanitized Repro cURL:**", "```bash", curl_safe, "```"])
             lines.append("")
 
-    content = sanitize_secret("\n".join(lines).strip() + "\n", cfg.sarvam_api_key)
+    return sanitize_secret("\n".join(lines).strip() + "\n", cfg.sarvam_api_key)
+
+
+async def generate_feedback_markdown(
+    settings: Optional[Settings] = None,
+    owner_id: str = "legacy",
+) -> Path:
+    """Write sanitized FEEDBACK.md report to disk (local single-user mode)."""
+    cfg = settings or get_settings()
+    content = await render_feedback_markdown(cfg, owner_id=owner_id)
     cfg.feedback_path.write_text(content, encoding="utf-8")
     return cfg.feedback_path

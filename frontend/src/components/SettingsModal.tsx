@@ -132,7 +132,7 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
             </div>
             <div>
               <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
-                SERVER-SIDE · .ENV (0600)
+                {settings?.public_demo_mode ? "ENCRYPTED BYOK · PRIVATE SESSION" : "SERVER-SIDE · .ENV (0600)"}
               </div>
               <h3 className="text-base font-bold text-[#F1F1F7]">Studio Settings</h3>
             </div>
@@ -156,7 +156,7 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
 
           {settings?.public_demo_mode && (
             <div className="rounded-[6px] border-2 border-[#6FD39C] bg-[#13262B] px-3 py-2 text-xs text-[#6FD39C]">
-              <strong>Public Demo Mode:</strong> Running safely in <code>DRY_RUN=true</code> (0 credits). Settings are read-only on this hosted instance.
+              <strong>Private Encrypted Workspace:</strong> Your videos, cache, and optional API key are isolated to this browser session via a signed <code>HttpOnly</code> cookie and <strong>encrypted at rest (Fernet AES + HMAC)</strong>. Without your own key, this session stays safely in <code>DRY_RUN=true</code> (0 credits).
             </div>
           )}
 
@@ -226,7 +226,15 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                   )}
                 </div>
                 <p className="text-[11px] text-[#A6A9C8]">
-                  Saved only in server-side <code className="text-[#F1F1F7]">.env</code> (<code className="text-[#F1F1F7]">0600</code>). Never returned to the browser, logs, cURL repros, or <code className="text-[#F1F1F7]">FEEDBACK.md</code>.
+                  {settings?.public_demo_mode ? (
+                    <>
+                      Encrypted with <code className="text-[#F1F1F7]">Fernet (AES + HMAC)</code> and tied only to your signed <code className="text-[#F1F1F7]">HttpOnly</code> session cookie. Nobody else can access your key or videos.
+                    </>
+                  ) : (
+                    <>
+                      Saved only in server-side <code className="text-[#F1F1F7]">.env</code> (<code className="text-[#F1F1F7]">0600</code>). Never returned to the browser, logs, cURL repros, or <code className="text-[#F1F1F7]">FEEDBACK.md</code>.
+                    </>
+                  )}
                 </p>
 
                 <div className="grid gap-3 pt-1 sm:grid-cols-2">
@@ -405,8 +413,8 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                 </div>
               </section>
 
-              {/* 4. Local Storage Breakdown */}
-              {settings?.storage && (
+              {/* 4. Local Storage Breakdown (local mode only) */}
+              {settings?.storage && !settings.public_demo_mode && (
                 <section className="rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3.5">
                   <div className="mb-2 flex items-center justify-between text-xs">
                     <span className="flex items-center gap-1.5 font-semibold text-[#F1F1F7]">
@@ -460,7 +468,7 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
           </button>
           <button
             type="submit"
-            disabled={loading || saving || Boolean(settings?.public_demo_mode)}
+            disabled={loading || saving}
             className="pixel-btn-pri flex items-center gap-1.5 px-5 py-1.5 text-xs disabled:opacity-50"
           >
             {saving ? (

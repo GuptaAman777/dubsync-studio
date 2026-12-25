@@ -59,6 +59,8 @@ class RequestCache:
         db_path: Optional[Path] = None,
         audio_dir: Optional[Path] = None,
         max_live_calls: Optional[int] = None,
+        owner_id: str = "legacy",
+        secret: Optional[str] = None,
     ) -> None:
         settings = get_settings()
         self.db_path = db_path or settings.db_path
@@ -67,15 +69,25 @@ class RequestCache:
         self.max_live_calls = (
             max_live_calls if max_live_calls is not None else settings.max_live_api_calls
         )
-        self._secret = settings.sarvam_api_key
+        self.owner_id = owner_id or "legacy"
+        self._secret = secret if secret is not None else settings.sarvam_api_key
+
+    def _scope_key(self, cache_key: str) -> str:
+        if self.owner_id == "legacy":
+            return cache_key
+        return hashlib.sha256(f"{self.owner_id}:{cache_key}".encode("utf-8")).hexdigest()
 
     def audio_file_path(self, cache_key: str, ext: str = "wav") -> Path:
         return self.audio_dir / f"{cache_key}.{ext.lstrip('.')}"
 
     async def get(self, cache_key: str) -> Optional[CacheEntry]:
+        scoped = self._scope_key(cache_key)
         async with aiosqlite.connect(str(self.db_path)) as db:
             db.row_factory = aiosqlite.Row
-            cur = await db.execute("SELECT * FROM api_cache WHERE cache_key = ?", (cache_key,))
+            cur = await db.execute(
+                "SELECT * FROM api_cache WHERE cache_key = ? AND owner_id = ?",
+                (scoped, self.owner_id),
+            )
             row = await cur.fetchone()
         if not row:
             return None
@@ -121,9 +133,10 @@ class RequestCache:
         request_id: Optional[str] = None,
         is_mock: bool = False,
     ) -> CacheEntry:
+        scoped = self._scope_key(cache_key)
         audio_path_str: Optional[str] = None
         if audio_bytes is not None:
-            out_path = self.audio_file_path(cache_key, audio_ext)
+            out_path = self.audio_file_path(scoped, audio_ext)
             out_path.write_bytes(audio_bytes)
             audio_path_str = str(out_path)
 
@@ -137,14 +150,15 @@ class RequestCache:
             await db.execute(
                 """
                 INSERT OR REPLACE INTO api_cache (
-                    cache_key, product, model, endpoint, request_json,
+                    cache_key, owner_id, product, model, endpoint, request_json,
                     response_status, response_headers_json, response_body_json,
                     audio_path, ttfa_ms, total_latency_ms, repro_curl,
                     warnings_json, request_id, is_mock, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    cache_key,
+                    scoped,
+                    self.owner_id,
                     product,
                     model,
                     endpoint,
@@ -165,7 +179,7 @@ class RequestCache:
             await db.commit()
 
         return CacheEntry(
-            cache_key=cache_key,
+            cache_key=scoped,
             product=product,
             model=model,
             endpoint=endpoint,
@@ -186,7 +200,8 @@ class RequestCache:
     async def count_live_calls(self) -> int:
         async with aiosqlite.connect(str(self.db_path)) as db:
             cur = await db.execute(
-                "SELECT COUNT(*) FROM credit_ledger WHERE cache_hit = 0 AND is_mock = 0"
+                "SELECT COUNT(*) FROM credit_ledger WHERE owner_id = ? AND cache_hit = 0 AND is_mock = 0",
+                (self.owner_id,),
             )
             row = await cur.fetchone()
             return int(row[0]) if row else 0
@@ -196,7 +211,7 @@ class RequestCache:
         if used >= self.max_live_calls:
             raise LiveBudgetExceededError(
                 f"Live Sarvam API call ceiling reached ({used}/{self.max_live_calls}). "
-                "Increase MAX_LIVE_API_CALLS in .env or switch back to DRY_RUN=true."
+                "Increase MAX_LIVE_API_CALLS in Settings or switch back to DRY_RUN=true."
             )
 
     async def record_ledger(
@@ -205,9 +220,9 @@ class RequestCache:
         now = datetime.now(timezone.utc).isoformat()
         async with aiosqlite.connect(str(self.db_path)) as db:
             await db.execute(
-                "INSERT INTO credit_ledger (product, model, cache_hit, is_mock, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (product, model, 1 if cache_hit else 0, 1 if is_mock else 0, now),
+                "INSERT INTO credit_ledger (owner_id, product, model, cache_hit, is_mock, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (self.owner_id, product, model, 1 if cache_hit else 0, 1 if is_mock else 0, now),
             )
             await db.commit()
 
@@ -221,7 +236,9 @@ class RequestCache:
                     SUM(CASE WHEN cache_hit = 0 AND is_mock = 1 THEN 1 ELSE 0 END) AS mock_calls,
                     SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 THEN 1 ELSE 0 END) AS live_calls
                 FROM credit_ledger
-                """
+                WHERE owner_id = ?
+                """,
+                (self.owner_id,),
             )
             row = await cur.fetchone()
             cur_by_prod = await db.execute(
@@ -231,9 +248,11 @@ class RequestCache:
                        SUM(CASE WHEN cache_hit = 0 AND is_mock = 1 THEN 1 ELSE 0 END) AS mock_calls,
                        SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 THEN 1 ELSE 0 END) AS live_calls
                 FROM credit_ledger
+                WHERE owner_id = ?
                 GROUP BY product, model
                 ORDER BY product, model
-                """
+                """,
+                (self.owner_id,),
             )
             breakdown = [
                 {

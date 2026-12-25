@@ -35,6 +35,13 @@ from backend.config import (
 from backend.core.cache import LiveBudgetExceededError, RequestCache
 from backend.core.job_runner import JobRunner, new_project_id
 from backend.core.media_engine import MediaEngineError, probe_video
+from backend.core.security import (
+    attach_session_cookie,
+    get_or_create_owner_id,
+    mask_api_key,
+    resolve_effective_settings,
+    upsert_user_session,
+)
 from backend.db.database import init_db
 from backend.db.models import (
     AutoDubRequest,
@@ -43,7 +50,11 @@ from backend.db.models import (
     RedubRequest,
     SegmentUpdateRequest,
 )
-from backend.export.feedback_exporter import compute_beta_telemetry, generate_feedback_markdown
+from backend.export.feedback_exporter import (
+    compute_beta_telemetry,
+    generate_feedback_markdown,
+    render_feedback_markdown,
+)
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
 
@@ -68,10 +79,35 @@ app.add_middleware(
 )
 
 
-def _get_runner() -> JobRunner:
+@app.middleware("http")
+async def session_middleware(request: Request, call_next: Any) -> Response:
     settings = get_settings()
-    cache = RequestCache(settings.db_path, settings.cache_audio_dir, settings.max_live_api_calls)
-    return JobRunner(cache, settings)
+    if settings.public_demo_mode:
+        owner_id, is_new = get_or_create_owner_id(request, settings)
+    else:
+        owner_id, is_new = "legacy", False
+    request.state.owner_id = owner_id
+    response = await call_next(request)
+    if settings.public_demo_mode and is_new:
+        attach_session_cookie(response, owner_id, request, settings)
+    return response
+
+
+def _owner_id(request: Request) -> str:
+    return getattr(request.state, "owner_id", "legacy")
+
+
+async def _get_runner(owner_id: str = "legacy") -> JobRunner:
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
+    cache = RequestCache(
+        eff.db_path,
+        eff.cache_audio_dir,
+        eff.max_live_api_calls,
+        owner_id=owner_id,
+        secret=eff.sarvam_api_key,
+    )
+    return JobRunner(cache, eff)
 
 
 def _range_stream_file(path: Path, request: Request, media_type: Optional[str] = None) -> Response:
@@ -112,11 +148,15 @@ def _range_stream_file(path: Path, request: Request, media_type: Optional[str] =
     return StreamingResponse(iter_bytes(), status_code=206, media_type=content_type, headers=headers)
 
 
-async def _serialize_project(project_id: str) -> Dict[str, Any]:
-    settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[str, Any]:
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
+    async with aiosqlite.connect(str(base.db_path)) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
+        cur = await db.execute(
+            "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
+            (project_id, owner_id),
+        )
         row = await cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -135,9 +175,9 @@ async def _serialize_project(project_id: str) -> Dict[str, Any]:
         b_qa = json.loads(s["baseline_qa_metrics_json"] or "{}")
         # Ensure API key can never leak into serialized QA
         if qa.get("repro_curl"):
-            qa["repro_curl"] = sanitize_secret(qa["repro_curl"], settings.sarvam_api_key)
+            qa["repro_curl"] = sanitize_secret(qa["repro_curl"], eff.sarvam_api_key)
         if b_qa.get("repro_curl"):
-            b_qa["repro_curl"] = sanitize_secret(b_qa["repro_curl"], settings.sarvam_api_key)
+            b_qa["repro_curl"] = sanitize_secret(b_qa["repro_curl"], eff.sarvam_api_key)
         segments.append(
             {
                 "id": s["id"],
@@ -193,32 +233,34 @@ async def _serialize_project(project_id: str) -> Dict[str, Any]:
 
 
 @app.get("/api/health")
-async def health() -> Dict[str, Any]:
-    settings = get_settings()
+async def health(request: Request) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
     bins = check_ffmpeg_binaries()
-    cache = RequestCache(settings.db_path, settings.cache_audio_dir, settings.max_live_api_calls)
+    cache = RequestCache(eff.db_path, eff.cache_audio_dir, eff.max_live_api_calls, owner_id=owner_id)
     ledger = await cache.ledger_summary()
     return {
         "status": "ok",
-        "dry_run": settings.dry_run,
-        "public_demo_mode": settings.public_demo_mode,
+        "dry_run": eff.dry_run,
+        "public_demo_mode": base.public_demo_mode,
         "models": {
-            "stt": settings.sarvam_stt_model,
-            "llm": settings.sarvam_llm_model,
-            "tts_beta": settings.sarvam_tts_beta_model,
-            "tts_baseline": settings.sarvam_tts_baseline_model,
+            "stt": eff.sarvam_stt_model,
+            "llm": eff.sarvam_llm_model,
+            "tts_beta": eff.sarvam_tts_beta_model,
+            "tts_baseline": eff.sarvam_tts_baseline_model,
         },
         "ffmpeg": bins,
-        "has_api_key": bool(settings.sarvam_api_key and "your_sarvam" not in settings.sarvam_api_key),
+        "has_api_key": bool(eff.sarvam_api_key and "your_sarvam" not in eff.sarvam_api_key),
         "ledger": ledger,
     }
 
 
 @app.get("/api/config/catalog")
-async def config_catalog() -> Dict[str, Any]:
-    settings = get_settings()
+async def config_catalog(request: Request) -> Dict[str, Any]:
+    eff = await resolve_effective_settings(get_settings(), _owner_id(request))
     return {
-        "dry_run": settings.dry_run,
+        "dry_run": eff.dry_run,
         "max_chars": PRO_MAX_CHARS,
         "languages": [{"code": k, "name": v} for k, v in SUPPORTED_LANGUAGES.items()],
         "styles": [{"id": k, "description": v} for k, v in LOCALIZATION_STYLES.items()],
@@ -230,19 +272,22 @@ async def config_catalog() -> Dict[str, Any]:
 
 
 @app.get("/api/projects")
-async def list_projects() -> List[Dict[str, Any]]:
+async def list_projects(request: Request) -> List[Dict[str, Any]]:
+    owner_id = _owner_id(request)
     settings = get_settings()
     async with aiosqlite.connect(str(settings.db_path)) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
             "SELECT id, title, target_language, localization_style, status, progress_pct, duration_ms, created_at "
-            "FROM projects ORDER BY created_at DESC"
+            "FROM projects WHERE owner_id = ? ORDER BY created_at DESC",
+            (owner_id,),
         )
         return [dict(r) for r in await cur.fetchall()]
 
 
 @app.post("/api/projects/upload")
 async def upload_project(
+    request: Request,
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
     target_language: str = Form("hi-IN"),
@@ -250,6 +295,7 @@ async def upload_project(
     default_speaker_id: Optional[str] = Form(None),
     source_language: str = Form("unknown"),
 ) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
     settings = get_settings()
     ext = Path(file.filename or "video.mp4").suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -277,13 +323,14 @@ async def upload_project(
         await db.execute(
             """
             INSERT INTO projects (
-                id, title, original_video_path, duration_ms, width, height, fps,
+                id, owner_id, title, original_video_path, duration_ms, width, height, fps,
                 audio_sample_rate, source_language, target_language, localization_style,
                 default_speaker_id, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
             """,
             (
                 project_id,
+                owner_id,
                 proj_title,
                 str(video_path),
                 meta["duration_ms"],
@@ -300,7 +347,7 @@ async def upload_project(
         )
         await db.commit()
 
-    return await _serialize_project(project_id)
+    return await _serialize_project(project_id, owner_id)
 
 
 @app.post("/api/projects/{project_id}/dub")
@@ -308,9 +355,11 @@ async def start_auto_dub(
     project_id: str,
     body: AutoDubRequest,
     background_tasks: BackgroundTasks,
+    request: Request,
 ) -> Dict[str, Any]:
-    runner = _get_runner()
-    await runner._get_project(project_id)  # Validate exists
+    owner_id = _owner_id(request)
+    await _serialize_project(project_id, owner_id)  # Verify ownership
+    runner = await _get_runner(owner_id)
     background_tasks.add_task(
         runner.run_auto_dub,
         project_id,
@@ -323,9 +372,15 @@ async def start_auto_dub(
 
 
 @app.post("/api/projects/{project_id}/dub-sync")
-async def run_auto_dub_sync(project_id: str, body: AutoDubRequest) -> Dict[str, Any]:
+async def run_auto_dub_sync(
+    project_id: str,
+    body: AutoDubRequest,
+    request: Request,
+) -> Dict[str, Any]:
     """Synchronous variant used by automated tests and quick smoke checks."""
-    runner = _get_runner()
+    owner_id = _owner_id(request)
+    await _serialize_project(project_id, owner_id)  # Verify ownership
+    runner = await _get_runner(owner_id)
     try:
         await runner.run_auto_dub(
             project_id,
@@ -338,20 +393,32 @@ async def run_auto_dub_sync(project_id: str, body: AutoDubRequest) -> Dict[str, 
         raise HTTPException(status_code=429, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-    return await _serialize_project(project_id)
+    return await _serialize_project(project_id, owner_id)
 
 
 @app.get("/api/projects/{project_id}")
-async def get_project(project_id: str) -> Dict[str, Any]:
-    return await _serialize_project(project_id)
+async def get_project(project_id: str, request: Request) -> Dict[str, Any]:
+    return await _serialize_project(project_id, _owner_id(request))
 
 
 @app.patch("/api/segments/{segment_id}")
-async def update_segment(segment_id: str, body: SegmentUpdateRequest) -> Dict[str, Any]:
+async def update_segment(
+    segment_id: str,
+    body: SegmentUpdateRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
     settings = get_settings()
     async with aiosqlite.connect(str(settings.db_path)) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute("SELECT * FROM segments WHERE id = ?", (segment_id,))
+        cur = await db.execute(
+            """
+            SELECT s.* FROM segments s
+            JOIN projects p ON p.id = s.project_id
+            WHERE s.id = ? AND p.owner_id = ?
+            """,
+            (segment_id, owner_id),
+        )
         row = await cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Segment not found")
@@ -369,12 +436,32 @@ async def update_segment(segment_id: str, body: SegmentUpdateRequest) -> Dict[st
             ),
         )
         await db.commit()
-    return await _serialize_project(seg["project_id"])
+    return await _serialize_project(seg["project_id"], owner_id)
 
 
 @app.post("/api/segments/{segment_id}/redub")
-async def redub_segment(segment_id: str, body: RedubRequest) -> Dict[str, Any]:
-    runner = _get_runner()
+async def redub_segment(
+    segment_id: str,
+    body: RedubRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    settings = get_settings()
+    async with aiosqlite.connect(str(settings.db_path)) as db:
+        cur = await db.execute(
+            """
+            SELECT s.project_id FROM segments s
+            JOIN projects p ON p.id = s.project_id
+            WHERE s.id = ? AND p.owner_id = ?
+            """,
+            (segment_id, owner_id),
+        )
+        r = await cur.fetchone()
+        if not r:
+            raise HTTPException(status_code=404, detail="Segment not found")
+        project_id = r[0]
+
+    runner = await _get_runner(owner_id)
     try:
         res = await runner.redub_single_segment(
             segment_id,
@@ -392,12 +479,6 @@ async def redub_segment(segment_id: str, body: RedubRequest) -> Dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
-    # Automatically rebuild dubbed master track when the main Beta line changes (0 credits!)
-    settings = get_settings()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
-        cur = await db.execute("SELECT project_id FROM segments WHERE id = ?", (segment_id,))
-        r = await cur.fetchone()
-        project_id = r[0]
     if body.target == "beta":
         proj = await runner._get_project(project_id)
         await runner.rebuild_and_export(
@@ -413,13 +494,19 @@ async def redub_segment(segment_id: str, body: RedubRequest) -> Dict[str, Any]:
             "audio_url": f"/api/audio/{res['cache_key']}",
             "qa_metrics": res["qa_metrics"],
         },
-        "project": await _serialize_project(project_id),
+        "project": await _serialize_project(project_id, owner_id),
     }
 
 
 @app.post("/api/projects/{project_id}/export")
-async def rebuild_export(project_id: str, body: ExportRequest) -> Dict[str, Any]:
-    runner = _get_runner()
+async def rebuild_export(
+    project_id: str,
+    body: ExportRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    await _serialize_project(project_id, owner_id)  # Verify ownership
+    runner = await _get_runner(owner_id)
     try:
         await runner.rebuild_and_export(
             project_id,
@@ -428,15 +515,19 @@ async def rebuild_export(project_id: str, body: ExportRequest) -> Dict[str, Any]
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    return await _serialize_project(project_id)
+    return await _serialize_project(project_id, owner_id)
 
 
 @app.get("/api/projects/{project_id}/media/{kind}")
 async def stream_project_media(project_id: str, kind: str, request: Request) -> Response:
+    owner_id = _owner_id(request)
     settings = get_settings()
     async with aiosqlite.connect(str(settings.db_path)) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
+        cur = await db.execute(
+            "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
+            (project_id, owner_id),
+        )
         row = await cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -455,11 +546,15 @@ async def stream_project_media(project_id: str, kind: str, request: Request) -> 
 
 
 @app.get("/api/projects/{project_id}/export/{fmt}")
-async def download_export(project_id: str, fmt: str) -> Response:
+async def download_export(project_id: str, fmt: str, request: Request) -> Response:
+    owner_id = _owner_id(request)
     settings = get_settings()
     async with aiosqlite.connect(str(settings.db_path)) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
+        cur = await db.execute(
+            "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
+            (project_id, owner_id),
+        )
         row = await cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -484,22 +579,36 @@ async def download_export(project_id: str, fmt: str) -> Response:
 
 @app.get("/api/audio/{cache_key}")
 async def stream_cached_audio(cache_key: str, request: Request) -> Response:
+    owner_id = _owner_id(request)
     settings = get_settings()
-    path = settings.cache_audio_dir / f"{cache_key}.wav"
-    return _range_stream_file(path, request, media_type="audio/wav")
+    async with aiosqlite.connect(str(settings.db_path)) as db:
+        cur = await db.execute(
+            "SELECT audio_path FROM api_cache WHERE cache_key = ? AND owner_id = ?",
+            (cache_key, owner_id),
+        )
+        row = await cur.fetchone()
+    if not row or not row[0]:
+        raise HTTPException(status_code=404, detail="Audio not found")
+    return _range_stream_file(Path(row[0]), request, media_type="audio/wav")
 
 
 @app.get("/api/telemetry")
-async def get_telemetry() -> Dict[str, Any]:
-    return await compute_beta_telemetry(get_settings())
+async def get_telemetry(request: Request) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    eff = await resolve_effective_settings(get_settings(), owner_id)
+    return await compute_beta_telemetry(eff, owner_id=owner_id)
 
 
 @app.get("/api/bugs")
-async def list_bugs() -> List[Dict[str, Any]]:
+async def list_bugs(request: Request) -> List[Dict[str, Any]]:
+    owner_id = _owner_id(request)
     settings = get_settings()
     async with aiosqlite.connect(str(settings.db_path)) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute("SELECT * FROM bug_tickets ORDER BY created_at DESC")
+        cur = await db.execute(
+            "SELECT * FROM bug_tickets WHERE owner_id = ? ORDER BY created_at DESC",
+            (owner_id,),
+        )
         rows = [dict(r) for r in await cur.fetchall()]
     for r in rows:
         r["qa_snapshot"] = json.loads(r.pop("qa_snapshot_json") or "{}")
@@ -507,41 +616,52 @@ async def list_bugs() -> List[Dict[str, Any]]:
 
 
 @app.post("/api/bugs")
-async def create_bug_ticket(body: BugTicketRequest) -> Dict[str, Any]:
-    settings = get_settings()
+async def create_bug_ticket(body: BugTicketRequest, request: Request) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
     repro_curl = ""
     audio_path = None
     qa_snapshot: Dict[str, Any] = {}
 
     if body.segment_id:
-        async with aiosqlite.connect(str(settings.db_path)) as db:
+        async with aiosqlite.connect(str(base.db_path)) as db:
             db.row_factory = aiosqlite.Row
-            cur = await db.execute("SELECT * FROM segments WHERE id = ?", (body.segment_id,))
+            cur = await db.execute(
+                """
+                SELECT s.* FROM segments s
+                JOIN projects p ON p.id = s.project_id
+                WHERE s.id = ? AND p.owner_id = ?
+                """,
+                (body.segment_id, owner_id),
+            )
             seg = await cur.fetchone()
             if seg:
                 qa_snapshot = json.loads(seg["qa_metrics_json"] or "{}")
-                repro_curl = sanitize_secret(qa_snapshot.get("repro_curl") or "", settings.sarvam_api_key)
+                repro_curl = sanitize_secret(qa_snapshot.get("repro_curl") or "", eff.sarvam_api_key)
                 if seg["beta_cache_key"]:
-                    audio_path = str(settings.cache_audio_dir / f"{seg['beta_cache_key']}.wav")
+                    audio_path = str(base.cache_audio_dir / f"{seg['beta_cache_key']}.wav")
 
     bug_id = f"bug_{uuid.uuid4().hex[:8]}"
     now = datetime.now(timezone.utc).isoformat()
-    async with aiosqlite.connect(str(settings.db_path)) as db:
+    safe_notes = sanitize_secret(body.notes, eff.sarvam_api_key)
+    async with aiosqlite.connect(str(base.db_path)) as db:
         await db.execute(
             """
             INSERT INTO bug_tickets (
-                id, project_id, segment_id, severity, category, title, notes,
+                id, owner_id, project_id, segment_id, severity, category, title, notes,
                 repro_curl, audio_path, qa_snapshot_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 bug_id,
+                owner_id,
                 body.project_id,
                 body.segment_id,
                 body.severity,
                 body.category,
                 body.title,
-                sanitize_secret(body.notes, settings.sarvam_api_key),
+                safe_notes,
                 repro_curl,
                 audio_path,
                 json.dumps(qa_snapshot, ensure_ascii=False),
@@ -557,7 +677,7 @@ async def create_bug_ticket(body: BugTicketRequest) -> Dict[str, Any]:
         "severity": body.severity,
         "category": body.category,
         "title": body.title,
-        "notes": sanitize_secret(body.notes, settings.sarvam_api_key),
+        "notes": safe_notes,
         "repro_curl": repro_curl,
         "audio_path": audio_path,
         "qa_snapshot": qa_snapshot,
@@ -566,17 +686,31 @@ async def create_bug_ticket(body: BugTicketRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/feedback/export")
-async def export_feedback_report() -> Dict[str, Any]:
-    settings = get_settings()
-    path = await generate_feedback_markdown(settings)
+async def export_feedback_report(request: Request) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
+    if base.public_demo_mode:
+        content = await render_feedback_markdown(eff, owner_id=owner_id)
+        return {"path": "memory", "filename": "FEEDBACK.md", "markdown": content}
+    path = await generate_feedback_markdown(eff, owner_id=owner_id)
     content = path.read_text(encoding="utf-8")
     return {"path": str(path), "filename": path.name, "markdown": content}
 
 
 @app.get("/api/feedback/download")
-async def download_feedback_report() -> FileResponse:
-    settings = get_settings()
-    path = await generate_feedback_markdown(settings)
+async def download_feedback_report(request: Request) -> Response:
+    owner_id = _owner_id(request)
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
+    if base.public_demo_mode:
+        content = await render_feedback_markdown(eff, owner_id=owner_id)
+        return Response(
+            content=content,
+            media_type="text/markdown",
+            headers={"Content-Disposition": 'attachment; filename="FEEDBACK.md"'},
+        )
+    path = await generate_feedback_markdown(eff, owner_id=owner_id)
     return FileResponse(path, media_type="text/markdown", filename="FEEDBACK.md")
 
 
@@ -647,40 +781,51 @@ def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
     os.chmod(env_path, 0o600)
 
 
-async def _build_settings_response() -> Dict[str, Any]:
-    settings = get_settings()
-    key = settings.sarvam_api_key or ""
+async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
+    key = eff.sarvam_api_key or ""
     has_key = bool(key and "your_sarvam" not in key)
-    cache = RequestCache(settings.db_path, settings.cache_audio_dir, settings.max_live_api_calls)
+    cache = RequestCache(eff.db_path, eff.cache_audio_dir, eff.max_live_api_calls, owner_id=owner_id)
     ledger = await cache.ledger_summary()
-    uploads_b = _dir_size_bytes(settings.uploads_dir)
-    audio_b = _dir_size_bytes(settings.cache_audio_dir)
-    exports_b = _dir_size_bytes(settings.exports_dir)
-    db_b = _dir_size_bytes(settings.db_path)
-    return {
-        "has_api_key": False if settings.public_demo_mode else has_key,
-        "api_key_hint": "" if settings.public_demo_mode else _mask_api_key(key),
-        "public_demo_mode": settings.public_demo_mode,
-        "dry_run": settings.dry_run,
-        "max_live_api_calls": settings.max_live_api_calls,
-        "sarvam_base_url": settings.sarvam_base_url,
-        "sarvam_stt_model": settings.sarvam_stt_model,
-        "sarvam_llm_model": settings.sarvam_llm_model,
-        "sarvam_tts_beta_model": settings.sarvam_tts_beta_model,
-        "sarvam_tts_baseline_model": settings.sarvam_tts_baseline_model,
-        "sarvam_tts_timeout_sec": settings.sarvam_tts_timeout_sec,
-        "sarvam_stt_timeout_sec": settings.sarvam_stt_timeout_sec,
-        "sarvam_llm_timeout_sec": settings.sarvam_llm_timeout_sec,
-        "tts_max_concurrency": settings.tts_max_concurrency,
-        "enable_pro_streaming": settings.enable_pro_streaming,
-        "ledger": ledger,
-        "storage": {
+    if base.public_demo_mode:
+        storage = {
+            "uploads_bytes": 0,
+            "audio_cache_bytes": 0,
+            "exports_bytes": 0,
+            "db_bytes": 0,
+            "total_bytes": 0,
+        }
+    else:
+        uploads_b = _dir_size_bytes(base.uploads_dir)
+        audio_b = _dir_size_bytes(base.cache_audio_dir)
+        exports_b = _dir_size_bytes(base.exports_dir)
+        db_b = _dir_size_bytes(base.db_path)
+        storage = {
             "uploads_bytes": uploads_b,
             "audio_cache_bytes": audio_b,
             "exports_bytes": exports_b,
             "db_bytes": db_b,
             "total_bytes": uploads_b + audio_b + exports_b + db_b,
-        },
+        }
+    return {
+        "has_api_key": has_key,
+        "api_key_hint": mask_api_key(key),
+        "public_demo_mode": base.public_demo_mode,
+        "dry_run": eff.dry_run,
+        "max_live_api_calls": eff.max_live_api_calls,
+        "sarvam_base_url": eff.sarvam_base_url,
+        "sarvam_stt_model": eff.sarvam_stt_model,
+        "sarvam_llm_model": eff.sarvam_llm_model,
+        "sarvam_tts_beta_model": eff.sarvam_tts_beta_model,
+        "sarvam_tts_baseline_model": eff.sarvam_tts_baseline_model,
+        "sarvam_tts_timeout_sec": eff.sarvam_tts_timeout_sec,
+        "sarvam_stt_timeout_sec": eff.sarvam_stt_timeout_sec,
+        "sarvam_llm_timeout_sec": eff.sarvam_llm_timeout_sec,
+        "tts_max_concurrency": eff.tts_max_concurrency,
+        "enable_pro_streaming": eff.enable_pro_streaming,
+        "ledger": ledger,
+        "storage": storage,
         "options": {
             "stt_models": ["saaras:v4", "saaras:v3"],
             "llm_models": ["sarvam-105b", "sarvam-105b-conversations"],
@@ -691,69 +836,63 @@ async def _build_settings_response() -> Dict[str, Any]:
 
 
 @app.get("/api/settings")
-async def get_app_settings() -> Dict[str, Any]:
-    return await _build_settings_response()
-
-
-# ---------------------------------------------------------------------------
-# Serve built React + Vite frontend (single-container production deployment)
-# ---------------------------------------------------------------------------
-
-_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
-if _FRONTEND_DIST.is_dir():
-    _assets_dir = _FRONTEND_DIST / "assets"
-    if _assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_spa(full_path: str) -> FileResponse:
-        if full_path.startswith("api/"):
-            raise HTTPException(status_code=404, detail="API endpoint not found.")
-        candidate = (_FRONTEND_DIST / full_path).resolve()
-        if (
-            full_path
-            and candidate.is_file()
-            and str(candidate).startswith(str(_FRONTEND_DIST.resolve()))
-        ):
-            return FileResponse(candidate)
-        return FileResponse(_FRONTEND_DIST / "index.html")
+async def get_app_settings(request: Request) -> Dict[str, Any]:
+    return await _build_settings_response(_owner_id(request))
 
 
 @app.put("/api/settings")
-async def update_app_settings(body: SettingsUpdateRequest) -> Dict[str, Any]:
-    settings = get_settings()
-    if settings.public_demo_mode:
-        raise HTTPException(
-            status_code=403,
-            detail="Settings are read-only in public demo mode (DRY_RUN locked).",
-        )
-    env_path = settings.project_root / ".env"
-    updates: Dict[str, str] = {}
+async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    base = get_settings()
 
+    if body.sarvam_stt_model is not None and body.sarvam_stt_model not in ("saaras:v4", "saaras:v3"):
+        raise HTTPException(status_code=400, detail="Unsupported STT model.")
+    if body.sarvam_llm_model is not None and body.sarvam_llm_model not in ("sarvam-105b", "sarvam-105b-conversations"):
+        raise HTTPException(status_code=400, detail="Unsupported LLM model.")
+    if body.sarvam_tts_beta_model is not None and body.sarvam_tts_beta_model != "bulbul:v4-pro":
+        raise HTTPException(status_code=400, detail="Unsupported Pro TTS model.")
+    if body.sarvam_tts_baseline_model is not None and body.sarvam_tts_baseline_model not in ("bulbul:v4-flash", "bulbul:v3"):
+        raise HTTPException(status_code=400, detail="Unsupported baseline TTS model.")
+
+    if base.public_demo_mode:
+        # Hosted multi-user mode: store ONLY in this user's Fernet-encrypted session row (never touch server .env!)
+        await upsert_user_session(
+            base.db_path,
+            base,
+            owner_id,
+            api_key_update=body.sarvam_api_key,
+            clear_api_key=body.clear_api_key,
+            dry_run=body.dry_run,
+            max_live_api_calls=body.max_live_api_calls,
+            sarvam_stt_model=body.sarvam_stt_model,
+            sarvam_llm_model=body.sarvam_llm_model,
+            sarvam_tts_baseline_model=body.sarvam_tts_baseline_model,
+            sarvam_tts_timeout_sec=body.sarvam_tts_timeout_sec,
+            sarvam_stt_timeout_sec=body.sarvam_stt_timeout_sec,
+            sarvam_llm_timeout_sec=body.sarvam_llm_timeout_sec,
+            tts_max_concurrency=body.tts_max_concurrency,
+            enable_pro_streaming=body.enable_pro_streaming,
+        )
+        return await _build_settings_response(owner_id)
+
+    # Local single-user mode: update .env (0600) directly
+    env_path = base.project_root / ".env"
+    updates: Dict[str, str] = {}
     if body.clear_api_key:
         updates["SARVAM_API_KEY"] = ""
     elif body.sarvam_api_key is not None and body.sarvam_api_key.strip():
         updates["SARVAM_API_KEY"] = body.sarvam_api_key.strip()
-
     if body.dry_run is not None:
         updates["DRY_RUN"] = "true" if body.dry_run else "false"
     if body.max_live_api_calls is not None:
         updates["MAX_LIVE_API_CALLS"] = str(int(body.max_live_api_calls))
     if body.sarvam_stt_model is not None:
-        if body.sarvam_stt_model not in ("saaras:v4", "saaras:v3"):
-            raise HTTPException(status_code=400, detail="Unsupported STT model.")
         updates["SARVAM_STT_MODEL"] = body.sarvam_stt_model
     if body.sarvam_llm_model is not None:
-        if body.sarvam_llm_model not in ("sarvam-105b", "sarvam-105b-conversations"):
-            raise HTTPException(status_code=400, detail="Unsupported LLM model.")
         updates["SARVAM_LLM_MODEL"] = body.sarvam_llm_model
     if body.sarvam_tts_beta_model is not None:
-        if body.sarvam_tts_beta_model != "bulbul:v4-pro":
-            raise HTTPException(status_code=400, detail="Unsupported Pro TTS model.")
         updates["SARVAM_TTS_BETA_MODEL"] = body.sarvam_tts_beta_model
     if body.sarvam_tts_baseline_model is not None:
-        if body.sarvam_tts_baseline_model not in ("bulbul:v4-flash", "bulbul:v3"):
-            raise HTTPException(status_code=400, detail="Unsupported baseline TTS model.")
         updates["SARVAM_TTS_BASELINE_MODEL"] = body.sarvam_tts_baseline_model
     if body.sarvam_tts_timeout_sec is not None:
         updates["SARVAM_TTS_TIMEOUT_SEC"] = str(int(body.sarvam_tts_timeout_sec))
@@ -772,7 +911,7 @@ async def update_app_settings(body: SettingsUpdateRequest) -> Dict[str, Any]:
             os.environ[k] = v
         get_settings.cache_clear()
 
-    return await _build_settings_response()
+    return await _build_settings_response(owner_id)
 
 
 # ---------------------------------------------------------------------------
