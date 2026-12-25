@@ -7,7 +7,7 @@ import { DubConfigBar } from "./components/DubConfigBar";
 import { ExportModal } from "./components/ExportModal";
 import { FlagQuirkModal } from "./components/FlagQuirkModal";
 import { Footer } from "./components/Footer";
-import { ProjectTabBar } from "./components/ProjectTabBar";
+import { ProjectTabBar, type TabItem } from "./components/ProjectTabBar";
 import { SegmentTimeline } from "./components/SegmentTimeline";
 import { SettingsModal } from "./components/SettingsModal";
 import { TopBar } from "./components/TopBar";
@@ -23,16 +23,27 @@ import type {
   TelemetrySummary,
 } from "./types";
 
-const OPEN_TABS_KEY = "dubsync_open_tabs";
-const ACTIVE_TAB_KEY = "dubsync_active_tab";
+const TABS_KEY = "dubsync_tabs_v2";
+const ACTIVE_TAB_KEY = "dubsync_active_tab_v2";
 
-function readJsonStorage<T>(key: string, fallback: T): T {
+function makeHomeTab(): TabItem {
+  return {
+    id: `home_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: "home",
+  };
+}
+
+function readInitialTabs(): TabItem[] {
   try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    const raw = window.localStorage.getItem(TABS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as TabItem[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
   } catch {
-    return fallback;
+    // ignore storage errors
   }
+  return [makeHomeTab()];
 }
 
 export default function App() {
@@ -42,15 +53,15 @@ export default function App() {
   const [bugs, setBugs] = useState<BugTicket[]>([]);
 
   const [savedProjects, setSavedProjects] = useState<ProjectSummary[]>([]);
-  const [openTabIds, setOpenTabIds] = useState<string[]>(() =>
-    readJsonStorage<string[]>(OPEN_TABS_KEY, [])
-  );
-  const [activeTab, setActiveTab] = useState<string>(() => {
+  const [tabs, setTabs] = useState<TabItem[]>(readInitialTabs);
+  const [activeTabId, setActiveTabId] = useState<string>(() => {
     try {
-      return window.localStorage.getItem(ACTIVE_TAB_KEY) || "home";
+      const saved = window.localStorage.getItem(ACTIVE_TAB_KEY);
+      if (saved) return saved;
     } catch {
-      return "home";
+      // ignore storage errors
     }
+    return tabs[0]?.id ?? "home";
   });
   const [projectsById, setProjectsById] = useState<Record<string, Project>>({});
 
@@ -72,26 +83,39 @@ export default function App() {
   const [flagSegment, setFlagSegment] = useState<Segment | null>(null);
   const [warnDismissed, setWarnDismissed] = useState(false);
 
-  const project = activeTab !== "home" ? projectsById[activeTab] ?? null : null;
+  const activeTabObj = useMemo(
+    () => tabs.find((t) => t.id === activeTabId) ?? tabs[0],
+    [tabs, activeTabId]
+  );
 
-  // Persist open tabs and active tab across reloads
+  const activeProjectId = activeTabObj?.kind === "project" ? activeTabObj.projectId ?? null : null;
+  const project = activeProjectId ? projectsById[activeProjectId] ?? null : null;
+
+  // Keep activeTabId valid whenever tabs change
+  useEffect(() => {
+    if (!tabs.some((t) => t.id === activeTabId) && tabs[0]) {
+      setActiveTabId(tabs[0].id);
+    }
+  }, [tabs, activeTabId]);
+
+  // Persist browser-style tabs & active tab across reloads
   useEffect(() => {
     try {
-      window.localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(openTabIds));
+      window.localStorage.setItem(TABS_KEY, JSON.stringify(tabs));
     } catch {
-      // ignore storage quota errors
+      // ignore storage errors
     }
-  }, [openTabIds]);
+  }, [tabs]);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(ACTIVE_TAB_KEY, activeTab);
+      window.localStorage.setItem(ACTIVE_TAB_KEY, activeTabId);
     } catch {
-      // ignore storage quota errors
+      // ignore storage errors
     }
-  }, [activeTab]);
+  }, [activeTabId]);
 
-  // Warn user before closing/leaving the browser when temporary session data exists
+  // Warn before closing/leaving browser when temporary session data or running jobs exist
   const hasProcessingJob = useMemo(
     () => Object.values(projectsById).some((p) => p.status === "processing"),
     [projectsById]
@@ -121,16 +145,14 @@ export default function App() {
       setTelemetry(t);
       setBugs(b);
       setSavedProjects(list);
-      // Prune stale tab IDs that no longer exist on the server
+      // Prune tabs pointing to deleted/expired projects
       const validIds = new Set(list.map((p) => p.id));
-      setOpenTabIds((prev) => {
-        if (prev.length === 0 && !window.localStorage.getItem(OPEN_TABS_KEY)) {
-          // First load: open up to 5 saved projects as tabs automatically
-          return list.slice(0, 5).map((p) => p.id);
-        }
-        return prev.filter((id) => validIds.has(id));
+      setTabs((prev) => {
+        const cleaned = prev.filter(
+          (tab) => tab.kind === "home" || (tab.projectId && validIds.has(tab.projectId))
+        );
+        return cleaned.length > 0 ? cleaned : [makeHomeTab()];
       });
-      setActiveTab((prev) => (prev !== "home" && !validIds.has(prev) ? "home" : prev));
     } catch {
       // ignore transient startup poll
     }
@@ -146,20 +168,22 @@ export default function App() {
 
   // Lazy-load full project details whenever switching to a project tab
   useEffect(() => {
-    if (activeTab === "home") return;
-    if (projectsById[activeTab]) return;
+    if (!activeProjectId) return;
+    if (projectsById[activeProjectId]) return;
     api
-      .getProject(activeTab)
+      .getProject(activeProjectId)
       .then((proj) => {
         setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       })
       .catch((e) => {
         setError(e instanceof Error ? e.message : "Failed to load project");
-        setActiveTab("home");
+        setTabs((prev) =>
+          prev.map((t) => (t.id === activeTabId ? { ...t, kind: "home", projectId: undefined } : t))
+        );
       });
-  }, [activeTab, projectsById]);
+  }, [activeProjectId, projectsById, activeTabId]);
 
-  // Poll processing job progress for any open processing project
+  // Poll processing job progress across open tabs
   useEffect(() => {
     const processingIds = Object.values(projectsById)
       .filter((p) => p.status === "processing")
@@ -191,28 +215,25 @@ export default function App() {
     setPreviewPauseSignal((n) => n + 1);
   }, []);
 
-  const openTabs = useMemo<ProjectSummary[]>(() => {
-    const byId = new Map(savedProjects.map((p) => [p.id, p]));
-    return openTabIds
-      .map((id) => {
-        const summary = byId.get(id);
-        const full = projectsById[id];
-        if (!summary && !full) return null;
-        return (
-          summary ?? {
-            id: full.id,
-            title: full.title,
-            target_language: full.target_language,
-            localization_style: full.localization_style,
-            status: full.status,
-            progress_pct: full.progress_pct,
-            duration_ms: full.duration_ms,
-            created_at: full.created_at,
-          }
-        );
-      })
-      .filter((x): x is ProjectSummary => x !== null);
-  }, [openTabIds, savedProjects, projectsById]);
+  const projectsBySummary = useMemo(() => {
+    const map = new Map<string, ProjectSummary>();
+    for (const p of savedProjects) map.set(p.id, p);
+    for (const full of Object.values(projectsById)) {
+      if (!map.has(full.id)) {
+        map.set(full.id, {
+          id: full.id,
+          title: full.title,
+          target_language: full.target_language,
+          localization_style: full.localization_style,
+          status: full.status,
+          progress_pct: full.progress_pct,
+          duration_ms: full.duration_ms,
+          created_at: full.created_at,
+        });
+      }
+    }
+    return map;
+  }, [savedProjects, projectsById]);
 
   const activeSegment = useMemo(() => {
     if (!project?.segments.length) return null;
@@ -221,29 +242,59 @@ export default function App() {
     );
   }, [project, playheadMs]);
 
-  const handleSelectHome = () => {
+  const handleSelectTab = (tabId: string) => {
     stopAllAudio();
     setError(null);
-    setActiveTab("home");
+    setActiveTabId(tabId);
     setPlayheadMs(0);
   };
 
-  const handleSelectProject = (id: string) => {
+  // Plus icon always spawns a brand-new Home tab
+  const handleNewHomeTab = () => {
     stopAllAudio();
     setError(null);
-    setOpenTabIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    setActiveTab(id);
+    const nextTab = makeHomeTab();
+    setTabs((prev) => [...prev, nextTab]);
+    setActiveTabId(nextTab.id);
     setPlayheadMs(0);
   };
 
-  const handleCloseTab = (id: string) => {
+  // Opening a saved video from a Home tab replaces that Home tab in place (or focuses if already open)
+  const handleOpenProject = (projectId: string) => {
     stopAllAudio();
-    setOpenTabIds((prev) => {
-      const idx = prev.indexOf(id);
-      const next = prev.filter((x) => x !== id);
-      if (activeTab === id) {
-        const fallback = next[Math.min(idx, next.length - 1)] || "home";
-        setActiveTab(fallback);
+    setError(null);
+    const existing = tabs.find((t) => t.kind === "project" && t.projectId === projectId);
+    if (existing) {
+      setActiveTabId(existing.id);
+      setPlayheadMs(0);
+      return;
+    }
+    if (activeTabObj?.kind === "home") {
+      setTabs((prev) =>
+        prev.map((t) => (t.id === activeTabObj.id ? { ...t, kind: "project", projectId } : t))
+      );
+      setPlayheadMs(0);
+      return;
+    }
+    const nextTab: TabItem = { id: `proj_${projectId}`, kind: "project", projectId };
+    setTabs((prev) => [...prev, nextTab]);
+    setActiveTabId(nextTab.id);
+    setPlayheadMs(0);
+  };
+
+  const handleCloseTab = (tabId: string) => {
+    stopAllAudio();
+    setTabs((prev) => {
+      if (prev.length <= 1) {
+        const fresh = makeHomeTab();
+        setActiveTabId(fresh.id);
+        return [fresh];
+      }
+      const idx = prev.findIndex((t) => t.id === tabId);
+      const next = prev.filter((t) => t.id !== tabId);
+      if (activeTabId === tabId) {
+        const fallback = next[Math.min(idx, next.length - 1)] ?? next[0];
+        setActiveTabId(fallback.id);
         setPlayheadMs(0);
       }
       return next;
@@ -260,14 +311,18 @@ export default function App() {
         delete next[id];
         return next;
       });
-      setOpenTabIds((prev) => {
-        const idx = prev.indexOf(id);
-        const next = prev.filter((x) => x !== id);
-        if (activeTab === id) {
-          setActiveTab(next[Math.min(idx, next.length - 1)] || "home");
+      setTabs((prev) => {
+        const remaining = prev.filter((t) => !(t.kind === "project" && t.projectId === id));
+        if (remaining.length === 0) {
+          const fresh = makeHomeTab();
+          setActiveTabId(fresh.id);
+          return [fresh];
+        }
+        if (activeProjectId === id) {
+          setActiveTabId(remaining[0].id);
           setPlayheadMs(0);
         }
-        return next;
+        return remaining;
       });
       await refreshMeta();
     } catch (e) {
@@ -280,12 +335,14 @@ export default function App() {
     stopAllAudio();
     try {
       await api.wipeSession();
+      const fresh = makeHomeTab();
       setProjectsById({});
-      setOpenTabIds([]);
-      setActiveTab("home");
+      setSavedProjects([]);
+      setTabs([fresh]);
+      setActiveTabId(fresh.id);
       setPlayheadMs(0);
       try {
-        window.localStorage.removeItem(OPEN_TABS_KEY);
+        window.localStorage.removeItem(TABS_KEY);
         window.localStorage.removeItem(ACTIVE_TAB_KEY);
       } catch {
         // ignore storage errors
@@ -302,7 +359,9 @@ export default function App() {
     if (defaultSp) setSpeakerId(defaultSp);
   };
 
+  // Uploading inside a Home tab turns THAT exact tab into the video's tab
   const handleUpload = async (file: File) => {
+    const targetTabId = activeTabObj?.id;
     setError(null);
     setUploading(true);
     try {
@@ -312,8 +371,15 @@ export default function App() {
         default_speaker_id: speakerId,
       });
       setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
-      setOpenTabIds((prev) => (prev.includes(proj.id) ? prev : [proj.id, ...prev]));
-      setActiveTab(proj.id);
+      setTabs((prev) => {
+        if (targetTabId && prev.some((t) => t.id === targetTabId)) {
+          return prev.map((t) =>
+            t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
+          );
+        }
+        return [...prev, { id: `proj_${proj.id}`, kind: "project", projectId: proj.id }];
+      });
+      if (targetTabId) setActiveTabId(targetTabId);
       setPlayheadMs(0);
       await refreshMeta();
     } catch (e) {
@@ -411,10 +477,11 @@ export default function App() {
       />
 
       <ProjectTabBar
-        tabs={openTabs}
-        activeTab={activeTab}
-        onSelectHome={handleSelectHome}
-        onSelectProject={handleSelectProject}
+        tabs={tabs}
+        projectsBySummary={projectsBySummary}
+        activeTabId={activeTabObj?.id ?? ""}
+        onSelectTab={handleSelectTab}
+        onNewHomeTab={handleNewHomeTab}
         onCloseTab={handleCloseTab}
       />
 
@@ -465,10 +532,10 @@ export default function App() {
           onTargetLangChange={handleTargetLangChange}
           onDubStyleChange={setDubStyle}
           onSpeakerChange={setSpeakerId}
-          compact={activeTab !== "home" && project?.status === "completed"}
+          compact={activeTabObj?.kind === "project" && project?.status === "completed"}
         />
 
-        {activeTab === "home" ? (
+        {activeTabObj?.kind === "home" ? (
           <UploadDropzone
             project={null}
             savedProjects={savedProjects}
@@ -476,7 +543,7 @@ export default function App() {
             uploading={uploading}
             onUpload={handleUpload}
             onStartDub={handleStartDub}
-            onOpenProject={handleSelectProject}
+            onOpenProject={handleOpenProject}
             onDeleteProject={handleDeleteProject}
           />
         ) : !project ? (
@@ -504,7 +571,7 @@ export default function App() {
               />
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={handleSelectHome}
+                  onClick={handleNewHomeTab}
                   className="pixel-btn-sec px-4 py-1.5 text-xs"
                 >
                   + Upload another video
