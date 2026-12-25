@@ -19,7 +19,7 @@ export function Footer({ models }: FooterProps) {
   const prism = models?.emotion === "sarvam-prism" ? models?.prism || "sarvam-prism" : null;
   const llm = models?.llm || "sarvam-105b";
   return (
-    <footer className="mt-12 border-t-2 border-[#2A2D55] bg-[#131313] text-[#A6A9C8]">
+    <footer className="border-t-2 border-[#2A2D55] bg-[#131438] text-[#A6A9C8]">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-5 py-6 text-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <p className="text-[#F1F1F7]">

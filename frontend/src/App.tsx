@@ -866,7 +866,7 @@ export default function App() {
           onRenameTab={handleRenameTab}
         />
 
-        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 py-4 sm:px-5 sm:py-5">
+        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 pt-4 pb-10 sm:px-5 sm:pt-5 sm:pb-12">
         {health?.public_demo_mode && !warnDismissed && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border-2 border-[#FFB053]/70 bg-[#3A2A12]/80 px-4 py-2.5 text-xs text-[#FFB053]">
             <div className="flex items-center gap-2">

@@ -238,10 +238,11 @@ export function ProjectTabBar({
       {/* Desktop Vertical Sidebar */}
       <aside
         aria-label="Project tabs sidebar"
-        className={`hidden shrink-0 flex-col border-r-2 border-[#2A2D55] bg-[#131438] md:sticky md:top-[70px] md:flex md:h-[calc(100vh-70px)] transition-[width] duration-150 ${
+        className={`hidden shrink-0 border-r-2 border-[#2A2D55] bg-[#131438] md:block md:self-stretch transition-[width] duration-150 ${
           collapsed ? "w-[58px]" : "w-[244px]"
         }`}
       >
+        <div className="flex h-full max-h-[calc(100vh-70px)] flex-col md:sticky md:top-[70px]">
         {/* Sidebar Header */}
         <div
           className={`flex items-center border-b-2 border-[#2A2D55] px-3 py-2.5 ${
@@ -444,6 +445,7 @@ export function ProjectTabBar({
             {t("tabs.renameHint")}
           </div>
         )}
+        </div>
       </aside>
     </>
   );
