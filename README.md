@@ -64,14 +64,17 @@ DubSync Studio turns dubbing into a simple, editable studio workflow:
 
 ---
 
-## Demo Video
+## Demo Videos
 
-> **Hindi Dub Demo (59s, `bulbul:v4-pro` + `sarvam-105b`):**
-> [▶️ Watch / Download `dubsync-demo-hi.mp4` (720×1280 H.264, ~11 MB)](https://github.com/GuptaAman777/dubsync-studio/releases/download/checkpoint-1/dubsync-demo-hi.mp4) · [GitHub Release (`checkpoint-1`)](https://github.com/GuptaAman777/dubsync-studio/releases/tag/checkpoint-1)
+### How to Use DubSync Studio (43s Walkthrough)
+> [▶️ Watch / Download `dubsync-how-to-use.mp4` (1280×720 H.264, 1.4 MB)](https://github.com/GuptaAman777/dubsync-studio/releases/download/checkpoint-1/dubsync-how-to-use.mp4) · [GitHub Release (`checkpoint-1`)](https://github.com/GuptaAman777/dubsync-studio/releases/tag/checkpoint-1)
 >
-> Generated locally end-to-end (`saaras:v4` → local DSP → `sarvam-105b` → `bulbul:v4-pro`). Source clip credit: [Zach's Tech Turf](https://www.youtube.com/watch?v=1Dnwf4qpDkU).
+> Quick step-by-step tour of uploading videos, browser-style tabs, searchable Pro voice picker, pure Dubbed vs. Side-by-Side L/R mixer, 1-line re-dub, lossless Export, Beta X-Ray QA, and encrypted BYOK Settings.
 
-[![Watch Hindi Dub Demo](docs/screenshots/02-studio-workspace.png)](https://github.com/GuptaAman777/dubsync-studio/releases/download/checkpoint-1/dubsync-demo-hi.mp4)
+[![Watch How to Use DubSync Studio](docs/screenshots/01-home-landing.png)](https://github.com/GuptaAman777/dubsync-studio/releases/download/checkpoint-1/dubsync-how-to-use.mp4)
+
+### Sample Dubbed Output (59s Hindi Dub)
+- [▶️ Watch / Download `dubsync-demo-hi.mp4` (720×1280 H.264, ~11 MB)](https://github.com/GuptaAman777/dubsync-studio/releases/download/checkpoint-1/dubsync-demo-hi.mp4) — generated end-to-end locally (`saaras:v4` → local DSP → `sarvam-105b` → `bulbul:v4-pro`). Source clip credit: [Zach's Tech Turf](https://www.youtube.com/watch?v=1Dnwf4qpDkU).
 
 ---
 
