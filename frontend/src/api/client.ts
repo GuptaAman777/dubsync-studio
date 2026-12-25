@@ -31,6 +31,8 @@ export const api = {
   telemetry: () => req<TelemetrySummary>("/api/telemetry"),
   listProjects: () => req<ProjectSummary[]>("/api/projects"),
   getProject: (id: string) => req<Project>(`/api/projects/${id}`),
+  deleteProject: (id: string) =>
+    req<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
   uploadVideo: (
     file: File,
     opts: {

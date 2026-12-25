@@ -164,7 +164,24 @@ class Settings(BaseSettings):
     tts_max_concurrency: int = Field(default=3, alias="TTS_MAX_CONCURRENCY")
     enable_pro_streaming: bool = Field(default=False, alias="ENABLE_PRO_STREAMING")
 
+    # Upload & ephemeral-disk safety caps (defaults tighten automatically in PUBLIC_DEMO_MODE)
+    max_upload_mb: int = Field(default=0, alias="MAX_UPLOAD_MB")
+    max_video_duration_sec: int = Field(default=0, alias="MAX_VIDEO_DURATION_SEC")
+    session_ttl_hours: int = Field(default=24, alias="SESSION_TTL_HOURS")
+
     data_dir: str = Field(default="data", alias="DATA_DIR")
+
+    @property
+    def effective_max_upload_mb(self) -> int:
+        if self.max_upload_mb > 0:
+            return self.max_upload_mb
+        return 50 if self.public_demo_mode else 250
+
+    @property
+    def effective_max_duration_sec(self) -> int:
+        if self.max_video_duration_sec > 0:
+            return self.max_video_duration_sec
+        return 60 if self.public_demo_mode else 600
 
     @property
     def project_root(self) -> Path:

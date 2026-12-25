@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Trash2, X } from "lucide-react";
 import { api } from "./api/client";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
 import { DualVideoPlayer } from "./components/DualVideoPlayer";
@@ -69,6 +70,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [xrayOpen, setXrayOpen] = useState(false);
   const [flagSegment, setFlagSegment] = useState<Segment | null>(null);
+  const [warnDismissed, setWarnDismissed] = useState(false);
 
   const project = activeTab !== "home" ? projectsById[activeTab] ?? null : null;
 
@@ -88,6 +90,24 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [activeTab]);
+
+  // Warn user before closing/leaving the browser when temporary session data exists
+  const hasProcessingJob = useMemo(
+    () => Object.values(projectsById).some((p) => p.status === "processing"),
+    [projectsById]
+  );
+  useEffect(() => {
+    const shouldWarn =
+      hasProcessingJob || (Boolean(health?.public_demo_mode) && savedProjects.length > 0);
+    if (!shouldWarn) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "This session's videos and progress are temporary and may vanish when you leave.";
+      return e.returnValue;
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasProcessingJob, health?.public_demo_mode, savedProjects.length]);
 
   const refreshMeta = useCallback(async () => {
     try {
@@ -230,6 +250,31 @@ export default function App() {
     });
   };
 
+  const handleDeleteProject = async (id: string) => {
+    setError(null);
+    stopAllAudio();
+    try {
+      await api.deleteProject(id);
+      setProjectsById((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setOpenTabIds((prev) => {
+        const idx = prev.indexOf(id);
+        const next = prev.filter((x) => x !== id);
+        if (activeTab === id) {
+          setActiveTab(next[Math.min(idx, next.length - 1)] || "home");
+          setPlayheadMs(0);
+        }
+        return next;
+      });
+      await refreshMeta();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete video");
+    }
+  };
+
   const handleTargetLangChange = (lang: string) => {
     setTargetLang(lang);
     const defaultSp = catalog?.default_speaker_by_lang[lang];
@@ -353,6 +398,28 @@ export default function App() {
       />
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-5 py-5">
+        {health?.public_demo_mode && !warnDismissed && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-[6px] border-2 border-[#FFB053]/70 bg-[#3A2A12]/80 px-4 py-2.5 text-xs text-[#FFB053]">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                <strong>Heads up — temporary session:</strong> Closing this browser or clearing
+                cookies will lose access, and hosted files auto-delete after{" "}
+                <strong>{health.limits?.session_ttl_hours ?? 24}h</strong>. Export your{" "}
+                <code>.mp4</code> / <code>.wav</code> / <code>.srt</code> before leaving!
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWarnDismissed(true)}
+              aria-label="Dismiss warning"
+              className="rounded-[3px] p-1 text-[#FFB053]/80 hover:bg-[#0E0F26]/50 hover:text-[#F1F1F7]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="mb-4 rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-4 py-3 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]">
             {error}
@@ -374,16 +441,19 @@ export default function App() {
           <UploadDropzone
             project={null}
             savedProjects={savedProjects}
+            limits={health?.limits}
             uploading={uploading}
             onUpload={handleUpload}
             onStartDub={handleStartDub}
             onOpenProject={handleSelectProject}
+            onDeleteProject={handleDeleteProject}
           />
         ) : !project ? (
           <div className="py-16 text-center text-sm text-[#A6A9C8]">Loading project...</div>
         ) : project.status !== "completed" ? (
           <UploadDropzone
             project={project}
+            limits={health?.limits}
             uploading={uploading}
             onUpload={handleUpload}
             onStartDub={handleStartDub}
@@ -401,12 +471,22 @@ export default function App() {
                 onTimeUpdateMs={setPlayheadMs}
                 activeSegment={activeSegment}
               />
-              <button
-                onClick={handleSelectHome}
-                className="pixel-btn-sec px-4 py-1.5 text-xs"
-              >
-                + Upload another video
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleSelectHome}
+                  className="pixel-btn-sec px-4 py-1.5 text-xs"
+                >
+                  + Upload another video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteProject(project.id)}
+                  className="flex items-center gap-1.5 rounded-full border-2 border-[#2A2D55] bg-[#181A3A] px-3.5 py-1.5 text-xs font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete video
+                </button>
+              </div>
             </div>
 
             <SegmentTimeline

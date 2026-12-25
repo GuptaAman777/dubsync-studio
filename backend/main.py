@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import mimetypes
 import os
@@ -33,6 +34,11 @@ from backend.config import (
     sanitize_secret,
 )
 from backend.core.cache import LiveBudgetExceededError, RequestCache
+from backend.core.cleanup import (
+    cleanup_expired_data,
+    delete_project_and_files,
+    periodic_cleanup_loop,
+)
 from backend.core.job_runner import JobRunner, new_project_id
 from backend.core.media_engine import MediaEngineError, probe_video
 from backend.core.security import (
@@ -65,7 +71,19 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings.ensure_dirs()
     check_ffmpeg_binaries()
     await init_db(settings.db_path)
-    yield
+    cleanup_task: Optional[asyncio.Task[None]] = None
+    if settings.public_demo_mode:
+        await cleanup_expired_data(settings)
+        cleanup_task = asyncio.create_task(periodic_cleanup_loop(settings, interval_sec=1800))
+    try:
+        yield
+    finally:
+        if cleanup_task is not None:
+            cleanup_task.cancel()
+            try:
+                await cleanup_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="DubSync Studio API", version="1.0.0", lifespan=lifespan)
@@ -252,6 +270,11 @@ async def health(request: Request) -> Dict[str, Any]:
         },
         "ffmpeg": bins,
         "has_api_key": bool(eff.sarvam_api_key and "your_sarvam" not in eff.sarvam_api_key),
+        "limits": {
+            "max_upload_mb": base.effective_max_upload_mb,
+            "max_video_duration_sec": base.effective_max_duration_sec,
+            "session_ttl_hours": base.session_ttl_hours,
+        },
         "ledger": ledger,
     }
 
@@ -306,14 +329,53 @@ async def upload_project(
 
     project_id = new_project_id()
     video_path = settings.uploads_dir / f"{project_id}{ext}"
-    data = await file.read()
-    video_path.write_bytes(data)
+    max_bytes = settings.effective_max_upload_mb * 1024 * 1024
+    total_bytes = 0
+    chunk_size = 1024 * 1024  # 1 MB streaming chunks (no full-file RAM buffering)
+
+    try:
+        with open(video_path, "wb") as out_f:
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=(
+                            f"File exceeds the {settings.effective_max_upload_mb} MB upload limit"
+                            f"{' on the hosted demo' if settings.public_demo_mode else ''}."
+                        ),
+                    )
+                out_f.write(chunk)
+    except HTTPException:
+        video_path.unlink(missing_ok=True)
+        raise
+    except Exception:
+        video_path.unlink(missing_ok=True)
+        raise
+
+    if total_bytes == 0:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     try:
         meta = await probe_video(video_path)
     except MediaEngineError as exc:
         video_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc))
+
+    max_dur_sec = settings.effective_max_duration_sec
+    if meta["duration_ms"] > max_dur_sec * 1000:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Video is {meta['duration_ms'] / 1000.0:.1f}s — max allowed duration is "
+                f"{max_dur_sec}s{' on the hosted demo' if settings.public_demo_mode else ''}."
+            ),
+        )
 
     speaker = default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(target_language, "rehan_hi_social")
     now = datetime.now(timezone.utc).isoformat()
@@ -399,6 +461,15 @@ async def run_auto_dub_sync(
 @app.get("/api/projects/{project_id}")
 async def get_project(project_id: str, request: Request) -> Dict[str, Any]:
     return await _serialize_project(project_id, _owner_id(request))
+
+
+@app.delete("/api/projects/{project_id}")
+async def delete_project(project_id: str, request: Request) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    deleted = await delete_project_and_files(get_settings().db_path, project_id, owner_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return {"deleted": project_id}
 
 
 @app.patch("/api/segments/{segment_id}")

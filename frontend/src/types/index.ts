@@ -168,6 +168,11 @@ export interface HealthInfo {
     tts_baseline: string;
   };
   has_api_key: boolean;
+  limits?: {
+    max_upload_mb: number;
+    max_video_duration_sec: number;
+    session_ttl_hours: number;
+  };
   ledger: LedgerSummary;
 }
 

@@ -134,3 +134,72 @@ async def test_multiuser_isolation_and_encrypted_byok(
         assert r_clear.json()["dry_run"] is True
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_upload_caps_delete_and_ttl_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime, timedelta, timezone
+    from backend.core.cleanup import cleanup_expired_data
+
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SESSION_SECRET", "cap-test-session-secret-0123456789abcdef01234567")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MAX_UPLOAD_MB", "1")
+    monkeypatch.setenv("MAX_VIDEO_DURATION_SEC", "2")
+    monkeypatch.setenv("SESSION_TTL_HOURS", "1")
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    long_video = _make_tiny_mp4(tmp_path / "too_long.mp4")  # 4s > 2s cap
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://testserver") as a, \
+               AsyncClient(transport=transport, base_url="https://testserver") as b:
+        # Health reports active limits
+        hl = (await a.get("/api/health")).json()["limits"]
+        assert hl == {"max_upload_mb": 1, "max_video_duration_sec": 2, "session_ttl_hours": 1}
+
+        # Size cap (>1 MB) rejected with 413 and no leftover file
+        big_bytes = b"\x00" * (1024 * 1024 + 1024)
+        r_big = await a.post(
+            "/api/projects/upload",
+            files={"file": ("huge.mp4", big_bytes, "video/mp4")},
+        )
+        assert r_big.status_code == 413
+        assert list(settings.uploads_dir.iterdir()) == []
+
+        # Duration cap (4s > 2s) rejected with 400 and file deleted
+        with open(long_video, "rb") as f:
+            r_long = await a.post(
+                "/api/projects/upload",
+                files={"file": ("too_long.mp4", f, "video/mp4")},
+            )
+        assert r_long.status_code == 400
+        assert "2s" in r_long.json()["detail"]
+        assert list(settings.uploads_dir.iterdir()) == []
+
+        # Allow 5s clip and test DELETE ownership + TTL auto-cleanup
+        monkeypatch.setenv("MAX_VIDEO_DURATION_SEC", "10")
+        get_settings.cache_clear()
+        with open(long_video, "rb") as f:
+            pid = (await a.post("/api/projects/upload", files={"file": ("ok.mp4", f, "video/mp4")})).json()["id"]
+        assert (await b.delete(f"/api/projects/{pid}")).status_code == 404
+        assert (await a.delete(f"/api/projects/{pid}")).status_code == 200
+        assert (await a.get(f"/api/projects/{pid}")).status_code == 404
+
+        # Upload another clip, backdate it 3 hours, verify cleanup removes it
+        with open(long_video, "rb") as f:
+            old_pid = (await a.post("/api/projects/upload", files={"file": ("old.mp4", f, "video/mp4")})).json()["id"]
+        old_ts = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+        async with aiosqlite.connect(str(settings.db_path)) as db:
+            await db.execute("UPDATE projects SET created_at = ? WHERE id = ?", (old_ts, old_pid))
+            await db.commit()
+        stats = await cleanup_expired_data(get_settings())
+        assert stats["deleted_projects"] == 1
+        assert (await a.get(f"/api/projects/{old_pid}")).status_code == 404
+
+    get_settings.cache_clear()

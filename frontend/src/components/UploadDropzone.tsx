@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { ArrowRight, CheckCircle2, Film, Loader2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Film, Loader2, Trash2 } from "lucide-react";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
@@ -53,19 +53,23 @@ const TRACKER_NEXT = [
 interface UploadDropzoneProps {
   project: Project | null;
   savedProjects?: ProjectSummary[];
+  limits?: { max_upload_mb: number; max_video_duration_sec: number; session_ttl_hours: number };
   uploading: boolean;
   onUpload: (file: File) => void;
   onStartDub: () => void;
   onOpenProject?: (id: string) => void;
+  onDeleteProject?: (id: string) => void;
 }
 
 export function UploadDropzone({
   project,
   savedProjects = [],
+  limits,
   uploading,
   onUpload,
   onStartDub,
   onOpenProject,
+  onDeleteProject,
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -162,6 +166,16 @@ export function UploadDropzone({
           <span className="font-medium text-[#6FD39C]">DRY RUN</span> mode (0 credits).
         </p>
 
+        {limits && !project && (
+          <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#2A2D55] bg-[#0E0F26] px-3.5 py-1 text-[11px] text-[#A6A9C8]">
+            <span>Max <strong className="text-[#F1F1F7]">{limits.max_upload_mb} MB</strong></span>
+            <span className="text-[#2A2D55]">·</span>
+            <span>Max <strong className="text-[#F1F1F7]">{limits.max_video_duration_sec}s</strong></span>
+            <span className="text-[#2A2D55]">·</span>
+            <span>Auto-cleans after <strong className="text-[#FFB053]">{limits.session_ttl_hours}h</strong></span>
+          </div>
+        )}
+
         {project && (
           <div className="mt-5 inline-flex items-center gap-3 rounded-full border-2 border-[#F1F1F7] bg-[#0E0F26] px-4 py-1.5 text-xs font-medium text-[#F1F1F7]">
             <Film className="h-3.5 w-3.5 text-[#8196F8]" />
@@ -256,38 +270,55 @@ export function UploadDropzone({
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {savedProjects.map((p) => (
-              <button
+              <div
                 key={p.id}
-                type="button"
-                onClick={() => onOpenProject(p.id)}
                 className="pixel-card flex flex-col gap-2 p-4 text-left transition hover:-translate-y-0.5 hover:bg-[#211B3F]"
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <span className="font-pixel rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
                     {p.target_language}
                   </span>
-                  <span
-                    className={`font-pixel rounded-full border px-2 py-0.5 text-[8px] uppercase ${
-                      p.status === "completed"
-                        ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
-                        : p.status === "processing"
-                        ? "border-[#E96C2F] bg-[#211B3F] text-[#FFB053]"
-                        : p.status === "error"
-                        ? "border-[#FF8A80] bg-[#2D1622] text-[#FF8A80]"
-                        : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7]"
-                    }`}
-                  >
-                    {p.status}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`font-pixel rounded-full border px-2 py-0.5 text-[8px] uppercase ${
+                        p.status === "completed"
+                          ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
+                          : p.status === "processing"
+                          ? "border-[#E96C2F] bg-[#211B3F] text-[#FFB053]"
+                          : p.status === "error"
+                          ? "border-[#FF8A80] bg-[#2D1622] text-[#FF8A80]"
+                          : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7]"
+                      }`}
+                    >
+                      {p.status}
+                    </span>
+                    {onDeleteProject && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteProject(p.id)}
+                        title="Delete video & free disk space"
+                        aria-label={`Delete ${p.title}`}
+                        className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="truncate text-sm font-bold text-[#F1F1F7]">{p.title}</div>
-                <div className="flex items-center justify-between text-[11px] text-[#A6A9C8]">
-                  <span className="font-mono tabular-nums">
-                    {(p.duration_ms / 1000).toFixed(1)}s
-                  </span>
-                  <span className="font-semibold text-[#FFB053]">Open tab →</span>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenProject(p.id)}
+                  className="flex flex-1 flex-col gap-2 text-left"
+                >
+                  <div className="truncate text-sm font-bold text-[#F1F1F7]">{p.title}</div>
+                  <div className="flex items-center justify-between text-[11px] text-[#A6A9C8]">
+                    <span className="font-mono tabular-nums">
+                      {(p.duration_ms / 1000).toFixed(1)}s
+                    </span>
+                    <span className="font-semibold text-[#FFB053]">Open tab →</span>
+                  </div>
+                </button>
+              </div>
             ))}
           </div>
         </section>
