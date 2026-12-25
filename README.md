@@ -9,9 +9,6 @@ Built with **zero-credit local Python DSP prosody extraction & audio QA**, **SHA
 
 ## Screenshots
 
-### Studio Workspace (Persistent Video Tabs + Accordion Timeline)
-![Studio Workspace](docs/screenshots/02-studio-tabs-accordion.png)
-
 ### Home & Upload Workflow
 ![Home Landing](docs/screenshots/01-home-landing.png)
 
