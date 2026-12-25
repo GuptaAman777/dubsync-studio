@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS projects (
     error_message TEXT,
     cs_job_id TEXT,
     cs_status TEXT NOT NULL DEFAULT '',
+    cs_mode TEXT NOT NULL DEFAULT 'audio',
     cs_progress_pct INTEGER NOT NULL DEFAULT 0,
     cs_progress_step TEXT NOT NULL DEFAULT '',
     cs_error_message TEXT,
@@ -171,6 +172,7 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         await _ensure_column(db, "segments", "translate_model", "TEXT NOT NULL DEFAULT ''")
         await _ensure_column(db, "projects", "cs_job_id", "TEXT")
         await _ensure_column(db, "projects", "cs_status", "TEXT NOT NULL DEFAULT ''")
+        await _ensure_column(db, "projects", "cs_mode", "TEXT NOT NULL DEFAULT 'audio'")
         await _ensure_column(db, "projects", "cs_progress_pct", "INTEGER NOT NULL DEFAULT 0")
         await _ensure_column(db, "projects", "cs_progress_step", "TEXT NOT NULL DEFAULT ''")
         await _ensure_column(db, "projects", "cs_error_message", "TEXT")

@@ -552,6 +552,7 @@ export default function App() {
   };
 
   const handleStartContentStudio = async (opts: {
+    input_mode: "audio" | "video";
     voice_cloning: boolean;
     num_speakers: number;
   }) => {
@@ -566,8 +567,9 @@ export default function App() {
           [project.id]: {
             ...cur,
             cs_status: "processing",
+            cs_mode: opts.input_mode,
             cs_progress_pct: 5,
-            cs_progress_step: "Queued Content Studio dub...",
+            cs_progress_step: `Queued Content Studio ${opts.input_mode} dub...`,
             cs_error_message: null,
           },
         };
@@ -783,6 +785,7 @@ export default function App() {
                 </button>
               </div>
               <ContentStudioCard
+                key={project.id}
                 project={project}
                 onStart={handleStartContentStudio}
                 onVideoPlay={stopAllAudio}

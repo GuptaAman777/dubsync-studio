@@ -144,6 +144,27 @@ export interface ProjectSummary {
   created_at: string;
 }
 
+export interface DubbingCostEstimate {
+  billed_seconds: number;
+  content_studio_credits: number;
+  content_studio_editor_credits: number;
+  dubsync_credits: number;
+  multiplier: number;
+  same_language_skip_translate: boolean;
+  video_mb: number | null;
+  audio_est_mb: number;
+  breakdown: {
+    stt: number;
+    translate: number;
+    prism: number;
+    llm: number;
+    tts: number;
+  };
+  source_chars: number;
+  dub_chars: number;
+  note: string;
+}
+
 export interface Project {
   id: string;
   title: string;
@@ -171,13 +192,16 @@ export interface Project {
   exported_srt_url: string | null;
   cs_job_id?: string | null;
   cs_status?: "" | "processing" | "completed" | "error";
+  cs_mode?: "audio" | "video";
   cs_progress_pct?: number;
   cs_progress_step?: string;
   cs_error_message?: string | null;
   cs_video_url?: string | null;
   cs_audio_url?: string | null;
   cs_mp4_url?: string | null;
+  cs_wav_url?: string | null;
   cs_srt_url?: string | null;
+  cost_estimate?: DubbingCostEstimate;
   segments: Segment[];
 }
 

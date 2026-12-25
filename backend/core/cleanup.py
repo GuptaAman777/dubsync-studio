@@ -56,8 +56,10 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
         await db.commit()
 
     dub_only_path = None
+    cs_input_m4a = None
     if proj.get("dubbed_wav_path"):
         dub_only_path = str(Path(proj["dubbed_wav_path"]).parent / f"{project_id}_dub_only.wav")
+        cs_input_m4a = str(Path(proj["dubbed_wav_path"]).parent / f"{project_id}_cs_input.m4a")
 
     _unlink_many(
         [
@@ -66,6 +68,7 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
             proj.get("original_wav_path"),
             proj.get("dubbed_wav_path"),
             dub_only_path,
+            cs_input_m4a,
             proj.get("exported_mp4_path"),
             proj.get("exported_srt_path"),
             proj.get("cs_video_path"),

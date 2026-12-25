@@ -110,6 +110,24 @@ async def extract_audio_tracks(
     return {"stt_wav_path": stt_wav_path, "original_wav_path": original_wav_path}
 
 
+async def extract_compact_audio(
+    video_path: Path,
+    out_m4a_path: Path,
+    bitrate: str = "128k",
+) -> Path:
+    """Extract a compact stereo AAC .m4a file for fast audio-only cloud uploads."""
+    out_m4a_path.parent.mkdir(parents=True, exist_ok=True)
+    rc, _, err = await _run_proc(
+        "ffmpeg", "-y", "-i", str(video_path),
+        "-vn", "-ac", "2", "-c:a", "aac", "-b:a", bitrate,
+        "-movflags", "+faststart",
+        str(out_m4a_path),
+    )
+    if rc != 0:
+        raise MediaEngineError(f"FFmpeg compact AAC extraction failed: {err.strip()}")
+    return out_m4a_path
+
+
 async def get_audio_duration_ms(audio_path: Path) -> int:
     rc, out, _ = await _run_proc(
         "ffprobe", "-v", "error",

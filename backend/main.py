@@ -11,7 +11,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional
 
 import aiosqlite
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -20,7 +20,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend.adapters.sarvam_content_studio import SarvamContentStudioAdapter
+from backend.adapters.sarvam_content_studio import (
+    SarvamContentStudioAdapter,
+    estimate_dubbing_costs,
+)
 from backend.adapters.sarvam_tts import format_tagged_text, strip_pro_tags
 from backend.config import (
     ALL_SPEAKERS,
@@ -267,13 +270,16 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
         "exported_srt_url": f"/api/projects/{project_id}/export/srt" if proj.get("exported_srt_path") else None,
         "cs_job_id": proj.get("cs_job_id"),
         "cs_status": proj.get("cs_status") or "",
+        "cs_mode": proj.get("cs_mode") or "audio",
         "cs_progress_pct": int(proj.get("cs_progress_pct") or 0),
         "cs_progress_step": proj.get("cs_progress_step") or "",
         "cs_error_message": proj.get("cs_error_message"),
         "cs_video_url": f"/api/projects/{project_id}/media/cs_video" if proj.get("cs_video_path") else None,
         "cs_audio_url": f"/api/projects/{project_id}/media/cs_audio" if proj.get("cs_audio_path") else None,
         "cs_mp4_url": f"/api/projects/{project_id}/export/cs_mp4" if proj.get("cs_video_path") else None,
+        "cs_wav_url": f"/api/projects/{project_id}/export/cs_wav" if proj.get("cs_audio_path") else None,
         "cs_srt_url": f"/api/projects/{project_id}/export/cs_srt" if proj.get("cs_srt_path") else None,
+        "cost_estimate": estimate_dubbing_costs(proj, segments),
         "segments": segments,
     }
 
@@ -510,6 +516,7 @@ async def run_auto_dub_sync(
 
 
 class ContentStudioDubRequest(BaseModel):
+    input_mode: Literal["audio", "video"] = "audio"
     voice_cloning: bool = True
     num_speakers: int = Field(default=1, ge=1, le=10)
 
@@ -526,15 +533,20 @@ async def start_content_studio_dub(
     runner = await _get_runner(owner_id)
     adapter = SarvamContentStudioAdapter(runner.cache, runner.settings)
     await adapter._set_cs_progress(
-        project_id, status="processing", step="Queued Content Studio dub...", pct=5
+        project_id,
+        status="processing",
+        mode=body.input_mode,
+        step=f"Queued Content Studio {body.input_mode} dub...",
+        pct=5,
     )
     background_tasks.add_task(
         adapter.run_dub_job,
         project_id,
+        input_mode=body.input_mode,
         voice_cloning=body.voice_cloning,
         num_speakers=body.num_speakers,
     )
-    return {"project_id": project_id, "cs_status": "processing"}
+    return {"project_id": project_id, "cs_status": "processing", "cs_mode": body.input_mode}
 
 
 @app.get("/api/projects/{project_id}")
@@ -754,6 +766,11 @@ async def download_export(project_id: str, fmt: str, request: Request) -> Respon
         if not p or not Path(p).exists():
             raise HTTPException(status_code=404, detail="Content Studio MP4 not found")
         return FileResponse(p, media_type="video/mp4", filename=f"{safe_title}_content_studio.mp4")
+    if fmt == "cs_wav":
+        p = row["cs_audio_path"]
+        if not p or not Path(p).exists():
+            raise HTTPException(status_code=404, detail="Content Studio WAV not found")
+        return FileResponse(p, media_type="audio/wav", filename=f"{safe_title}_content_studio.wav")
     if fmt == "cs_srt":
         p = row["cs_srt_path"]
         if not p or not Path(p).exists():

@@ -644,7 +644,10 @@ async def test_content_studio_dry_run_and_lang_mapping(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import asyncio
-    from backend.adapters.sarvam_content_studio import map_lang_for_content_studio
+    from backend.adapters.sarvam_content_studio import (
+        estimate_dubbing_costs,
+        map_lang_for_content_studio,
+    )
 
     # BCP-47 mapping edge cases verified against docs.sarvam.ai
     assert map_lang_for_content_studio("od-IN") == "or-IN"
@@ -652,6 +655,24 @@ async def test_content_studio_dry_run_and_lang_mapping(
     assert map_lang_for_content_studio("unknown", is_source=True) == "auto"
     assert map_lang_for_content_studio(None, is_source=True) == "auto"
     assert map_lang_for_content_studio("", is_source=False) == "hi-IN"
+
+    # Whole-second credit cost calculator math (Rs 40/min editor_flow=false vs DubSync 5-product)
+    est_1m = estimate_dubbing_costs(
+        {"duration_ms": 59_100, "source_language": "en-IN", "target_language": "hi-IN"},
+        [{"source_text": "a" * 850, "dub_text": "b" * 850}],
+    )
+    assert est_1m["billed_seconds"] == 60
+    assert est_1m["content_studio_credits"] == 40.0
+    assert est_1m["content_studio_editor_credits"] == 80.0
+    assert est_1m["multiplier"] >= 8.0
+    assert est_1m["same_language_skip_translate"] is False
+
+    est_same = estimate_dubbing_costs(
+        {"duration_ms": 20_000, "source_language": "hi-IN", "target_language": "hi-IN"},
+        [{"source_text": "a" * 250, "dub_text": "b" * 250}],
+    )
+    assert est_same["same_language_skip_translate"] is True
+    assert est_same["breakdown"]["translate"] == 0.0
 
     monkeypatch.setenv("DRY_RUN", "true")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
@@ -678,16 +699,18 @@ async def test_content_studio_dry_run_and_lang_mapping(
         r_dub = await owner.post(f"/api/projects/{pid}/dub-sync", json={})
         assert r_dub.status_code == 200
         assert r_dub.json()["status"] == "completed"
+        assert r_dub.json()["cost_estimate"]["content_studio_credits"] > 0
+        assert r_dub.json()["cost_estimate"]["multiplier"] > 1.0
 
-        # Trigger opt-in Content Studio dubbing benchmark
-        r_cs = await owner.post(
+        # 1) Trigger Audio Only mode (faster upload + local FFmpeg remux)
+        r_cs_audio = await owner.post(
             f"/api/projects/{pid}/content-studio/dub",
-            json={"voice_cloning": True, "num_speakers": 1},
+            json={"input_mode": "audio", "voice_cloning": True, "num_speakers": 1},
         )
-        assert r_cs.status_code == 200
-        assert r_cs.json()["cs_status"] == "processing"
+        assert r_cs_audio.status_code == 200
+        assert r_cs_audio.json()["cs_status"] == "processing"
+        assert r_cs_audio.json()["cs_mode"] == "audio"
 
-        # Poll until DRY_RUN background task completes
         proj = None
         for _ in range(30):
             r_get = await owner.get(f"/api/projects/{pid}")
@@ -699,44 +722,63 @@ async def test_content_studio_dry_run_and_lang_mapping(
 
         assert proj is not None
         assert proj["cs_status"] == "completed"
+        assert proj["cs_mode"] == "audio"
         assert proj["cs_progress_pct"] == 100
         assert proj["cs_video_url"] == f"/api/projects/{pid}/media/cs_video"
         assert proj["cs_mp4_url"] == f"/api/projects/{pid}/export/cs_mp4"
+        assert proj["cs_wav_url"] == f"/api/projects/{pid}/export/cs_wav"
         assert proj["cs_srt_url"] == f"/api/projects/{pid}/export/cs_srt"
+        assert not (settings.exports_dir / f"{pid}_cs_input.m4a").exists()
 
-        # Verify media streaming + exports work for owner
+        # Verify media streaming + all 3 exports work for owner
         r_vid = await owner.get(proj["cs_video_url"], headers={"Range": "bytes=0-1023"})
         assert r_vid.status_code == 206
         r_mp4 = await owner.get(proj["cs_mp4_url"])
         assert r_mp4.status_code == 200 and len(r_mp4.content) > 1000
+        r_wav = await owner.get(proj["cs_wav_url"])
+        assert r_wav.status_code == 200 and len(r_wav.content) > 1000
         r_srt = await owner.get(proj["cs_srt_url"])
         assert r_srt.status_code == 200 and "-->" in r_srt.text
 
-        # Verify ledger records content_studio / dubbing-api with 0 live calls
+        # 2) Trigger Full Video mode and confirm cs_mode switches cleanly
+        r_cs_vid = await owner.post(
+            f"/api/projects/{pid}/content-studio/dub",
+            json={"input_mode": "video", "voice_cloning": False, "num_speakers": 1},
+        )
+        assert r_cs_vid.status_code == 200
+        assert r_cs_vid.json()["cs_mode"] == "video"
+        proj_vid = (await owner.get(f"/api/projects/{pid}")).json()
+        assert proj_vid["cs_status"] == "completed"
+        assert proj_vid["cs_mode"] == "video"
+
+        # Verify ledger records both content_studio modes with 0 live calls
         ledger = (await owner.get("/api/telemetry")).json()["ledger"]
         assert ledger["live_calls"] == 0
-        assert any(
-            b["product"] == "content_studio" and b["model"] == "dubbing-api"
-            for b in ledger["breakdown"]
-        )
+        cs_models = {
+            b["model"] for b in ledger["breakdown"] if b["product"] == "content_studio"
+        }
+        assert {"dubbing-api-audio", "dubbing-api-video"}.issubset(cs_models)
 
         # Verify strict owner isolation for another user session
         async with AsyncClient(transport=transport, base_url="http://testserver") as intruder:
             r_int_start = await intruder.post(
                 f"/api/projects/{pid}/content-studio/dub",
-                json={"voice_cloning": False, "num_speakers": 1},
+                json={"input_mode": "audio", "voice_cloning": False, "num_speakers": 1},
             )
             assert r_int_start.status_code == 404
             r_int_vid = await intruder.get(f"/api/projects/{pid}/media/cs_video")
             assert r_int_vid.status_code == 404
             r_int_mp4 = await intruder.get(f"/api/projects/{pid}/export/cs_mp4")
             assert r_int_mp4.status_code == 404
+            r_int_wav = await intruder.get(f"/api/projects/{pid}/export/cs_wav")
+            assert r_int_wav.status_code == 404
 
         # Verify deleting the project cleans up cs_* files on disk
         cs_mp4_path = settings.exports_dir / f"{pid}_cs_dubbed.mp4"
         cs_wav_path = settings.exports_dir / f"{pid}_cs_dubbed.wav"
         cs_srt_path = settings.exports_dir / f"{pid}_cs_dubbed.srt"
         assert cs_mp4_path.exists()
+        assert cs_wav_path.exists()
         assert cs_srt_path.exists()
         r_del = await owner.delete(f"/api/projects/{pid}")
         assert r_del.status_code == 200

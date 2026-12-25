@@ -74,14 +74,15 @@ export const api = {
     }),
   startContentStudioDub: (
     projectId: string,
-    opts: { voice_cloning?: boolean; num_speakers?: number } = {}
+    opts: { input_mode?: "audio" | "video"; voice_cloning?: boolean; num_speakers?: number } = {}
   ) =>
-    req<{ project_id: string; cs_status: string }>(
+    req<{ project_id: string; cs_status: string; cs_mode: "audio" | "video" }>(
       `/api/projects/${projectId}/content-studio/dub`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          input_mode: opts.input_mode ?? "audio",
           voice_cloning: opts.voice_cloning ?? true,
           num_speakers: opts.num_speakers ?? 1,
         }),
