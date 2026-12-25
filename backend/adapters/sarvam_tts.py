@@ -19,6 +19,7 @@ from backend.config import (
     PRO_SOUND_TAGS,
     Settings,
     get_settings,
+    resolve_tts_model_for_speaker,
     validate_speaker_for_model,
 )
 from backend.core.cache import RequestCache, compute_cache_key
@@ -108,18 +109,24 @@ class SarvamTTSAdapter:
         """
         params = dict(pro_params or {})
         speaker = speaker_id or DEFAULT_SPEAKER_BY_LANG.get(language_code, "rehan_hi_social")
-        is_beta = target == "beta"
-        model = self.settings.sarvam_tts_beta_model if is_beta else self.settings.sarvam_tts_baseline_model
+        model = resolve_tts_model_for_speaker(
+            speaker,
+            target=target,
+            beta_model=self.settings.sarvam_tts_beta_model,
+            baseline_model=self.settings.sarvam_tts_baseline_model,
+            enabled_models=self.settings.enabled_tts_models_list,
+        )
         validate_speaker_for_model(speaker, model)
+        use_pro_tags = model == "bulbul:v4-pro"
 
-        if is_beta:
+        if use_pro_tags:
             text_to_send = format_tagged_text(dub_text, params)
             if not text_to_send:
                 raise ValueError("Cannot synthesize empty text on bulbul:v4-pro (returns 400).")
         else:
             text_to_send = strip_pro_tags(dub_text)
             if not text_to_send:
-                raise ValueError("Cannot synthesize empty text on baseline TTS.")
+                raise ValueError(f"Cannot synthesize empty text on {model}.")
 
         # Build exact request payload per docs/SCHEMA_NOTES.md
         # (Explicitly excludes temperature, enable_preprocessing, enable_cached_responses — no effect on Pro!)
@@ -137,7 +144,7 @@ class SarvamTTSAdapter:
         if params.get("dict_id"):
             payload["dict_id"] = str(params["dict_id"])
 
-        use_stream = bool(is_beta and self.settings.enable_pro_streaming)
+        use_stream = bool(use_pro_tags and self.settings.enable_pro_streaming)
         endpoint_path = "/text-to-speech/stream" if use_stream else "/text-to-speech"
         endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}{endpoint_path}"
         cache_key = compute_cache_key("tts", model, endpoint, payload)
@@ -169,15 +176,15 @@ class SarvamTTSAdapter:
                 text=text_to_send,
                 model=model,
                 speaker=speaker,
-                emotion_tag=params.get("emotion_tag") if is_beta else None,
+                emotion_tag=params.get("emotion_tag") if use_pro_tags else None,
                 pace=payload["pace"],
                 pitch=payload["pitch"],
                 loudness=payload["loudness"],
                 sample_rate=payload["speech_sample_rate"],
                 target_duration_ms=target_duration_ms,
             )
-            mock_ttfa = 165.0 if is_beta else 110.0
-            mock_total = 420.0 if is_beta else 260.0
+            mock_ttfa = 165.0 if use_pro_tags else 110.0
+            mock_total = 420.0 if use_pro_tags else 260.0
             mock_warnings: List[Any] = []
             mock_req_id = f"mock-tts-{cache_key[:8]}"
             sanitized_curl = (

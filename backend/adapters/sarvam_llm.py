@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from backend.adapters.base import post_json_raw
 from backend.adapters.mock_provider import mock_localize_segments
 from backend.config import (
-    ALL_KNOWN_PRO_SPEAKERS,
+    ALL_KNOWN_SPEAKERS,
     LOCALIZATION_STYLES,
     PRO_EMOTION_TAGS,
     PRO_SOUND_TAGS,
@@ -285,7 +285,7 @@ class SarvamLLMAdapter:
         normalized_segs = []
         for item in parsed.get("segments") or []:
             spk = item.get("speaker_id") or default_speaker_id
-            if spk not in ALL_KNOWN_PRO_SPEAKERS:
+            if spk not in ALL_KNOWN_SPEAKERS:
                 spk = default_speaker_id
             normalized_segs.append(
                 {

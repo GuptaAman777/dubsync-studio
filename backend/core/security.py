@@ -134,6 +134,7 @@ async def upsert_user_session(
     sarvam_stt_model: Optional[str] = None,
     sarvam_llm_model: Optional[str] = None,
     sarvam_tts_baseline_model: Optional[str] = None,
+    enabled_tts_models: Optional[str] = None,
     sarvam_tts_timeout_sec: Optional[float] = None,
     sarvam_stt_timeout_sec: Optional[float] = None,
     sarvam_llm_timeout_sec: Optional[float] = None,
@@ -161,6 +162,7 @@ async def upsert_user_session(
     next_stt = sarvam_stt_model or existing.get("sarvam_stt_model") or settings.sarvam_stt_model
     next_llm = sarvam_llm_model or existing.get("sarvam_llm_model") or settings.sarvam_llm_model
     next_base = sarvam_tts_baseline_model or existing.get("sarvam_tts_baseline_model") or settings.sarvam_tts_baseline_model
+    next_enabled = enabled_tts_models or existing.get("enabled_tts_models") or settings.enabled_tts_models
     next_tts_to = float(existing.get("sarvam_tts_timeout_sec") or settings.sarvam_tts_timeout_sec) if sarvam_tts_timeout_sec is None else float(sarvam_tts_timeout_sec)
     next_stt_to = float(existing.get("sarvam_stt_timeout_sec") or settings.sarvam_stt_timeout_sec) if sarvam_stt_timeout_sec is None else float(sarvam_stt_timeout_sec)
     next_llm_to = float(existing.get("sarvam_llm_timeout_sec") or settings.sarvam_llm_timeout_sec) if sarvam_llm_timeout_sec is None else float(sarvam_llm_timeout_sec)
@@ -173,10 +175,10 @@ async def upsert_user_session(
             """
             INSERT INTO user_sessions (
                 owner_id, encrypted_api_key, api_key_hint, dry_run, max_live_api_calls,
-                sarvam_stt_model, sarvam_llm_model, sarvam_tts_baseline_model,
+                sarvam_stt_model, sarvam_llm_model, sarvam_tts_baseline_model, enabled_tts_models,
                 sarvam_tts_timeout_sec, sarvam_stt_timeout_sec, sarvam_llm_timeout_sec,
                 tts_max_concurrency, enable_pro_streaming, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(owner_id) DO UPDATE SET
                 encrypted_api_key=excluded.encrypted_api_key,
                 api_key_hint=excluded.api_key_hint,
@@ -185,6 +187,7 @@ async def upsert_user_session(
                 sarvam_stt_model=excluded.sarvam_stt_model,
                 sarvam_llm_model=excluded.sarvam_llm_model,
                 sarvam_tts_baseline_model=excluded.sarvam_tts_baseline_model,
+                enabled_tts_models=excluded.enabled_tts_models,
                 sarvam_tts_timeout_sec=excluded.sarvam_tts_timeout_sec,
                 sarvam_stt_timeout_sec=excluded.sarvam_stt_timeout_sec,
                 sarvam_llm_timeout_sec=excluded.sarvam_llm_timeout_sec,
@@ -201,6 +204,7 @@ async def upsert_user_session(
                 next_stt,
                 next_llm,
                 next_base,
+                next_enabled,
                 next_tts_to,
                 next_stt_to,
                 next_llm_to,
@@ -235,6 +239,7 @@ async def resolve_effective_settings(base: Settings, owner_id: str) -> Settings:
                 "sarvam_stt_model": (row or {}).get("sarvam_stt_model") or base.sarvam_stt_model,
                 "sarvam_llm_model": (row or {}).get("sarvam_llm_model") or base.sarvam_llm_model,
                 "sarvam_tts_baseline_model": (row or {}).get("sarvam_tts_baseline_model") or base.sarvam_tts_baseline_model,
+                "enabled_tts_models": (row or {}).get("enabled_tts_models") or base.enabled_tts_models,
                 "sarvam_tts_timeout_sec": float((row or {}).get("sarvam_tts_timeout_sec") or base.sarvam_tts_timeout_sec),
                 "sarvam_stt_timeout_sec": float((row or {}).get("sarvam_stt_timeout_sec") or base.sarvam_stt_timeout_sec),
                 "sarvam_llm_timeout_sec": float((row or {}).get("sarvam_llm_timeout_sec") or base.sarvam_llm_timeout_sec),

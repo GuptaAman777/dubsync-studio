@@ -171,6 +171,45 @@ async def test_speaker_catalog_models_partition_and_flash_only_guard(
     assert ck2 and wav_path2.exists()
     assert qa2["model"] == "bulbul:v4-pro"
 
+    # 4. Classic bulbul:v3 speaker routes to bulbul:v3 & strips Pro tags
+    assert len(cfg.V3_SPEAKER_IDS) == 37
+    assert cfg.SPEAKER_BY_ID["priya"]["models"] == ["v3"]
+    assert cfg.SPEAKER_BY_ID["priya"]["lang"] == "multi"
+    ck3, wav_path3, qa3 = await tts.synthesize_segment(
+        dub_text="नमस्ते दोस्तों!",
+        language_code="hi-IN",
+        speaker_id="priya",
+        pro_params={"emotion_tag": "happy", "sound_tags": ["LAUGH"]},
+        target="beta",
+    )
+    assert ck3 and wav_path3.exists()
+    assert qa3["model"] == "bulbul:v3"
+    assert "<happy>" not in qa3["raw_request"]["text"]
+    assert "[LAUGH]" not in qa3["raw_request"]["text"]
+
+    # 5. If bulbul:v4-pro is unchecked (only bulbul:v4-flash enabled), v4 personas route to Flash
+    flash_only_settings = settings.model_copy(update={"enabled_tts_models": "bulbul:v4-flash"})
+    tts_flash = SarvamTTSAdapter(cache, flash_only_settings)
+    ck4, wav_path4, qa4 = await tts_flash.synthesize_segment(
+        dub_text="Hello friends",
+        language_code="ta-IN",
+        speaker_id="rehan_hi_social",
+        pro_params={"emotion_tag": "happy"},
+        target="beta",
+    )
+    assert ck4 and wav_path4.exists()
+    assert qa4["model"] == "bulbul:v4-flash"
+    assert "<happy>" not in qa4["raw_request"]["text"]
+
+    # 6. If bulbul:v3 is unchecked, selecting a v3 speaker fails cleanly
+    with pytest.raises(ValueError, match="enable bulbul:v3"):
+        await tts_flash.synthesize_segment(
+            dub_text="Hello friends",
+            language_code="hi-IN",
+            speaker_id="priya",
+            target="beta",
+        )
+
 
 @pytest.mark.asyncio
 async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -199,9 +238,12 @@ async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytes
 
         r_cat = await client.get("/api/config/catalog")
         assert r_cat.status_code == 200
-        speakers = r_cat.json()["speakers"]
-        assert len(speakers) >= 40
-        assert all("models" in sp and "pro" in sp["models"] for sp in speakers)
+        cat = r_cat.json()
+        speakers = cat["speakers"]
+        assert len(speakers) >= 78
+        assert set(cat["enabled_tts_models"]) == {"bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"}
+        assert all("models" in sp and len(sp["models"]) > 0 for sp in speakers)
+        assert any(sp["id"] == "priya" and sp["models"] == ["v3"] for sp in speakers)
 
         # Upload project 1
         with open(video_path, "rb") as f:

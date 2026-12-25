@@ -22,6 +22,8 @@ from pydantic import BaseModel, Field
 
 from backend.adapters.sarvam_tts import format_tagged_text
 from backend.config import (
+    ALL_SPEAKERS,
+    ALL_TTS_MODELS,
     DEFAULT_SPEAKER_BY_LANG,
     LOCALIZATION_STYLES,
     PRO_EMOTION_TAGS,
@@ -31,6 +33,7 @@ from backend.config import (
     SUPPORTED_LANGUAGES,
     check_ffmpeg_binaries,
     get_settings,
+    parse_enabled_tts_models,
     sanitize_secret,
 )
 from backend.core.cache import LiveBudgetExceededError, RequestCache
@@ -289,7 +292,9 @@ async def config_catalog(request: Request) -> Dict[str, Any]:
         "max_chars": PRO_MAX_CHARS,
         "languages": [{"code": k, "name": v} for k, v in SUPPORTED_LANGUAGES.items()],
         "styles": [{"id": k, "description": v} for k, v in LOCALIZATION_STYLES.items()],
-        "speakers": SPEAKER_CATALOG,
+        "speakers": ALL_SPEAKERS,
+        "enabled_tts_models": eff.enabled_tts_models_list,
+        "all_tts_models": list(ALL_TTS_MODELS),
         "default_speaker_by_lang": DEFAULT_SPEAKER_BY_LANG,
         "emotion_tags": list(PRO_EMOTION_TAGS),
         "sound_tags": list(PRO_SOUND_TAGS),
@@ -820,6 +825,7 @@ class SettingsUpdateRequest(BaseModel):
     sarvam_llm_model: Optional[str] = None
     sarvam_tts_beta_model: Optional[str] = None
     sarvam_tts_baseline_model: Optional[str] = None
+    enabled_tts_models: Optional[List[str]] = None
     sarvam_tts_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
     sarvam_stt_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
     sarvam_llm_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
@@ -915,6 +921,7 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "sarvam_llm_model": eff.sarvam_llm_model,
         "sarvam_tts_beta_model": eff.sarvam_tts_beta_model,
         "sarvam_tts_baseline_model": eff.sarvam_tts_baseline_model,
+        "enabled_tts_models": eff.enabled_tts_models_list,
         "sarvam_tts_timeout_sec": eff.sarvam_tts_timeout_sec,
         "sarvam_stt_timeout_sec": eff.sarvam_stt_timeout_sec,
         "sarvam_llm_timeout_sec": eff.sarvam_llm_timeout_sec,
@@ -952,6 +959,12 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         raise HTTPException(status_code=400, detail="Unsupported Pro TTS model.")
     if body.sarvam_tts_baseline_model is not None and body.sarvam_tts_baseline_model not in ("bulbul:v4-flash", "bulbul:v3"):
         raise HTTPException(status_code=400, detail="Unsupported baseline TTS model.")
+    enabled_csv: Optional[str] = None
+    if body.enabled_tts_models is not None:
+        filtered_models = [m for m in ALL_TTS_MODELS if m in body.enabled_tts_models]
+        if not filtered_models:
+            raise HTTPException(status_code=400, detail="Enable at least one TTS model (bulbul:v4-pro, bulbul:v4-flash, or bulbul:v3).")
+        enabled_csv = ",".join(filtered_models)
 
     if base.public_demo_mode:
         # Hosted multi-user mode: store ONLY in this user's Fernet-encrypted session row (never touch server .env!)
@@ -966,6 +979,7 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
             sarvam_stt_model=body.sarvam_stt_model,
             sarvam_llm_model=body.sarvam_llm_model,
             sarvam_tts_baseline_model=body.sarvam_tts_baseline_model,
+            enabled_tts_models=enabled_csv,
             sarvam_tts_timeout_sec=body.sarvam_tts_timeout_sec,
             sarvam_stt_timeout_sec=body.sarvam_stt_timeout_sec,
             sarvam_llm_timeout_sec=body.sarvam_llm_timeout_sec,
@@ -993,6 +1007,8 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         updates["SARVAM_TTS_BETA_MODEL"] = body.sarvam_tts_beta_model
     if body.sarvam_tts_baseline_model is not None:
         updates["SARVAM_TTS_BASELINE_MODEL"] = body.sarvam_tts_baseline_model
+    if enabled_csv is not None:
+        updates["ENABLED_TTS_MODELS"] = enabled_csv
     if body.sarvam_tts_timeout_sec is not None:
         updates["SARVAM_TTS_TIMEOUT_SEC"] = str(int(body.sarvam_tts_timeout_sec))
     if body.sarvam_stt_timeout_sec is not None:

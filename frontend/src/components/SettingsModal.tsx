@@ -31,6 +31,11 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
   const [sttModel, setSttModel] = useState("saaras:v4");
   const [llmModel, setLlmModel] = useState("sarvam-105b");
   const [baselineModel, setBaselineModel] = useState("bulbul:v4-flash");
+  const [enabledTtsModels, setEnabledTtsModels] = useState<string[]>([
+    "bulbul:v4-pro",
+    "bulbul:v4-flash",
+    "bulbul:v3",
+  ]);
   const [enableStreaming, setEnableStreaming] = useState(false);
   const [ttsTimeout, setTtsTimeout] = useState(90);
   const [sttTimeout, setSttTimeout] = useState(60);
@@ -47,6 +52,11 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
     setSttModel(s.sarvam_stt_model);
     setLlmModel(s.sarvam_llm_model);
     setBaselineModel(s.sarvam_tts_baseline_model);
+    setEnabledTtsModels(
+      s.enabled_tts_models && s.enabled_tts_models.length > 0
+        ? s.enabled_tts_models
+        : ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"]
+    );
     setEnableStreaming(s.enable_pro_streaming);
     setTtsTimeout(s.sarvam_tts_timeout_sec);
     setSttTimeout(s.sarvam_stt_timeout_sec);
@@ -73,6 +83,18 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const toggleEnabledModel = (modelId: string) => {
+    setEnabledTtsModels((prev) => {
+      if (prev.includes(modelId)) {
+        if (prev.length <= 1) return prev; // Keep at least 1 TTS model active
+        return prev.filter((m) => m !== modelId);
+      }
+      return ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"].filter(
+        (m) => m === modelId || prev.includes(m)
+      );
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -85,6 +107,7 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
         sarvam_stt_model: sttModel,
         sarvam_llm_model: llmModel,
         sarvam_tts_baseline_model: baselineModel,
+        enabled_tts_models: enabledTtsModels,
         enable_pro_streaming: enableStreaming,
         sarvam_tts_timeout_sec: Number(ttsTimeout),
         sarvam_stt_timeout_sec: Number(sttTimeout),
@@ -348,6 +371,87 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                         settings?.options.tts_baseline_models ?? ["bulbul:v4-flash", "bulbul:v3"]
                       ).map((m) => ({ value: m, label: m }))}
                     />
+                  </div>
+                </div>
+
+                {/* Enabled TTS Voice Models (tick all 3 or any) */}
+                <div className="space-y-2 rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#F1F1F7]">
+                      Enabled TTS Voice Models (show in Voice Cast)
+                    </span>
+                    <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
+                      {enabledTtsModels.length}/3 Active
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {[
+                      {
+                        id: "bulbul:v4-pro",
+                        badge: "PRO",
+                        desc: "Expressive tags, 500 chars",
+                        activeCls: "border-[#E96C2F] bg-[#3A2212]/70 text-[#FFB053]",
+                        checkCls: "border-[#131313] bg-[#E96C2F] text-[#131313]",
+                      },
+                      {
+                        id: "bulbul:v4-flash",
+                        badge: "FLASH",
+                        desc: "Fast v4 personas, no tags",
+                        activeCls: "border-[#8196F8] bg-[#1B224D]/80 text-[#A8B8FF]",
+                        checkCls: "border-[#131313] bg-[#8196F8] text-[#131313]",
+                      },
+                      {
+                        id: "bulbul:v3",
+                        badge: "V3",
+                        desc: "37 classic multilingual voices",
+                        activeCls: "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]",
+                        checkCls: "border-[#131313] bg-[#6FD39C] text-[#131313]",
+                      },
+                    ].map((m) => {
+                      const checked = enabledTtsModels.includes(m.id);
+                      const isOnlyOne = checked && enabledTtsModels.length === 1;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={checked}
+                          disabled={isOnlyOne}
+                          onClick={() => toggleEnabledModel(m.id)}
+                          title={
+                            isOnlyOne
+                              ? "At least one TTS model must stay enabled"
+                              : `Toggle ${m.id} voices in Voice Cast`
+                          }
+                          className={`flex items-start gap-2 rounded-[6px] border-2 px-2.5 py-2 text-left transition ${
+                            checked
+                              ? m.activeCls
+                              : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7]/60"
+                          } ${isOnlyOne ? "cursor-not-allowed" : "cursor-pointer"}`}
+                        >
+                          <span
+                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border ${
+                              checked
+                                ? m.checkCls
+                                : "border-[#A6A9C8]/50 bg-[#0E0F26]"
+                            }`}
+                          >
+                            {checked && <Check className="h-3 w-3 stroke-[3]" />}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[11px] font-bold text-[#F1F1F7]">
+                                {m.id.replace("bulbul:", "")}
+                              </span>
+                              <span className="font-pixel text-[7.5px] uppercase">{m.badge}</span>
+                            </div>
+                            <div className="mt-0.5 text-[10px] leading-tight text-[#A6A9C8]">
+                              {m.desc}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

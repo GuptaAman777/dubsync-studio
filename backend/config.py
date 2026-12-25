@@ -57,6 +57,13 @@ LOCALIZATION_STYLES: Dict[str, str] = {
 #  never invent Flash-only IDs — only mark voices verified as Flash-only if returned by Sarvam.)
 # Note: per docs/bulbul_v4_pro.md, every verified Pro voice ID also works on bulbul:v4-flash
 # and is multilingual per speaker when paired with an explicit `language_code`.
+ALL_TTS_MODELS: Tuple[str, ...] = ("bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3")
+MODEL_ID_TO_KEY: Dict[str, str] = {
+    "bulbul:v4-pro": "pro",
+    "bulbul:v4-flash": "flash",
+    "bulbul:v3": "v3",
+}
+DEFAULT_ENABLED_TTS_MODELS = "bulbul:v4-pro,bulbul:v4-flash,bulbul:v3"
 SPEAKER_CATALOG: List[Dict[str, Any]] = [
     # Hindi (hi-IN)
     {"id": "rehan_hi_social", "label": "Rehan (Hindi Reels / Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
@@ -104,9 +111,32 @@ SPEAKER_CATALOG: List[Dict[str, Any]] = [
     {"id": "harpreet_pa_narration", "label": "Harpreet (Punjabi Narration)", "lang": "pa-IN", "use_case": "Narration", "models": ["pro", "flash"]},
 ]
 
-SPEAKER_BY_ID: Dict[str, Dict[str, Any]] = {s["id"]: s for s in SPEAKER_CATALOG}
+# 37 verified classic Bulbul v3 named speakers from docs.sarvam.ai (multilingual across all 11 languages)
+V3_SPEAKER_IDS: Tuple[str, ...] = (
+    "shubh", "aditya", "ritu", "priya", "neha", "rahul", "pooja", "rohan",
+    "simran", "kavya", "amit", "dev", "ishita", "shreya", "ratan", "varun",
+    "manan", "sumit", "roopa", "kabir", "aayan", "ashutosh", "advait", "anand",
+    "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti", "suhani",
+    "mohit", "kavitha", "rehan", "soham", "rupali",
+)
+
+V3_SPEAKER_CATALOG: List[Dict[str, Any]] = [
+    {
+        "id": sid,
+        "label": f"{sid.capitalize()} (Classic v3{' · Default' if sid == 'shubh' else ''})",
+        "lang": "multi",
+        "use_case": "Classic v3 Multilingual",
+        "models": ["v3"],
+    }
+    for sid in V3_SPEAKER_IDS
+]
+
+ALL_SPEAKERS: List[Dict[str, Any]] = [*SPEAKER_CATALOG, *V3_SPEAKER_CATALOG]
+
+SPEAKER_BY_ID: Dict[str, Dict[str, Any]] = {s["id"]: s for s in ALL_SPEAKERS}
 PRO_SPEAKER_IDS = {s["id"] for s in SPEAKER_CATALOG if "pro" in s.get("models", [])}
-FLASH_ONLY_SPEAKER_IDS = {s["id"] for s in SPEAKER_CATALOG if "pro" not in s.get("models", [])}
+FLASH_ONLY_SPEAKER_IDS = {s["id"] for s in ALL_SPEAKERS if s.get("models") == ["flash"]}
+V3_ONLY_SPEAKER_IDS = {s["id"] for s in ALL_SPEAKERS if s.get("models") == ["v3"]}
 
 # Extra verified Pro speaker IDs mentioned in docs/bulbul_v4_pro.md
 EXTRA_PRO_SPEAKER_IDS = {
@@ -141,15 +171,30 @@ EXTRA_PRO_SPEAKER_IDS = {
     "shalini_hi_companion", "simran_en_therapist", "shubh_en_narration_gentle",
 }
 ALL_KNOWN_PRO_SPEAKERS = PRO_SPEAKER_IDS | EXTRA_PRO_SPEAKER_IDS
+ALL_KNOWN_SPEAKERS = ALL_KNOWN_PRO_SPEAKERS | set(V3_SPEAKER_IDS)
+
+
+def parse_enabled_tts_models(raw: str | List[str] | None) -> List[str]:
+    """Parse and validate enabled TTS model IDs, keeping canonical order."""
+    if isinstance(raw, list):
+        items = [str(x).strip() for x in raw if str(x).strip()]
+    elif isinstance(raw, str):
+        items = [x.strip() for x in raw.split(",") if x.strip()]
+    else:
+        items = []
+    valid = [m for m in ALL_TTS_MODELS if m in items]
+    return valid if valid else list(ALL_TTS_MODELS)
 
 
 def get_speaker_models(speaker_id: str) -> List[str]:
-    """Return compatible model tags (['pro', 'flash'] or ['flash']) for a known speaker ID."""
+    """Return compatible model keys (['pro', 'flash'], ['flash'], or ['v3']) for a known speaker ID."""
     entry = SPEAKER_BY_ID.get(speaker_id)
     if entry is not None:
         return list(entry.get("models") or [])
     if speaker_id in EXTRA_PRO_SPEAKER_IDS:
         return ["pro", "flash"]
+    if speaker_id in V3_ONLY_SPEAKER_IDS:
+        return ["v3"]
     return []
 
 
@@ -157,19 +202,71 @@ def is_flash_only_speaker(speaker_id: str) -> bool:
     """True when a speaker is explicitly marked Flash-only (unsupported on bulbul:v4-pro)."""
     entry = SPEAKER_BY_ID.get(speaker_id)
     if entry is not None:
-        return "pro" not in (entry.get("models") or [])
+        models = entry.get("models") or []
+        return "pro" not in models and "flash" in models
     return speaker_id in FLASH_ONLY_SPEAKER_IDS
 
 
+def is_v3_only_speaker(speaker_id: str) -> bool:
+    entry = SPEAKER_BY_ID.get(speaker_id)
+    if entry is not None:
+        return (entry.get("models") or []) == ["v3"]
+    return speaker_id in V3_ONLY_SPEAKER_IDS
+
+
 def validate_speaker_for_model(speaker_id: str, model: str) -> None:
-    """Reject known Flash-only speaker IDs on bulbul:v4-pro before burning an API call."""
+    """Reject known Flash-only or v3-only speaker IDs on bulbul:v4-pro before burning an API call."""
     if not speaker_id:
         raise ValueError("A speaker ID is required for Sarvam TTS.")
-    if "pro" in (model or "").lower() and is_flash_only_speaker(speaker_id):
+    m_low = (model or "").lower()
+    if "pro" in m_low and is_flash_only_speaker(speaker_id):
         raise ValueError(
             f"Speaker '{speaker_id}' is Flash-only (bulbul:v4-flash) and returns HTTP 400 on {model}. "
             "Choose a PRO-compatible voice (with the PRO badge) or run A/B Baseline (bulbul:v4-flash)."
         )
+    if "v4" in m_low and is_v3_only_speaker(speaker_id):
+        raise ValueError(
+            f"Speaker '{speaker_id}' is a classic bulbul:v3 voice and cannot be sent to {model}. "
+            "Enable bulbul:v3 in Studio Settings or pick a v4 voice."
+        )
+
+
+def resolve_tts_model_for_speaker(
+    speaker_id: str,
+    *,
+    target: str = "beta",
+    beta_model: str = "bulbul:v4-pro",
+    baseline_model: str = "bulbul:v4-flash",
+    enabled_models: List[str] | None = None,
+) -> str:
+    """Route a speaker cleanly to its compatible enabled Sarvam TTS model."""
+    enabled = parse_enabled_tts_models(enabled_models) if enabled_models is not None else list(ALL_TTS_MODELS)
+
+    if target == "baseline":
+        if is_v3_only_speaker(speaker_id):
+            return "bulbul:v3"
+        return baseline_model
+
+    if is_v3_only_speaker(speaker_id):
+        if "bulbul:v3" not in enabled:
+            raise ValueError(
+                f"Speaker '{speaker_id}' requires bulbul:v3 — enable bulbul:v3 in Studio Settings."
+            )
+        return "bulbul:v3"
+
+    if is_flash_only_speaker(speaker_id):
+        raise ValueError(
+            f"Speaker '{speaker_id}' is Flash-only (bulbul:v4-flash) and returns HTTP 400 on {beta_model}. "
+            "Choose a PRO-compatible voice (with the PRO badge) or run A/B Baseline (bulbul:v4-flash)."
+        )
+
+    if beta_model in enabled:
+        return beta_model
+    if "bulbul:v4-flash" in enabled:
+        return "bulbul:v4-flash"
+    raise ValueError(
+        f"Speaker '{speaker_id}' needs bulbul:v4-pro or bulbul:v4-flash enabled in Studio Settings."
+    )
 
 
 def partition_speakers_for_language(
@@ -221,6 +318,11 @@ class Settings(BaseSettings):
     sarvam_llm_model: str = Field(default="sarvam-105b", alias="SARVAM_LLM_MODEL")
     sarvam_tts_beta_model: str = Field(default="bulbul:v4-pro", alias="SARVAM_TTS_BETA_MODEL")
     sarvam_tts_baseline_model: str = Field(default="bulbul:v4-flash", alias="SARVAM_TTS_BASELINE_MODEL")
+    enabled_tts_models: str = Field(default=DEFAULT_ENABLED_TTS_MODELS, alias="ENABLED_TTS_MODELS")
+
+    @property
+    def enabled_tts_models_list(self) -> List[str]:
+        return parse_enabled_tts_models(self.enabled_tts_models)
 
     sarvam_tts_timeout_sec: float = Field(default=90.0, alias="SARVAM_TTS_TIMEOUT_SEC")
     sarvam_stt_timeout_sec: float = Field(default=60.0, alias="SARVAM_STT_TIMEOUT_SEC")

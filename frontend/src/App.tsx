@@ -355,18 +355,23 @@ export default function App() {
 
   const handleTargetLangChange = (lang: string) => {
     setTargetLang(lang);
-    const proSpeakers = (catalog?.speakers ?? []).filter(
-      (sp) => !sp.models || sp.models.includes("pro")
+    const enabledKeys = new Set(
+      (catalog?.enabled_tts_models ?? ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"]).map((m) =>
+        m === "bulbul:v4-pro" ? "pro" : m === "bulbul:v4-flash" ? "flash" : "v3"
+      )
     );
-    const matching = proSpeakers.filter((sp) => sp.lang === lang);
+    const avail = (catalog?.speakers ?? []).filter((sp) =>
+      (sp.models ?? ["pro", "flash"]).some((k) => enabledKeys.has(k))
+    );
+    const matching = avail.filter((sp) => sp.lang === lang);
     const defaultSp = catalog?.default_speaker_by_lang[lang];
     if (matching.length > 0) {
       const validDefault = matching.find((sp) => sp.id === defaultSp);
       setSpeakerId(validDefault ? validDefault.id : matching[0].id);
-    } else if (defaultSp && proSpeakers.some((sp) => sp.id === defaultSp)) {
+    } else if (defaultSp && avail.some((sp) => sp.id === defaultSp)) {
       setSpeakerId(defaultSp);
-    } else if (proSpeakers.length > 0) {
-      setSpeakerId(proSpeakers[0].id);
+    } else if (avail.length > 0) {
+      setSpeakerId(avail[0].id);
     }
   };
 
@@ -375,13 +380,11 @@ export default function App() {
     if (!project) return;
     setTargetLang(project.target_language || "hi-IN");
     setDubStyle(project.localization_style || "hinglish_creator");
-    const proSpeakers = (catalog?.speakers ?? []).filter(
-      (sp) => !sp.models || sp.models.includes("pro")
-    );
-    const matching = proSpeakers.filter((sp) => sp.lang === project.target_language);
+    const avail = catalog?.speakers ?? [];
+    const matching = avail.filter((sp) => sp.lang === project.target_language);
     if (
       project.default_speaker_id &&
-      proSpeakers.some((sp) => sp.id === project.default_speaker_id)
+      avail.some((sp) => sp.id === project.default_speaker_id)
     ) {
       setSpeakerId(project.default_speaker_id);
     } else if (matching.length > 0) {
@@ -676,6 +679,7 @@ export default function App() {
         <SettingsModal
           onClose={() => setSettingsOpen(false)}
           onSaved={() => {
+            api.catalog().then((c) => setCatalog(c));
             refreshMeta();
           }}
         />

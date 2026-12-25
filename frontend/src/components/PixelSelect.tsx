@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 
-export type PixelBadgeTone = "lang" | "pro" | "flash" | "cross";
+export type PixelBadgeTone = "lang" | "pro" | "flash" | "v3" | "cross";
 
 export interface PixelSelectBadge {
   text: string;
@@ -24,6 +24,7 @@ const BADGE_TONE_CLASSES: Record<PixelBadgeTone, string> = {
   lang: "border-[#2A2D55] bg-[#0E0F26] text-[#8196F8]",
   pro: "border-[#E96C2F]/80 bg-[#3A2212] text-[#FFB053]",
   flash: "border-[#8196F8]/80 bg-[#1B224D] text-[#A8B8FF]",
+  v3: "border-[#6FD39C]/80 bg-[#13262B] text-[#6FD39C]",
   cross: "border-[#6FD39C]/60 bg-[#13262B] text-[#6FD39C]",
 };
 

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     sarvam_stt_model TEXT,
     sarvam_llm_model TEXT,
     sarvam_tts_baseline_model TEXT,
+    enabled_tts_models TEXT,
     sarvam_tts_timeout_sec REAL,
     sarvam_stt_timeout_sec REAL,
     sarvam_llm_timeout_sec REAL,
@@ -143,6 +144,7 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         # Migrate existing single-user DBs cleanly without losing data
         for tbl in ("projects", "api_cache", "credit_ledger", "bug_tickets"):
             await _ensure_column(db, tbl, "owner_id", "TEXT NOT NULL DEFAULT 'legacy'")
+        await _ensure_column(db, "user_sessions", "enabled_tts_models", "TEXT")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_id, created_at)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner ON credit_ledger(owner_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_bugs_owner ON bug_tickets(owner_id, created_at)")

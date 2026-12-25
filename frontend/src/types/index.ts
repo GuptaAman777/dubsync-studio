@@ -8,7 +8,7 @@ export interface StyleOption {
   description: string;
 }
 
-export type VoiceModel = "pro" | "flash";
+export type VoiceModel = "pro" | "flash" | "v3";
 
 export interface SpeakerOption {
   id: string;
@@ -24,6 +24,8 @@ export interface ConfigCatalog {
   languages: LanguageOption[];
   styles: StyleOption[];
   speakers: SpeakerOption[];
+  enabled_tts_models?: string[];
+  all_tts_models?: string[];
   default_speaker_by_lang: Record<string, string>;
   emotion_tags: string[];
   sound_tags: string[];
@@ -221,6 +223,7 @@ export interface AppSettings {
   sarvam_llm_model: string;
   sarvam_tts_beta_model: string;
   sarvam_tts_baseline_model: string;
+  enabled_tts_models?: string[];
   sarvam_tts_timeout_sec: number;
   sarvam_stt_timeout_sec: number;
   sarvam_llm_timeout_sec: number;
@@ -254,6 +257,7 @@ export interface SettingsUpdatePayload {
   sarvam_llm_model?: string;
   sarvam_tts_beta_model?: string;
   sarvam_tts_baseline_model?: string;
+  enabled_tts_models?: string[];
   sarvam_tts_timeout_sec?: number;
   sarvam_stt_timeout_sec?: number;
   sarvam_llm_timeout_sec?: number;
