@@ -112,7 +112,7 @@ class SarvamTTSAdapter:
 
         if not force_refresh:
             cached = await self.cache.get(cache_key)
-            if cached and cached.audio_path:
+            if cached and cached.audio_path and (self.settings.dry_run or not cached.is_mock):
                 await self.cache.record_ledger(
                     product="tts", model=model, cache_hit=True, is_mock=cached.is_mock
                 )

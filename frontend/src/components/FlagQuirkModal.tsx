@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Flag, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { Segment } from "../types";
+import { PixelIcon } from "./PixelIcon";
 
 interface FlagQuirkModalProps {
   segment: Segment;
@@ -33,35 +34,41 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-md space-y-4 rounded-2xl border border-[#252D47] bg-[#131726] p-6 shadow-2xl"
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Flag className="h-4 w-4 text-[#FF6B2B]" />
-            <h3 className="text-sm font-bold text-white">Flag bulbul:v4-pro Quirk</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/80 p-4 backdrop-blur-sm">
+      <form onSubmit={handleSubmit} className="pixel-modal w-full max-w-md space-y-4 p-6">
+        <div className="flex items-center justify-between border-b border-[#2A2D55] pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#FFB053]">
+              <PixelIcon kind="bug" className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="font-pixel text-[9px] uppercase text-[#FFB053]">BETA FEEDBACK</div>
+              <h3 className="text-sm font-bold text-[#F1F1F7]">Flag bulbul:v4-pro Quirk</h3>
+            </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-white">
-            <X className="h-5 w-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-1 text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="rounded-lg bg-[#0A0C14] p-2.5 text-[11px] text-slate-300">
-          <span className="font-mono text-[#38BDF8]">
+        <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-2.5 text-[11px] text-[#A6A9C8]">
+          <span className="font-pixel text-[10px] text-[#8196F8]">
             {(segment.start_ms / 1000).toFixed(1)}s
           </span>{" "}
-          · {segment.tagged_text}
+          · <span className="text-[#F1F1F7]">{segment.tagged_text}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="space-y-1 text-xs text-slate-300">
+          <label className="space-y-1 text-xs font-medium text-[#A6A9C8]">
             Severity
             <select
               value={severity}
               onChange={(e) => setSeverity(e.target.value as "P0" | "P1" | "P2" | "P3")}
-              className="w-full rounded-lg border border-[#252D47] bg-[#0A0C14] px-2.5 py-1.5 text-xs text-white"
+              className="pixel-select w-full px-2.5 py-1.5 text-xs"
             >
               <option value="P0">P0 · Blocker</option>
               <option value="P1">P1 · Major</option>
@@ -69,12 +76,12 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
               <option value="P3">P3 · Polish</option>
             </select>
           </label>
-          <label className="space-y-1 text-xs text-slate-300">
+          <label className="space-y-1 text-xs font-medium text-[#A6A9C8]">
             Category
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-[#252D47] bg-[#0A0C14] px-2.5 py-1.5 text-xs text-white"
+              className="pixel-select w-full px-2.5 py-1.5 text-xs"
             >
               <option value="prosody">Prosody / Emotion</option>
               <option value="tag_leak">Tag Read Aloud</option>
@@ -86,40 +93,40 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
           </label>
         </div>
 
-        <label className="block space-y-1 text-xs text-slate-300">
+        <label className="block space-y-1 text-xs font-medium text-[#A6A9C8]">
           Title
           <input
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. <whisper> faded halfway through sentence"
-            className="w-full rounded-lg border border-[#252D47] bg-[#0A0C14] px-3 py-2 text-xs text-white outline-none focus:border-[#FF6B2B]"
+            className="pixel-select w-full px-3 py-2 text-xs text-[#F1F1F7]"
           />
         </label>
 
-        <label className="block space-y-1 text-xs text-slate-300">
+        <label className="block space-y-1 text-xs font-medium text-[#A6A9C8]">
           Notes (auto-attaches sanitized cURL &amp; DSP QA snapshot)
           <textarea
             rows={3}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Describe what you heard vs. expected..."
-            className="w-full rounded-lg border border-[#252D47] bg-[#0A0C14] px-3 py-2 text-xs text-white outline-none focus:border-[#FF6B2B]"
+            className="pixel-select w-full px-3 py-2 text-xs text-[#F1F1F7]"
           />
         </label>
 
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#252D47] px-4 py-2 text-xs font-semibold text-slate-300"
+            className="pixel-btn-sec px-4 py-1.5 text-xs"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="rounded-lg bg-[#FF6B2B] px-4 py-2 text-xs font-bold text-white hover:bg-[#e55a1f] disabled:opacity-50"
+            className="pixel-btn-pri px-4 py-1.5 text-xs disabled:opacity-50"
           >
             {saving ? "Logging..." : "Log Ticket"}
           </button>

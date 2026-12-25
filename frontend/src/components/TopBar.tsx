@@ -1,5 +1,6 @@
-import { Activity, Download, ShieldCheck, Sparkles, Radio } from "lucide-react";
+import { Activity, Download } from "lucide-react";
 import type { ConfigCatalog, HealthInfo } from "../types";
+import { PixelIcon } from "./PixelIcon";
 
 interface TopBarProps {
   catalog: ConfigCatalog | null;
@@ -34,23 +35,20 @@ export function TopBar({
   const isDry = health?.dry_run ?? true;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#252D47] bg-[#0A0C14]/95 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-white/15 bg-[#1B1C4B]/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 overflow-x-auto px-4 py-2.5">
         {/* Brand */}
         <div className="flex shrink-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF6B2B] to-[#E14A10] shadow-lg shadow-[#FF6B2B]/25">
-            <Radio className="h-4 w-4 text-white" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#E96C2F] shadow-[2px_2px_0_#F1F1F7]">
+            <PixelIcon kind="wave" className="h-5 w-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="whitespace-nowrap text-sm font-bold tracking-tight text-white">DubSync Studio</h1>
-              <span className="rounded-full border border-[#FF6B2B]/40 bg-[#FF6B2B]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#FF8A54]">
-                bulbul:v4-pro
-              </span>
-            </div>
-            <p className="hidden text-[10px] text-slate-400 2xl:block">
-              Saaras · DSP Prosody · Sarvam 105B · Expressive Dubbing
-            </p>
+          <div className="flex items-center gap-2">
+            <h1 className="whitespace-nowrap text-[15px] font-bold tracking-[-0.02em] text-[#FBFAFA]">
+              DubSync Studio
+            </h1>
+            <span className="font-pixel whitespace-nowrap rounded-[4px] border-[1.5px] border-[#131313] bg-[#E96C2F] px-1.5 py-0.5 text-[9px] uppercase leading-tight text-[#131313]">
+              bulbul:v4-pro
+            </span>
           </div>
         </div>
 
@@ -59,7 +57,7 @@ export function TopBar({
           <select
             value={targetLang}
             onChange={(e) => onTargetLangChange(e.target.value)}
-            className="rounded-lg border border-[#252D47] bg-[#131726] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-[#FF6B2B]"
+            className="pixel-select px-2.5 py-1.5 text-xs font-medium"
             aria-label="Target Language"
           >
             {(catalog?.languages ?? [{ code: "hi-IN", name: "Hindi" }]).map((l) => (
@@ -72,7 +70,7 @@ export function TopBar({
           <select
             value={dubStyle}
             onChange={(e) => onDubStyleChange(e.target.value)}
-            className="rounded-lg border border-[#252D47] bg-[#131726] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-[#FF6B2B]"
+            className="pixel-select px-2.5 py-1.5 text-xs font-medium"
             aria-label="Localization Style"
           >
             {(catalog?.styles ?? [{ id: "hinglish_creator", description: "Hinglish Creator" }]).map(
@@ -87,7 +85,7 @@ export function TopBar({
           <select
             value={speakerId}
             onChange={(e) => onSpeakerChange(e.target.value)}
-            className="max-w-[170px] rounded-lg border border-[#252D47] bg-[#131726] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-[#FF6B2B]"
+            className="pixel-select max-w-[230px] px-2.5 py-1.5 text-xs font-medium"
             aria-label="Voice Cast"
           >
             {(catalog?.speakers ?? []).map((sp) => (
@@ -99,26 +97,28 @@ export function TopBar({
         </div>
 
         {/* Status HUD & Actions */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           <div
-            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-              isDry
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                : "border-[#FF6B2B]/40 bg-[#FF6B2B]/15 text-[#FF8A54]"
+            className={`pixel-badge flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 text-[10px] uppercase ${
+              isDry ? "bg-[#181A3A] text-[#6FD39C]" : "bg-[#211B3F] text-[#FFB053]"
             }`}
           >
-            {isDry ? <ShieldCheck className="h-3.5 w-3.5 shrink-0" /> : <Sparkles className="h-3.5 w-3.5 shrink-0" />}
-            <span>{isDry ? "DRY RUN · 0 Credits" : "LIVE CREDITS"}</span>
+            <span
+              className={`inline-block h-2 w-2 shrink-0 ${
+                isDry ? "bg-[#6FD39C]" : "pixel-blink bg-[#E96C2F]"
+              }`}
+            />
+            <span>{isDry ? "DRY RUN" : "LIVE"}</span>
           </div>
 
           {ledger && (
-            <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[#252D47] bg-[#131726] px-2.5 py-1 text-[11px] text-slate-300 xl:flex">
+            <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] px-2.5 py-1 text-[11px] text-[#A6A9C8] lg:flex">
               <span>
-                Live: <strong className="text-white">{ledger.live_calls}</strong>/{ledger.max_live_calls}
+                Live: <strong className="font-pixel text-[10px] text-[#F1F1F7]">{ledger.live_calls}</strong>/{ledger.max_live_calls}
               </span>
-              <span className="text-slate-600">|</span>
+              <span className="text-[#2A2D55]">|</span>
               <span>
-                Cache: <strong className="text-emerald-400">{ledger.cache_hits}</strong>
+                Cache: <strong className="font-pixel text-[10px] text-[#6FD39C]">{ledger.cache_hits}</strong>
               </span>
             </div>
           )}
@@ -126,7 +126,7 @@ export function TopBar({
           <button
             onClick={onOpenExport}
             disabled={!canExport}
-            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#FF6B2B] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#e55a1f] disabled:cursor-not-allowed disabled:opacity-40"
+            className="pixel-btn-pri flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
           >
             <Download className="h-3.5 w-3.5" />
             Export
@@ -134,10 +134,10 @@ export function TopBar({
 
           <button
             onClick={onToggleXRay}
-            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border-2 px-3 py-1 text-xs font-semibold transition ${
               xrayOpen
-                ? "border-[#38BDF8] bg-[#38BDF8]/15 text-[#38BDF8]"
-                : "border-[#252D47] bg-[#131726] text-slate-200 hover:border-slate-500"
+                ? "border-[#FFB053] bg-[#3A2A12] text-[#FFB053]"
+                : "border-[#F1F1F7] bg-[#181A3A] text-[#F1F1F7] hover:bg-[#22255A]"
             }`}
           >
             <Activity className="h-3.5 w-3.5" />

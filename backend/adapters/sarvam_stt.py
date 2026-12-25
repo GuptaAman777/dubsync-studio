@@ -110,7 +110,7 @@ class SarvamSTTAdapter:
         )
 
         cached = await self.cache.get(cache_key)
-        if cached:
+        if cached and (self.settings.dry_run or not cached.is_mock):
             await self.cache.record_ledger(
                 product="stt", model=model, cache_hit=True, is_mock=cached.is_mock
             )

@@ -45,6 +45,16 @@ def test_tag_formatting_and_baseline_stripping() -> None:
     assert "नमस्ते दोस्तों!" in stripped
 
 
+def test_extract_json_object_guards_empty_or_none() -> None:
+    from backend.adapters.sarvam_llm import _extract_json_object
+
+    with pytest.raises(ValueError, match="empty content"):
+        _extract_json_object(None)
+    with pytest.raises(ValueError, match="empty content"):
+        _extract_json_object("   ")
+    assert _extract_json_object('```json\n{"segments": []}\n```') == {"segments": []}
+
+
 @pytest.mark.asyncio
 async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Isolate DB & storage per test and plant a fake secret to verify masking

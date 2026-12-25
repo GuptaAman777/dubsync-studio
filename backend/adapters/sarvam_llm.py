@@ -20,8 +20,10 @@ from backend.config import (
 from backend.core.cache import RequestCache, compute_cache_key
 
 
-def _extract_json_object(raw_text: str) -> Dict[str, Any]:
+def _extract_json_object(raw_text: Optional[str]) -> Dict[str, Any]:
     """Robustly parse JSON from LLM content (handles optional markdown code fences)."""
+    if not raw_text or not isinstance(raw_text, str) or not raw_text.strip():
+        raise ValueError("Sarvam LLM returned empty content; cannot parse localization JSON.")
     cleaned = raw_text.strip()
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
     if fence:
@@ -140,16 +142,20 @@ class SarvamLLMAdapter:
         messages = self.build_messages(
             ordinal_segs, target_language, localization_style, default_speaker_id
         )
-        req_payload = {
+        req_payload: Dict[str, Any] = {
             "model": model,
             "messages": messages,
             "temperature": 0.3,
-            "max_tokens": 4096,
+            "max_tokens": 8192,
         }
+        # Per docs.sarvam.ai: sarvam-105b defaults to reasoning_effort="medium", which can
+        # exhaust max_tokens inside reasoning_content and leave message.content=null.
+        if model == "sarvam-105b":
+            req_payload["reasoning_effort"] = "none"
         cache_key = compute_cache_key("llm", model, endpoint, req_payload)
 
         cached = await self.cache.get(cache_key)
-        if cached:
+        if cached and (self.settings.dry_run or not cached.is_mock):
             await self.cache.record_ledger(
                 product="llm", model=model, cache_hit=True, is_mock=cached.is_mock
             )
@@ -199,11 +205,17 @@ class SarvamLLMAdapter:
                 f"Sarvam-105B localization failed (HTTP {raw.status_code}): {body}"
             )
 
-        content = (
-            (body.get("choices") or [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
+        choice = (body.get("choices") or [{}])[0] or {}
+        message = choice.get("message") or {}
+        content = message.get("content")
+        if not content or not isinstance(content, str) or not content.strip():
+            finish_reason = choice.get("finish_reason")
+            has_reasoning = bool(message.get("reasoning_content"))
+            usage = body.get("usage")
+            raise RuntimeError(
+                f"Sarvam LLM ({model}) returned empty message.content "
+                f"(finish_reason={finish_reason}, has_reasoning_content={has_reasoning}, usage={usage})."
+            )
         parsed = _extract_json_object(content)
         normalized_segs = []
         for item in parsed.get("segments") or []:
@@ -224,6 +236,7 @@ class SarvamLLMAdapter:
             "request_id": body.get("id"),
             "model": model,
             "segments": normalized_segs,
+            "extra_keys": [k for k in body.keys() if k not in ("id", "object", "created", "model", "choices", "usage")],
         }
         await self.cache.put(
             cache_key=cache_key,

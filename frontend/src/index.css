@@ -2,11 +2,40 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg: #0e0f26;
+  --topbar: #1b1c4b;
+  --card: #181a3a;
+  --card-beta: #211b3f;
+  --soft: #22255a;
+  --ink: #f1f1f7;
+  --ink-dark: #131313;
+  --mute: #a6a9c8;
+  --line: #2a2d55;
+  --ind: #3133a3;
+  --ind2: #8196f8;
+  --or: #e96c2f;
+  --am: #ffb053;
+  --ok: #6fd39c;
+  --no: #ff8a80;
+}
+
 @layer base {
   body {
-    background-color: #0a0c14;
-    color: #f1f5f9;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: "Figtree", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 3px solid var(--am);
+    outline-offset: 2px;
   }
 
   ::-webkit-scrollbar {
@@ -14,23 +43,117 @@
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #0a0c14;
+    background: var(--bg);
   }
   ::-webkit-scrollbar-thumb {
-    background: #252d47;
-    border-radius: 999px;
+    background: var(--line);
+    border-radius: 2px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #364166;
+    background: var(--ind2);
   }
+}
+
+@layer components {
+  .font-pixel {
+    font-family: "Silkscreen", ui-monospace, monospace;
+    letter-spacing: 0;
+  }
+
+  .pixel-card {
+    background-color: var(--card);
+    border: 2px solid var(--ink);
+    border-radius: 6px;
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+
+  .pixel-card-beta {
+    background-color: var(--card-beta);
+    border: 2px solid var(--or);
+    border-radius: 6px;
+    box-shadow: 4px 4px 0 var(--or);
+  }
+
+  .pixel-modal {
+    background-color: var(--card);
+    border: 2px solid var(--ink);
+    border-radius: 8px;
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+
+  .pixel-bar {
+    background-color: var(--soft);
+    border: 2px solid var(--ink);
+    border-radius: 6px;
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+
+  .pixel-badge {
+    border: 2px solid var(--ink);
+    border-radius: 0;
+    box-shadow: 2px 2px 0 var(--ink);
+    font-family: "Silkscreen", ui-monospace, monospace;
+  }
+
+  .pixel-btn-pri {
+    background-color: var(--or);
+    color: var(--ink-dark);
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    font-weight: 700;
+    box-shadow: 2px 2px 0 var(--ink);
+    transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+  }
+  .pixel-btn-pri:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .pixel-btn-pri:active:not(:disabled) {
+    transform: translate(1px, 1px);
+    box-shadow: 1px 1px 0 var(--ink);
+  }
+
+  .pixel-btn-sec {
+    background-color: var(--card);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    font-weight: 600;
+    transition: background-color 0.12s ease, transform 0.08s ease;
+  }
+  .pixel-btn-sec:hover:not(:disabled) {
+    background-color: var(--soft);
+  }
+
+  .pixel-select {
+    background-color: var(--bg);
+    color: var(--ink);
+    border: 2px solid var(--line);
+    border-radius: 6px;
+    outline: none;
+    transition: border-color 0.12s ease;
+  }
+  .pixel-select:hover,
+  .pixel-select:focus {
+    border-color: var(--ink);
+  }
+}
+
+@keyframes pixel-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.25; }
+}
+
+.pixel-blink {
+  animation: pixel-blink 1s steps(1) infinite;
 }
 
 .studio-range {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
-  border-radius: 999px;
-  background: #252d47;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--line);
+  border: 1px solid rgba(241, 241, 247, 0.35);
   outline: none;
 }
 
@@ -39,8 +162,19 @@
   appearance: none;
   width: 14px;
   height: 14px;
-  border-radius: 999px;
-  background: #ff6b2b;
+  border-radius: 2px;
+  background: var(--or);
   cursor: pointer;
-  border: 2px solid #0a0c14;
+  border: 2px solid var(--ink-dark);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.studio-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--or);
+  cursor: pointer;
+  border: 2px solid var(--ink-dark);
+  box-shadow: 1px 1px 0 var(--ink);
 }

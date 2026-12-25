@@ -171,7 +171,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0C14] text-slate-100">
+    <div className="min-h-screen bg-[#0E0F26] text-[#F1F1F7]">
       <TopBar
         catalog={catalog}
         health={health}
@@ -192,7 +192,7 @@ export default function App() {
 
       <main className="mx-auto max-w-[1600px] px-4 py-6">
         {error && (
-          <div className="mb-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          <div className="mb-4 rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-4 py-3 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]">
             {error}
           </div>
         )}
@@ -216,7 +216,7 @@ export default function App() {
               />
               <button
                 onClick={() => setProject(null)}
-                className="text-xs text-slate-400 underline-offset-4 hover:text-white hover:underline"
+                className="pixel-btn-sec px-4 py-1.5 text-xs"
               >
                 + Upload another video
               </button>
