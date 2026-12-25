@@ -239,7 +239,23 @@ const CHECKPOINTS: CheckpointRecord[] = [
         badge: "FROM CP1",
       },
       {
-        text: "Tune custom emotion-scoring logic on top of Sarvam Prism & local DSP prosody",
+        text: "Optimise the studio properly for mobile webview (touch layout, drawers & player)",
+        status: "open",
+      },
+      {
+        text: "Add audio trimming controls (cut dead air, intros/outros & per-line edges)",
+        status: "open",
+      },
+      {
+        text: "Better audio length management (smarter slot fitting, pauses & pacing alignment)",
+        status: "open",
+      },
+      {
+        text: "Core pipeline improvements for cleaner timing, stability & voice consistency",
+        status: "open",
+      },
+      {
+        text: "Search for a lightweight model—or train one from scratch on past data—to judge voice emotion properly",
         status: "open",
       },
       {
