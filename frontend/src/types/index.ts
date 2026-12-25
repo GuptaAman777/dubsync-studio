@@ -160,6 +160,7 @@ export interface LedgerSummary {
 export interface HealthInfo {
   status: string;
   dry_run: boolean;
+  public_demo_mode?: boolean;
   models: {
     stt: string;
     llm: string;
@@ -203,6 +204,7 @@ export interface BugTicket {
 export interface AppSettings {
   has_api_key: boolean;
   api_key_hint: string;
+  public_demo_mode?: boolean;
   dry_run: boolean;
   max_live_api_calls: number;
   sarvam_base_url: string;

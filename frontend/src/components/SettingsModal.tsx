@@ -154,6 +154,12 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
             </div>
           )}
 
+          {settings?.public_demo_mode && (
+            <div className="rounded-[6px] border-2 border-[#6FD39C] bg-[#13262B] px-3 py-2 text-xs text-[#6FD39C]">
+              <strong>Public Demo Mode:</strong> Running safely in <code>DRY_RUN=true</code> (0 credits). Settings are read-only on this hosted instance.
+            </div>
+          )}
+
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#A6A9C8]">
               <Loader2 className="h-4 w-4 animate-spin text-[#E96C2F]" />
@@ -454,7 +460,7 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
           </button>
           <button
             type="submit"
-            disabled={loading || saving}
+            disabled={loading || saving || Boolean(settings?.public_demo_mode)}
             className="pixel-btn-pri flex items-center gap-1.5 px-5 py-1.5 text-xs disabled:opacity-50"
           >
             {saving ? (

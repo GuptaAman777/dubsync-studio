@@ -148,6 +148,7 @@ class Settings(BaseSettings):
     )
 
     dry_run: bool = Field(default=True, alias="DRY_RUN")
+    public_demo_mode: bool = Field(default=False, alias="PUBLIC_DEMO_MODE")
     sarvam_api_key: str = Field(default="", alias="SARVAM_API_KEY")
     max_live_api_calls: int = Field(default=25, alias="MAX_LIVE_API_CALLS")
 
@@ -229,5 +230,7 @@ def sanitize_secret(text: str, secret: str) -> str:
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     settings = Settings()
+    if settings.public_demo_mode:
+        settings.dry_run = True
     settings.ensure_dirs()
     return settings

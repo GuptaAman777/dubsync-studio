@@ -16,6 +16,7 @@ import aiosqlite
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend.adapters.sarvam_tts import format_tagged_text
@@ -200,6 +201,7 @@ async def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "dry_run": settings.dry_run,
+        "public_demo_mode": settings.public_demo_mode,
         "models": {
             "stt": settings.sarvam_stt_model,
             "llm": settings.sarvam_llm_model,
@@ -656,8 +658,9 @@ async def _build_settings_response() -> Dict[str, Any]:
     exports_b = _dir_size_bytes(settings.exports_dir)
     db_b = _dir_size_bytes(settings.db_path)
     return {
-        "has_api_key": has_key,
-        "api_key_hint": _mask_api_key(key),
+        "has_api_key": False if settings.public_demo_mode else has_key,
+        "api_key_hint": "" if settings.public_demo_mode else _mask_api_key(key),
+        "public_demo_mode": settings.public_demo_mode,
         "dry_run": settings.dry_run,
         "max_live_api_calls": settings.max_live_api_calls,
         "sarvam_base_url": settings.sarvam_base_url,
@@ -692,9 +695,38 @@ async def get_app_settings() -> Dict[str, Any]:
     return await _build_settings_response()
 
 
+# ---------------------------------------------------------------------------
+# Serve built React + Vite frontend (single-container production deployment)
+# ---------------------------------------------------------------------------
+
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if _FRONTEND_DIST.is_dir():
+    _assets_dir = _FRONTEND_DIST / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> FileResponse:
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found.")
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if (
+            full_path
+            and candidate.is_file()
+            and str(candidate).startswith(str(_FRONTEND_DIST.resolve()))
+        ):
+            return FileResponse(candidate)
+        return FileResponse(_FRONTEND_DIST / "index.html")
+
+
 @app.put("/api/settings")
 async def update_app_settings(body: SettingsUpdateRequest) -> Dict[str, Any]:
     settings = get_settings()
+    if settings.public_demo_mode:
+        raise HTTPException(
+            status_code=403,
+            detail="Settings are read-only in public demo mode (DRY_RUN locked).",
+        )
     env_path = settings.project_root / ".env"
     updates: Dict[str, str] = {}
 
@@ -741,3 +773,27 @@ async def update_app_settings(body: SettingsUpdateRequest) -> Dict[str, Any]:
         get_settings.cache_clear()
 
     return await _build_settings_response()
+
+
+# ---------------------------------------------------------------------------
+# Serve built React + Vite frontend (single-container production deployment)
+# ---------------------------------------------------------------------------
+
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if _FRONTEND_DIST.is_dir():
+    _assets_dir = _FRONTEND_DIST / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> FileResponse:
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found.")
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if (
+            full_path
+            and candidate.is_file()
+            and str(candidate).startswith(str(_FRONTEND_DIST.resolve()))
+        ):
+            return FileResponse(candidate)
+        return FileResponse(_FRONTEND_DIST / "index.html")
