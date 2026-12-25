@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
-import { ApiError, api, type UploadProgress } from "./api/client";
+import { ApiError, api, type SampleVideoInfo, type UploadProgress } from "./api/client";
 import { useI18n } from "./i18n";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
 import { ContentStudioCard, type ContentStudioRunOptions } from "./components/ContentStudioCard";
@@ -9,6 +9,7 @@ import { DubConfigBar } from "./components/DubConfigBar";
 import { ExportModal } from "./components/ExportModal";
 import { FlagQuirkModal } from "./components/FlagQuirkModal";
 import { Footer } from "./components/Footer";
+import { LiveTonePanel } from "./components/LiveTonePanel";
 import { ProjectTabBar, type TabItem, type TabLayout } from "./components/ProjectTabBar";
 import { SegmentTimeline } from "./components/SegmentTimeline";
 import { SettingsModal } from "./components/SettingsModal";
@@ -107,6 +108,8 @@ export default function App() {
 
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
+  const [sampleVideo, setSampleVideo] = useState<SampleVideoInfo | null>(null);
+  const [loadingSample, setLoadingSample] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [seekMs, setSeekMs] = useState<number | null>(null);
@@ -127,6 +130,7 @@ export default function App() {
   } | null>(null);
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const metaReqIdRef = useRef(0);
+  const mixReqIdRef = useRef(0);
   const lastSyncedProjIdRef = useRef<string | null>(null);
   const projectsRef = useRef<Record<string, Project>>({});
   projectsRef.current = projectsById;
@@ -260,6 +264,7 @@ export default function App() {
   useEffect(() => {
     void refreshCatalog();
     void refreshMeta();
+    api.getSampleVideo().then(setSampleVideo).catch(() => {});
   }, [refreshCatalog, refreshMeta]);
 
   // Retry loading catalog if initial request failed during a server restart
@@ -661,6 +666,36 @@ export default function App() {
     }
   };
 
+  const handleUseSampleVideo = async () => {
+    const targetTabId = activeTabObj?.id;
+    setError(null);
+    setLoadingSample(true);
+    try {
+      const proj = await api.useSampleVideo({
+        target_language: targetLang,
+        localization_style: dubStyle,
+        default_speaker_id: speakerId,
+        default_tts_model: ttsModel,
+      });
+      setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
+      setTabs((prev) => {
+        if (targetTabId && prev.some((t) => t.id === targetTabId)) {
+          return prev.map((t) =>
+            t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
+          );
+        }
+        return [...prev, { id: `proj_${proj.id}`, kind: "project", projectId: proj.id }];
+      });
+      if (targetTabId) setActiveTabId(targetTabId);
+      setPlayheadMs(0);
+      await refreshMeta();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load sample video");
+    } finally {
+      setLoadingSample(false);
+    }
+  };
+
   const handleTrim = async (startMs: number, endMs: number) => {
     if (!project) return;
     setError(null);
@@ -765,16 +800,21 @@ export default function App() {
       eq_match_strength: number;
       vocal_suppress_bed: boolean;
       dynamic_ducking: boolean;
+      skip_video_mux?: boolean;
     }
   ) => {
     if (!project) return;
+    const reqId = ++mixReqIdRef.current;
     const updated = await api.exportProject(project.id, {
       original_duck_volume: duckVolume,
       srt_mode: srtMode,
       ...(mastering ?? {}),
     });
+    if (reqId !== mixReqIdRef.current) return;
     setProjectsById((prev) => ({ ...prev, [updated.id]: updated }));
-    await refreshMeta();
+    if (!mastering?.skip_video_mux) {
+      await refreshMeta();
+    }
   };
 
   const handleFlagSubmit = async (payload: {
@@ -901,7 +941,10 @@ export default function App() {
             ttsModel={ttsModel}
             uploading={uploading}
             uploadProgress={uploadProgress}
+            sampleVideo={sampleVideo}
+            loadingSample={loadingSample}
             onUpload={handleUpload}
+            onUseSample={handleUseSampleVideo}
             onStartDub={handleStartDub}
             onOpenProject={handleOpenProject}
             onDeleteProject={(id) =>
@@ -943,6 +986,11 @@ export default function App() {
                 onSeekHandled={() => setSeekMs(null)}
                 onTimeUpdateMs={setPlayheadMs}
                 activeSegment={activeSegment}
+              />
+              <LiveTonePanel
+                key={`tone_${project.id}`}
+                project={project}
+                onApplyLive={handleRebuildExport}
               />
               <div className="flex flex-wrap items-center gap-2">
                 <button

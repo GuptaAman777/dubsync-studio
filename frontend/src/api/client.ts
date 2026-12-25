@@ -38,6 +38,16 @@ function formatErrorDetail(detail: unknown): string {
   return JSON.stringify(detail);
 }
 
+export interface SampleVideoInfo {
+  available: boolean;
+  title?: string;
+  filename?: string;
+  size_bytes?: number;
+  duration_sec?: number;
+  width?: number;
+  height?: number;
+}
+
 export interface UploadProgress {
   fileName: string;
   loaded: number;
@@ -85,6 +95,18 @@ export const api = {
     req<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
   heartbeatSession: () =>
     req<{ ok: boolean }>("/api/session/heartbeat", { method: "POST" }),
+  getSampleVideo: () => req<SampleVideoInfo>("/api/sample-video"),
+  useSampleVideo: (opts: {
+    target_language: string;
+    localization_style: string;
+    default_speaker_id: string;
+    default_tts_model?: string;
+  }) =>
+    req<Project>("/api/projects/use-sample", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts),
+    }),
   uploadVideo: (
     file: File,
     opts: {
@@ -271,6 +293,7 @@ export const api = {
       eq_match_strength?: number;
       vocal_suppress_bed?: boolean;
       dynamic_ducking?: boolean;
+      skip_video_mux?: boolean;
     }
   ) =>
     req<Project>(`/api/projects/${projectId}/export`, {
@@ -297,6 +320,14 @@ export const api = {
       method: "POST",
     }),
   getSettings: () => req<AppSettings>("/api/settings"),
+  unlockApiCap: (password: string, max_live_api_calls?: number) =>
+    req<AppSettings>("/api/settings/unlock-cap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password, max_live_api_calls }),
+    }),
+  lockApiCap: () =>
+    req<AppSettings>("/api/settings/lock-cap", { method: "POST" }),
   updateSettings: (payload: SettingsUpdatePayload) =>
     req<AppSettings>("/api/settings", {
       method: "PUT",

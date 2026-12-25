@@ -456,3 +456,113 @@ async def test_shared_key_demo_mode_and_session_end_wipe(
         assert rem_b[0] == 0
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_sample_video_isolated_per_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.main import SAMPLE_VIDEO_PATH
+
+    if not SAMPLE_VIDEO_PATH.is_file():
+        pytest.skip("Sample test video not bundled")
+
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SESSION_SECRET", "sample-test-secret-0123456789abcdef0123456789")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://testserver") as a, \
+               AsyncClient(transport=transport, base_url="https://testserver") as b:
+        info = await a.get("/api/sample-video")
+        assert info.status_code == 200
+        assert info.json()["available"] is True
+        assert info.json()["duration_sec"] > 60
+
+        r_use = await a.post(
+            "/api/projects/use-sample",
+            json={"target_language": "hi-IN", "localization_style": "hinglish_creator"},
+        )
+        assert r_use.status_code == 200
+        pid = r_use.json()["id"]
+        assert (await a.get(f"/api/projects/{pid}")).status_code == 200
+        assert (await b.get(f"/api/projects/{pid}")).status_code == 404
+
+        assert (await a.post("/api/session/wipe")).status_code == 200
+        assert (await a.get(f"/api/projects/{pid}")).status_code == 404
+        assert SAMPLE_VIDEO_PATH.is_file()
+
+    get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_admin_cap_password_unlock_isolation_and_rate_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.main import _unlock_failures
+
+    _unlock_failures.clear()
+    admin_pw = "super_strong_test_admin_pw_0123456789"
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+    monkeypatch.setenv("PUBLIC_DEMO_SHARED_KEY", "true")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("SARVAM_API_KEY", "sk_host_live_test_key_5555")
+    monkeypatch.setenv("MAX_LIVE_API_CALLS", "100")
+    monkeypatch.setenv("ADMIN_CAP_PASSWORD", admin_pw)
+    monkeypatch.setenv("SESSION_SECRET", "admin-cap-test-secret-0123456789abcdef012345")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://testserver") as admin, \
+               AsyncClient(transport=transport, base_url="https://testserver") as guest:
+        sa = (await admin.get("/api/settings")).json()
+        assert sa["cap_unlocked"] is False
+        assert sa["has_admin_cap_password"] is True
+        assert admin_pw not in str(sa)
+
+        # Guest cannot raise cap without password
+        assert (await guest.put("/api/settings", json={"max_live_api_calls": 5000})).json()["max_live_api_calls"] == 100
+
+        # Admin unlocks with valid password -> can raise cap arbitrarily (even 10000 or set 0)
+        ru = await admin.post("/api/settings/unlock-cap", json={"password": admin_pw})
+        assert ru.status_code == 200 and ru.json()["cap_unlocked"] is True
+        assert admin_pw not in ru.text
+        r_high = await admin.put("/api/settings", json={"max_live_api_calls": 25000})
+        assert r_high.status_code == 200 and r_high.json()["max_live_api_calls"] == 25000
+        assert (await admin.get("/api/health")).json()["ledger"]["max_live_calls"] == 25000
+
+        # Zero hard-lock also persists properly when unlocked
+        r_zero = await admin.put("/api/settings", json={"max_live_api_calls": 0})
+        assert r_zero.status_code == 200 and r_zero.json()["max_live_api_calls"] == 0
+        assert (await admin.get("/api/health")).json()["ledger"]["max_live_calls"] == 0
+
+        # Admin raises to 5000 then clicks Lock -> re-locked and clamped back to 100
+        assert (await admin.put("/api/settings", json={"max_live_api_calls": 5000})).json()["max_live_api_calls"] == 5000
+        r_lock = await admin.post("/api/settings/lock-cap")
+        assert r_lock.status_code == 200
+        assert r_lock.json()["cap_unlocked"] is False
+        assert r_lock.json()["max_live_api_calls"] == 100
+        assert (await admin.put("/api/settings", json={"max_live_api_calls": 5000})).json()["max_live_api_calls"] == 100
+
+        # Guest stays strictly locked & capped at 100
+        sg = (await guest.get("/api/settings")).json()
+        assert sg["cap_unlocked"] is False and sg["max_live_api_calls"] == 100
+
+        # 5 wrong attempts trigger 429 rate limit
+        for _ in range(5):
+            r_bad = await guest.post("/api/settings/unlock-cap", json={"password": "wrong"})
+            assert r_bad.status_code == 403
+        r_rl = await guest.post("/api/settings/unlock-cap", json={"password": admin_pw})
+        assert r_rl.status_code == 429
+
+    _unlock_failures.clear()
+    get_settings.cache_clear()

@@ -189,6 +189,7 @@ class ExportRequest(BaseModel):
     eq_match_strength: float = Field(default=0.90, ge=0.0, le=1.0)
     vocal_suppress_bed: bool = True
     dynamic_ducking: bool = True
+    skip_video_mux: bool = False
 
 
 class TrimVideoRequest(BaseModel):

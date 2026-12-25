@@ -163,6 +163,15 @@ async def mark_session_ended(db_path: Path, settings: Settings, owner_id: str) -
     return True
 
 
+def verify_admin_cap_password(candidate: str, configured: str) -> bool:
+    """Constant-time password check using SHA-256 digests (avoids length/timing leaks)."""
+    if not configured or not candidate:
+        return False
+    cand_digest = hashlib.sha256(candidate.encode("utf-8")).digest()
+    conf_digest = hashlib.sha256(configured.encode("utf-8")).digest()
+    return hmac.compare_digest(cand_digest, conf_digest)
+
+
 async def upsert_user_session(
     db_path: Path,
     settings: Settings,
@@ -183,6 +192,7 @@ async def upsert_user_session(
     sarvam_llm_timeout_sec: Optional[float] = None,
     tts_max_concurrency: Optional[int] = None,
     enable_pro_streaming: Optional[bool] = None,
+    cap_unlocked: Optional[bool] = None,
 ) -> Dict[str, Any]:
     existing = await get_user_session_row(db_path, owner_id) or {}
     enc_key = existing.get("encrypted_api_key") or ""
@@ -204,8 +214,10 @@ async def upsert_user_session(
         next_dry = True
 
     base_cap = int(settings.max_live_api_calls or 25)
-    next_cap = int(existing.get("max_live_api_calls") or base_cap) if max_live_api_calls is None else int(max_live_api_calls)
-    if settings.public_demo_mode and not enc_key and has_shared_key:
+    existing_cap = existing.get("max_live_api_calls")
+    next_cap_unlocked = bool(existing.get("cap_unlocked", 0)) if cap_unlocked is None else bool(cap_unlocked)
+    next_cap = int(base_cap if existing_cap is None else existing_cap) if max_live_api_calls is None else int(max_live_api_calls)
+    if settings.public_demo_mode and not enc_key and has_shared_key and not next_cap_unlocked:
         next_cap = min(next_cap, base_cap)
     next_stt = sarvam_stt_model or existing.get("sarvam_stt_model") or settings.sarvam_stt_model
     next_trans = sarvam_translate_model or existing.get("sarvam_translate_model") or settings.sarvam_translate_model
@@ -228,8 +240,8 @@ async def upsert_user_session(
                 sarvam_stt_model, sarvam_translate_model, sarvam_emotion_engine,
                 sarvam_llm_model, sarvam_tts_baseline_model, enabled_tts_models,
                 sarvam_tts_timeout_sec, sarvam_stt_timeout_sec, sarvam_llm_timeout_sec,
-                tts_max_concurrency, enable_pro_streaming, last_seen_at, ended_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                tts_max_concurrency, enable_pro_streaming, cap_unlocked, last_seen_at, ended_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(owner_id) DO UPDATE SET
                 encrypted_api_key=excluded.encrypted_api_key,
                 api_key_hint=excluded.api_key_hint,
@@ -246,6 +258,7 @@ async def upsert_user_session(
                 sarvam_llm_timeout_sec=excluded.sarvam_llm_timeout_sec,
                 tts_max_concurrency=excluded.tts_max_concurrency,
                 enable_pro_streaming=excluded.enable_pro_streaming,
+                cap_unlocked=excluded.cap_unlocked,
                 last_seen_at=excluded.last_seen_at,
                 ended_at=NULL,
                 updated_at=excluded.updated_at
@@ -267,6 +280,7 @@ async def upsert_user_session(
                 next_llm_to,
                 next_conc,
                 1 if next_stream else 0,
+                1 if next_cap_unlocked else 0,
                 now,
                 now,
             ),
@@ -298,8 +312,9 @@ async def resolve_effective_settings(base: Settings, owner_id: str) -> Settings:
             want_dry = True if not shared_key else bool(base.dry_run)
         effective_dry = True if not has_effective_key else want_dry
         base_cap = int(base.max_live_api_calls or 25)
-        row_cap = int(row["max_live_api_calls"]) if row and row.get("max_live_api_calls") else base_cap
-        effective_cap = row_cap if has_user_key else min(row_cap, base_cap)
+        is_cap_unlocked = bool((row or {}).get("cap_unlocked", 0))
+        row_cap = int(row["max_live_api_calls"]) if row and row.get("max_live_api_calls") is not None else base_cap
+        effective_cap = row_cap if (has_user_key or is_cap_unlocked) else min(row_cap, base_cap)
         return base.model_copy(
             update={
                 "sarvam_api_key": effective_key,

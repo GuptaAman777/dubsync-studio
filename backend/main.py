@@ -8,6 +8,8 @@ import logging
 import mimetypes
 import os
 import re
+import shutil
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -64,6 +66,7 @@ from backend.core.security import (
     resolve_effective_settings,
     touch_user_session,
     upsert_user_session,
+    verify_admin_cap_password,
 )
 from backend.db.database import init_db, open_db
 from backend.db.models import (
@@ -81,6 +84,10 @@ from backend.export.feedback_exporter import (
 )
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
+SAMPLE_VIDEO_PATH = Path(__file__).resolve().parent / "static" / "sample_test_video.mp4"
+SAMPLE_VIDEO_TITLE = "Andrew Bond — Sample Test Reel"
+SAMPLE_VIDEO_FILENAME = "Andrew_Bond_-_Video_by_itsandrewbond.mp4"
+_sample_meta_cache: Optional[Dict[str, Any]] = None
 _FFMPEG_SEM = asyncio.Semaphore(3)
 logger = logging.getLogger("dubsync.api")
 if not logging.getLogger().handlers:
@@ -447,6 +454,117 @@ async def list_projects(request: Request) -> List[Dict[str, Any]]:
             (owner_id,),
         )
         return [dict(r) for r in await cur.fetchall()]
+
+
+class UseSampleRequest(BaseModel):
+    target_language: str = "hi-IN"
+    localization_style: str = "hinglish_creator"
+    default_speaker_id: str = ""
+    default_tts_model: str = ""
+
+
+async def _get_sample_video_meta() -> Dict[str, Any]:
+    global _sample_meta_cache
+    if not SAMPLE_VIDEO_PATH.is_file():
+        return {"available": False}
+    if _sample_meta_cache is not None:
+        return _sample_meta_cache
+    try:
+        async with _FFMPEG_SEM:
+            meta = await probe_video(SAMPLE_VIDEO_PATH)
+        _sample_meta_cache = {
+            "available": True,
+            "title": SAMPLE_VIDEO_TITLE,
+            "filename": SAMPLE_VIDEO_FILENAME,
+            "size_bytes": SAMPLE_VIDEO_PATH.stat().st_size,
+            "duration_sec": round(meta["duration_ms"] / 1000.0, 1),
+            "duration_ms": meta["duration_ms"],
+            "width": meta["width"],
+            "height": meta["height"],
+            "fps": meta["fps"],
+            "audio_sample_rate": meta["audio_sample_rate"],
+        }
+        return _sample_meta_cache
+    except Exception:
+        return {"available": False}
+
+
+@app.get("/api/sample-video")
+async def get_sample_video_info() -> Dict[str, Any]:
+    return await _get_sample_video_meta()
+
+
+@app.get("/api/sample-video/download")
+async def download_sample_video() -> FileResponse:
+    if not SAMPLE_VIDEO_PATH.is_file():
+        raise HTTPException(status_code=404, detail="Sample test video is not bundled.")
+    return FileResponse(
+        SAMPLE_VIDEO_PATH,
+        media_type="video/mp4",
+        filename=SAMPLE_VIDEO_FILENAME,
+    )
+
+
+@app.post("/api/projects/use-sample")
+async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str, Any]:
+    """Clone the bundled sample test video into the caller's isolated session."""
+    owner_id = _owner_id(request)
+    settings = get_settings()
+    info = await _get_sample_video_meta()
+    if not info.get("available"):
+        raise HTTPException(status_code=404, detail="Sample test video is not bundled.")
+
+    speaker = body.default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(body.target_language, "rehan_hi_social")
+    eff = await resolve_effective_settings(settings, owner_id)
+    try:
+        resolved_model = resolve_tts_model_for_speaker(
+            speaker,
+            target="beta",
+            model_override=body.default_tts_model or None,
+            beta_model=eff.sarvam_tts_beta_model,
+            baseline_model=eff.sarvam_tts_baseline_model,
+            enabled_models=eff.enabled_tts_models_list,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    project_id = new_project_id()
+    video_path = settings.uploads_dir / f"{project_id}.mp4"
+    try:
+        await asyncio.to_thread(shutil.copy2, SAMPLE_VIDEO_PATH, video_path)
+    except OSError as exc:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"Failed to load sample video: {exc}")
+
+    now = datetime.now(timezone.utc).isoformat()
+    async with open_db(settings.db_path) as db:
+        await db.execute(
+            """
+            INSERT INTO projects (
+                id, owner_id, title, original_video_path, duration_ms, width, height, fps,
+                audio_sample_rate, source_language, target_language, localization_style,
+                default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
+            """,
+            (
+                project_id,
+                owner_id,
+                SAMPLE_VIDEO_TITLE,
+                str(video_path),
+                info["duration_ms"],
+                info["width"],
+                info["height"],
+                info["fps"],
+                info["audio_sample_rate"],
+                body.target_language,
+                body.localization_style,
+                speaker,
+                resolved_model,
+                now,
+            ),
+        )
+        await db.commit()
+    return await _serialize_project(project_id, owner_id)
 
 
 @app.post("/api/projects/upload")
@@ -915,6 +1033,7 @@ async def rebuild_export(
             eq_match_strength=body.eq_match_strength,
             vocal_suppress_bed=body.vocal_suppress_bed,
             dynamic_ducking=body.dynamic_ducking,
+            skip_video_mux=body.skip_video_mux,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
@@ -1169,7 +1288,7 @@ class SettingsUpdateRequest(BaseModel):
     sarvam_api_key: Optional[str] = None
     clear_api_key: bool = False
     dry_run: Optional[bool] = None
-    max_live_api_calls: Optional[int] = Field(default=None, ge=0, le=500)
+    max_live_api_calls: Optional[int] = Field(default=None, ge=0, le=1_000_000)
     sarvam_stt_model: Optional[str] = None
     sarvam_translate_model: Optional[str] = None
     sarvam_emotion_engine: Optional[str] = None
@@ -1185,6 +1304,34 @@ class SettingsUpdateRequest(BaseModel):
     max_upload_mb: Optional[int] = Field(default=None, ge=0, le=10000)
     max_video_duration_sec: Optional[int] = Field(default=None, ge=0, le=86400)
     session_ttl_hours: Optional[int] = Field(default=None, ge=0, le=8760)
+
+
+class UnlockCapRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=256)
+    max_live_api_calls: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+
+
+_UNLOCK_MAX_FAILS = 5
+_UNLOCK_WINDOW_SEC = 900.0  # 15 minutes
+_unlock_failures: Dict[str, List[float]] = {}
+
+
+def _check_unlock_rate_limit(key: str) -> None:
+    now = time.monotonic()
+    recent = [t for t in _unlock_failures.get(key, []) if now - t < _UNLOCK_WINDOW_SEC]
+    _unlock_failures[key] = recent
+    if len(recent) >= _UNLOCK_MAX_FAILS:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many invalid password attempts. Please wait 15 minutes and try again.",
+        )
+
+
+def _record_unlock_failure(key: str) -> None:
+    now = time.monotonic()
+    recent = [t for t in _unlock_failures.get(key, []) if now - t < _UNLOCK_WINDOW_SEC]
+    recent.append(now)
+    _unlock_failures[key] = recent
 
 
 def _dir_size_bytes(path: Path) -> int:
@@ -1274,6 +1421,8 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "has_api_key": has_key,
         "api_key_hint": "HOSTED" if using_shared_key else mask_api_key(key),
         "using_shared_key": using_shared_key,
+        "cap_unlocked": bool((row or {}).get("cap_unlocked", 0)) if base.public_demo_mode else True,
+        "has_admin_cap_password": bool(base.admin_cap_password),
         "public_demo_mode": base.public_demo_mode,
         "dry_run": eff.dry_run,
         "max_live_api_calls": eff.max_live_api_calls,
@@ -1309,6 +1458,58 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
 @app.get("/api/settings")
 async def get_app_settings(request: Request) -> Dict[str, Any]:
     return await _build_settings_response(_owner_id(request))
+
+
+@app.post("/api/settings/unlock-cap")
+async def unlock_api_calls_cap(body: UnlockCapRequest, request: Request) -> Dict[str, Any]:
+    """Unlock custom max_live_api_calls for ONLY the caller's session via ADMIN_CAP_PASSWORD."""
+    base = get_settings()
+    if not base.admin_cap_password:
+        raise HTTPException(status_code=403, detail="Admin cap password is not configured on this server.")
+    owner_id = _owner_id(request)
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    client_ip = fwd or (request.client.host if request.client else "unknown")
+    rate_keys = (f"ip:{client_ip}", f"owner:{owner_id}")
+    for rk in rate_keys:
+        _check_unlock_rate_limit(rk)
+
+    if not verify_admin_cap_password(body.password, base.admin_cap_password):
+        for rk in rate_keys:
+            _record_unlock_failure(rk)
+        raise HTTPException(status_code=403, detail="Invalid admin password.")
+
+    for rk in rate_keys:
+        _unlock_failures.pop(rk, None)
+
+    if base.public_demo_mode:
+        await upsert_user_session(
+            base.db_path,
+            base,
+            owner_id,
+            cap_unlocked=True,
+            max_live_api_calls=body.max_live_api_calls,
+        )
+    elif body.max_live_api_calls is not None:
+        env_path = base.project_root / ".env"
+        _write_env_updates(env_path, {"MAX_LIVE_API_CALLS": str(int(body.max_live_api_calls))})
+        os.environ["MAX_LIVE_API_CALLS"] = str(int(body.max_live_api_calls))
+        get_settings.cache_clear()
+    return await _build_settings_response(owner_id)
+
+
+@app.post("/api/settings/lock-cap")
+async def lock_api_calls_cap(request: Request) -> Dict[str, Any]:
+    """Re-lock the caller's session back to the server's default max_live_api_calls cap."""
+    base = get_settings()
+    owner_id = _owner_id(request)
+    if base.public_demo_mode:
+        await upsert_user_session(
+            base.db_path,
+            base,
+            owner_id,
+            cap_unlocked=False,
+        )
+    return await _build_settings_response(owner_id)
 
 
 @app.put("/api/settings")

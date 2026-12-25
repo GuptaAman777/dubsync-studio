@@ -414,6 +414,7 @@ class JobRunner:
         eq_match_strength: float = 0.90,
         vocal_suppress_bed: bool = True,
         dynamic_ducking: bool = True,
+        skip_video_mux: bool = False,
     ) -> Dict[str, Any]:
         """Rebuild master dubbed WAV, lossless MP4 mux, and SRT purely from cached audio (0 credits!)."""
         proj = await self._get_project(project_id)
@@ -466,8 +467,9 @@ class JobRunner:
             vocal_suppress_bed=vocal_suppress_bed,
             dynamic_ducking=dynamic_ducking,
         )
-        await mux_video_with_audio(Path(proj["original_video_path"]), master_wav, out_mp4)
-        export_srt(align_inputs, out_srt, mode=srt_mode)
+        if not skip_video_mux:
+            await mux_video_with_audio(Path(proj["original_video_path"]), master_wav, out_mp4)
+            export_srt(align_inputs, out_srt, mode=srt_mode)
 
         async with open_db(self.settings.db_path) as db:
             for t in timing_updates:
@@ -475,23 +477,38 @@ class JobRunner:
                     "UPDATE segments SET speed_factor_applied=?, timing_overflow_warning=? WHERE id=?",
                     (t["speed_factor_applied"], 1 if t["timing_overflow_warning"] else 0, t["id"]),
                 )
-            await db.execute(
-                """
-                UPDATE projects
-                SET dubbed_wav_path=?, exported_mp4_path=?, exported_srt_path=?, last_srt_mode=?,
-                    mix_qa_json=?, original_duck_volume=?
-                WHERE id=?
-                """,
-                (
-                    str(master_wav),
-                    str(out_mp4),
-                    str(out_srt),
-                    srt_mode,
-                    json.dumps(mix_qa, ensure_ascii=False),
-                    original_duck_volume,
-                    project_id,
-                ),
-            )
+            if skip_video_mux:
+                await db.execute(
+                    """
+                    UPDATE projects
+                    SET dubbed_wav_path=?, mix_qa_json=?, original_duck_volume=?
+                    WHERE id=?
+                    """,
+                    (
+                        str(master_wav),
+                        json.dumps(mix_qa, ensure_ascii=False),
+                        original_duck_volume,
+                        project_id,
+                    ),
+                )
+            else:
+                await db.execute(
+                    """
+                    UPDATE projects
+                    SET dubbed_wav_path=?, exported_mp4_path=?, exported_srt_path=?, last_srt_mode=?,
+                        mix_qa_json=?, original_duck_volume=?
+                    WHERE id=?
+                    """,
+                    (
+                        str(master_wav),
+                        str(out_mp4),
+                        str(out_srt),
+                        srt_mode,
+                        json.dumps(mix_qa, ensure_ascii=False),
+                        original_duck_volume,
+                        project_id,
+                    ),
+                )
             await db.commit()
 
         return {

@@ -366,6 +366,7 @@ class Settings(BaseSettings):
     dry_run: bool = Field(default=True, alias="DRY_RUN")
     public_demo_mode: bool = Field(default=False, alias="PUBLIC_DEMO_MODE")
     public_demo_shared_key: bool = Field(default=False, alias="PUBLIC_DEMO_SHARED_KEY")
+    admin_cap_password: str = Field(default="", alias="ADMIN_CAP_PASSWORD")
     sarvam_api_key: str = Field(default="", alias="SARVAM_API_KEY")
     max_live_api_calls: int = Field(default=25, alias="MAX_LIVE_API_CALLS")
 

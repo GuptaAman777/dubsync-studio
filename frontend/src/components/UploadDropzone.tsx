@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Clapperboard,
+  Download,
   Film,
   Loader2,
   Scissors,
@@ -11,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import type { UploadProgress } from "../api/client";
+import type { SampleVideoInfo, UploadProgress } from "../api/client";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
@@ -291,7 +292,10 @@ interface UploadDropzoneProps {
   ttsModel?: string;
   uploading: boolean;
   uploadProgress?: UploadProgress | null;
+  sampleVideo?: SampleVideoInfo | null;
+  loadingSample?: boolean;
   onUpload: (file: File) => void;
+  onUseSample?: () => void;
   onTrim?: (startMs: number, endMs: number) => Promise<void>;
   onStartDub: () => void;
   onOpenProject?: (id: string) => void;
@@ -328,7 +332,10 @@ export function UploadDropzone({
   ttsModel = "bulbul:v4-pro",
   uploading,
   uploadProgress = null,
+  sampleVideo = null,
+  loadingSample = false,
   onUpload,
+  onUseSample,
   onTrim,
   onStartDub,
   onOpenProject,
@@ -644,6 +651,40 @@ export function UploadDropzone({
                 <span>{t("drop.autoClean", { hours: limits.session_ttl_hours })}</span>
               )
             )}
+          </div>
+        )}
+
+        {!project && !uploading && sampleVideo?.available && onUseSample && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mt-4 flex flex-wrap items-center justify-center gap-2"
+          >
+            <button
+              type="button"
+              onClick={onUseSample}
+              disabled={loadingSample}
+              className="pixel-btn-sec inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold disabled:opacity-60"
+            >
+              {loadingSample ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFB053]" />
+              ) : (
+                <Film className="h-3.5 w-3.5 text-[#FFB053]" />
+              )}
+              <span>
+                {loadingSample
+                  ? "Loading sample reel..."
+                  : `Try Sample Video (${Math.round(sampleVideo.duration_sec ?? 0)}s · ${formatUploadBytes(sampleVideo.size_bytes ?? 0)})`}
+              </span>
+            </button>
+            <a
+              href="/api/sample-video/download"
+              download={sampleVideo.filename || "sample_test_video.mp4"}
+              title="Download sample video to test drag-and-drop upload speed"
+              className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#2A2D55] bg-[#0E0F26] px-3 py-2 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download
+            </a>
           </div>
         )}
 

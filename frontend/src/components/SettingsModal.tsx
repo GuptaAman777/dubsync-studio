@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, PanelLeft, PanelTop, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, Lock, PanelLeft, PanelTop, Trash2, Unlock, X } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
 import type { AppSettings } from "../types";
@@ -59,6 +59,10 @@ export function SettingsModal({
   const [sessionTtlHours, setSessionTtlHours] = useState(0);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [confirmClearKey, setConfirmClearKey] = useState(false);
+  const [capPassword, setCapPassword] = useState("");
+  const [showCapPassword, setShowCapPassword] = useState(false);
+  const [unlockingCap, setUnlockingCap] = useState(false);
+  const [capUnlockErr, setCapUnlockErr] = useState<string | null>(null);
 
   const hydrate = (s: AppSettings) => {
     setSettings(s);
@@ -173,6 +177,38 @@ export function SettingsModal({
       setError(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUnlockCap = async () => {
+    const pw = capPassword.trim();
+    if (!pw) return;
+    setCapUnlockErr(null);
+    setUnlockingCap(true);
+    try {
+      const updated = await api.unlockApiCap(pw);
+      hydrate(updated);
+      setCapPassword("");
+      setShowCapPassword(false);
+      onSaved(updated);
+    } catch (err) {
+      setCapUnlockErr(err instanceof Error ? err.message : "Invalid admin password");
+    } finally {
+      setUnlockingCap(false);
+    }
+  };
+
+  const handleLockCap = async () => {
+    setCapUnlockErr(null);
+    setUnlockingCap(true);
+    try {
+      const updated = await api.lockApiCap();
+      hydrate(updated);
+      onSaved(updated);
+    } catch (err) {
+      setCapUnlockErr(err instanceof Error ? err.message : "Failed to lock cap");
+    } finally {
+      setUnlockingCap(false);
     }
   };
 
@@ -401,14 +437,84 @@ export function SettingsModal({
                     <input
                       type="number"
                       min={0}
-                      max={settings?.using_shared_key ? settings.max_live_api_calls : 500}
-                      disabled={Boolean(settings?.using_shared_key)}
+                      max={settings?.using_shared_key && !settings?.cap_unlocked ? settings.max_live_api_calls : 1000000}
+                      disabled={Boolean(settings?.using_shared_key && !settings?.cap_unlocked)}
                       value={maxLiveCalls}
                       onChange={(e) => setMaxLiveCalls(Number(e.target.value))}
                       className="pixel-select w-full px-3 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
                     />
                   </label>
                 </div>
+
+                {settings?.using_shared_key && settings?.has_admin_cap_password && (
+                  <div className="space-y-2 border-t border-[#2A2D55] pt-3">
+                    {settings.cap_unlocked ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#6FD39C] bg-[#13262B] px-3 py-2 text-[11px] font-semibold text-[#6FD39C]">
+                        <div className="flex items-center gap-2">
+                          <Unlock className="h-3.5 w-3.5 shrink-0" />
+                          <span>Admin cap unlocked — set any limit above and click Save Settings.</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleLockCap()}
+                          disabled={unlockingCap}
+                          className="flex shrink-0 items-center gap-1 rounded-[4px] border border-[#6FD39C] bg-[#0E0F26] px-2.5 py-1 text-[11px] font-bold text-[#6FD39C] transition hover:bg-[#6FD39C] hover:text-[#131313] disabled:opacity-40"
+                        >
+                          {unlockingCap ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+                          Lock
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#A6A9C8]">
+                          <Lock className="h-3.5 w-3.5 text-[#FFB053]" />
+                          <span>Admin password to unlock custom API call limit</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <div className="relative flex-1">
+                            <input
+                              type={showCapPassword ? "text" : "password"}
+                              value={capPassword}
+                              onChange={(e) => {
+                                setCapPassword(e.target.value);
+                                if (capUnlockErr) setCapUnlockErr(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void handleUnlockCap();
+                                }
+                              }}
+                              autoComplete="off"
+                              placeholder="Enter admin password..."
+                              className="pixel-select w-full py-1.5 pl-3 pr-9 font-mono text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/60"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowCapPassword((v) => !v)}
+                              title={showCapPassword ? "Hide password" : "Show password"}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A6A9C8] hover:text-[#F1F1F7]"
+                            >
+                              {showCapPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleUnlockCap()}
+                            disabled={unlockingCap || !capPassword.trim()}
+                            className="flex shrink-0 items-center gap-1.5 rounded-[6px] border-2 border-[#FFB053] bg-[#3A2A12] px-3 py-1.5 text-xs font-bold text-[#FFB053] transition hover:bg-[#FFB053] hover:text-[#131313] disabled:opacity-40"
+                          >
+                            {unlockingCap ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unlock className="h-3.5 w-3.5" />}
+                            Unlock
+                          </button>
+                        </div>
+                        {capUnlockErr && (
+                          <div className="text-[11px] font-medium text-[#FF8A80]">{capUnlockErr}</div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </section>
 
               {/* 2. Sarvam Pipeline (clean, integrated — power knobs tucked into Advanced) */}

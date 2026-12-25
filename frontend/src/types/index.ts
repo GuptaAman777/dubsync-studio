@@ -304,6 +304,8 @@ export interface AppSettings {
   has_api_key: boolean;
   api_key_hint: string;
   using_shared_key?: boolean;
+  cap_unlocked?: boolean;
+  has_admin_cap_password?: boolean;
   public_demo_mode?: boolean;
   dry_run: boolean;
   max_live_api_calls: number;

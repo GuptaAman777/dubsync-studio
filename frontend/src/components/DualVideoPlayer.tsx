@@ -66,21 +66,44 @@ export function DualVideoPlayer({
 
   // Use pure dub-only stem when available so zero original audio leaks in Dubbed / Side-by-Side
   const dubTrackBase = project.dub_only_audio_url || project.dubbed_audio_url;
-  const dubVersion = project.segments.map((s) => s.beta_cache_key || "").join("_");
+  const segSig = project.segments.map((s) => (s.beta_cache_key || "").slice(0, 8)).join("");
+  const mixSig = [
+    project.mix_qa?.eq_match_strength ?? "",
+    project.mix_qa?.vocal_suppress_bed ? 1 : 0,
+    project.mix_qa?.dynamic_ducking ? 1 : 0,
+    project.original_duck_volume ?? "",
+    project.mix_qa?.loudness_gain_db ?? "",
+    project.mix_qa?.master_rms_dbfs ?? "",
+    project.mix_qa?.master_peak_dbfs ?? "",
+  ].join("-");
   const dubTrackSrc = dubTrackBase
-    ? `${dubTrackBase}?${new URLSearchParams({ v: dubVersion.slice(0, 96) }).toString()}`
+    ? `${dubTrackBase}?${new URLSearchParams({ v: `${mixSig}_${segSig}`.slice(0, 120) }).toString()}`
     : null;
 
-  // Preserve playback time & play/pause state across single-line re-dub updates
+  // Preserve exact playback time & play/pause state across live Tone/Mix changes & 1-line re-dubs
   useEffect(() => {
     const a = dubAudioRef.current;
     const v = videoRef.current;
     if (!a || !v || !dubTrackSrc) return;
-    wasPlayingBeforeReloadRef.current = !v.paused;
-    a.currentTime = v.currentTime;
-    if (wasPlayingBeforeReloadRef.current) {
-      a.play().catch(() => {});
+    const targetTime = v.currentTime;
+    const shouldPlay = !v.paused;
+    wasPlayingBeforeReloadRef.current = shouldPlay;
+    const syncAndResume = () => {
+      try {
+        a.currentTime = targetTime;
+      } catch {
+        // ignore seek before ready
+      }
+      if (shouldPlay) {
+        a.play().catch(() => {});
+      }
+    };
+    if (a.readyState >= 1) {
+      syncAndResume();
+      return;
     }
+    a.addEventListener("loadedmetadata", syncAndResume, { once: true });
+    return () => a.removeEventListener("loadedmetadata", syncAndResume);
   }, [dubTrackSrc]);
 
   // Lazily create Web Audio stereo panning graph only when needed (L/R split)
