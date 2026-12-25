@@ -360,13 +360,13 @@ export function DubConfigBar({
               headerBanner={
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-pixel text-[8px] uppercase text-[#A6A9C8]">
+                    <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
                       Gender Filter
                     </span>
                     <div
                       role="group"
                       aria-label="Filter dropdown voices by gender"
-                      className="inline-flex overflow-hidden rounded-[4px] border border-[#2A2D55] bg-[#0E0F26]"
+                      className="inline-flex overflow-hidden rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]"
                     >
                       {(
                         [
@@ -374,7 +374,7 @@ export function DubConfigBar({
                           { id: "Male", label: "Male" },
                           { id: "Female", label: "Female" },
                         ] as const
-                      ).map((g) => (
+                      ).map((g, gi) => (
                         <button
                           key={g.id}
                           type="button"
@@ -384,10 +384,12 @@ export function DubConfigBar({
                             handleGenderClick(g.id);
                           }}
                           aria-pressed={genderFilter === g.id}
-                          className={`font-pixel px-2 py-0.5 text-[8px] uppercase transition ${
+                          className={`px-3.5 py-1.5 text-xs font-bold transition ${
+                            gi > 0 ? "border-l border-[#2A2D55]" : ""
+                          } ${
                             genderFilter === g.id
                               ? "bg-[#E96C2F] text-[#131313]"
-                              : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                              : "text-[#A6A9C8] hover:bg-[#181A3A] hover:text-[#F1F1F7]"
                           }`}
                         >
                           {g.label}
@@ -438,14 +440,14 @@ export function DubConfigBar({
         )}
       </div>
 
-      {/* Dedicated visible Gender selector bar (impossible to miss, clean Sarvam pixel style) */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#2A2D55] pt-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-pixel text-[8.5px] uppercase text-[#A6A9C8]">Voice Gender:</span>
+      {/* Prominent Gender selector bar matching dropdown height & readability */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#2A2D55] pt-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-pixel text-[10px] uppercase text-[#A6A9C8]">Voice Gender</span>
           <div
             role="group"
             aria-label="Filter voices by gender"
-            className="inline-flex overflow-hidden rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26]"
+            className="inline-flex overflow-hidden rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]"
           >
             {(
               [
@@ -453,16 +455,18 @@ export function DubConfigBar({
                 { id: "Male", label: "Male" },
                 { id: "Female", label: "Female" },
               ] as const
-            ).map((g) => (
+            ).map((g, gi) => (
               <button
                 key={g.id}
                 type="button"
                 onClick={() => handleGenderClick(g.id)}
                 aria-pressed={genderFilter === g.id}
-                className={`font-pixel px-2.5 py-1 text-[8.5px] uppercase transition ${
+                className={`px-4 py-2 text-xs font-bold transition sm:px-5 ${
+                  gi > 0 ? "border-l-2 border-[#2A2D55]" : ""
+                } ${
                   genderFilter === g.id
                     ? "bg-[#E96C2F] text-[#131313]"
-                    : "text-[#A6A9C8] hover:bg-[#181A3A] hover:text-[#F1F1F7]"
+                    : "text-[#F1F1F7]/80 hover:bg-[#181A3A] hover:text-[#F1F1F7]"
                 }`}
               >
                 {g.label}
@@ -470,8 +474,9 @@ export function DubConfigBar({
             ))}
           </div>
         </div>
-        <span className="font-mono text-[10px] text-[#A6A9C8]">
-          {speakerOptions.length} matching voice{speakerOptions.length === 1 ? "" : "s"}
+        <span className="text-xs font-medium text-[#A6A9C8]">
+          <strong className="font-mono text-[#F1F1F7]">{speakerOptions.length}</strong> matching voice
+          {speakerOptions.length === 1 ? "" : "s"}
         </span>
       </div>
 

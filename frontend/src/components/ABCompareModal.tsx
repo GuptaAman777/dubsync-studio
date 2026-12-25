@@ -259,36 +259,36 @@ export function ABCompareModal({
           </div>
 
           {/* Step 3: Gender Filter + Voice Name */}
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-pixel text-[9px] uppercase text-[#FFB053]">3 · Voice</span>
-              <div
-                role="group"
-                aria-label="Filter compare voices by gender"
-                className="inline-flex overflow-hidden rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26]"
-              >
-                {(
-                  [
-                    { id: "all", label: "All" },
-                    { id: "Male", label: "Male" },
-                    { id: "Female", label: "Female" },
-                  ] as const
-                ).map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setGenderFilter(g.id)}
-                    aria-pressed={genderFilter === g.id}
-                    className={`font-pixel px-2.5 py-1 text-[8.5px] uppercase transition ${
-                      genderFilter === g.id
-                        ? "bg-[#E96C2F] text-[#131313]"
-                        : "text-[#A6A9C8] hover:bg-[#181A3A] hover:text-[#F1F1F7]"
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
+          <div className="space-y-2">
+            <span className="font-pixel text-[9px] uppercase text-[#FFB053]">
+              3 · Gender &amp; Voice
+            </span>
+            <div
+              role="group"
+              aria-label="Filter compare voices by gender"
+              className="grid grid-cols-3 gap-2"
+            >
+              {(
+                [
+                  { id: "all", label: "All Voices" },
+                  { id: "Male", label: "Male" },
+                  { id: "Female", label: "Female" },
+                ] as const
+              ).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setGenderFilter(g.id)}
+                  aria-pressed={genderFilter === g.id}
+                  className={`rounded-[4px] border-2 px-3 py-2 text-center text-xs font-bold transition ${
+                    genderFilter === g.id
+                      ? "border-[#E96C2F] bg-[#E96C2F] text-[#131313] shadow-[2px_2px_0_#F1F1F7]"
+                      : "border-[#2A2D55] bg-[#181A3A] text-[#F1F1F7]/80 hover:border-[#F1F1F7]/60 hover:text-[#F1F1F7]"
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
             </div>
             <PixelSelect
               ariaLabel="Compare Voice"
