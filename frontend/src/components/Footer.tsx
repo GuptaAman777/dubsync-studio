@@ -1,0 +1,47 @@
+export function Footer() {
+  return (
+    <footer className="mt-12 border-t-2 border-[#2A2D55] bg-[#131313] text-[#A6A9C8]">
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-5 py-6 text-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-[#F1F1F7]">
+            <strong>DubSync Studio</strong> — powered by{" "}
+            <span className="font-semibold text-[#FFB053]">Sarvam AI</span> (
+            <code>saaras:v4</code> · <code>sarvam-105b</code> ·{" "}
+            <code>bulbul:v4-pro</code> · <code>bulbul:v4-flash</code>).
+          </p>
+          <p>
+            UI design language inspired by and credited to the{" "}
+            <a
+              href="https://www.sarvam.ai/year-end-hackathon#tracks"
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-[#FBFAFA] underline decoration-[#E96C2F] underline-offset-4 hover:text-[#FFB053]"
+            >
+              Sarvam Year-End Hackathon
+            </a>
+            . Visual theme &amp; design credit belong to Sarvam.
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-3">
+          <a
+            href="https://github.com/GuptaAman777/dubsync-studio"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-full border border-[#2A2D55] px-3 py-1 font-semibold text-[#FBFAFA] transition hover:border-[#F1F1F7]"
+          >
+            GitHub
+          </a>
+          <a
+            href="https://www.sarvam.ai/year-end-hackathon#tracks"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-full border border-[#E96C2F]/60 px-3 py-1 font-semibold text-[#FFB053] transition hover:border-[#E96C2F]"
+          >
+            Sarvam Hackathon
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+}

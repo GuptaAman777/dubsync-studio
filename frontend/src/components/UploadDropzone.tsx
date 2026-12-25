@@ -16,24 +16,38 @@ const QUICK_STEPS = [
   {
     no: "STEP 1",
     title: "Upload your clip",
-    desc: "MP4, MOV, MKV or WebM. Audio is extracted locally via FFmpeg with zero credits spent.",
+    desc: "Drop any MP4, MOV, MKV or WebM. Audio is split locally via FFmpeg (0 credits).",
     bg: "#3133A3",
     icon: "upload" as const,
   },
   {
     no: "STEP 2",
-    title: "Direct every line",
-    desc: "Expand any segment, edit native script & tags, and re-dub only 1 line.",
+    title: "Fix just 1 line",
+    desc: "Open any segment, edit native script & emotion tags, and re-dub only that line.",
     bg: "#FFB053",
     icon: "mic" as const,
   },
   {
     no: "STEP 3",
-    title: "A/B & export lossless",
-    desc: "Compare against bulbul:v4-flash baseline, tune ducking %, and export MP4, WAV & SRT.",
+    title: "Compare & export",
+    desc: "Test Pro vs. Flash baseline, tune background ducking %, and download MP4, WAV & SRT.",
     bg: "#8196F8",
     icon: "film" as const,
   },
+];
+
+const TRACKER_DONE = [
+  "End-to-end dubbing flow: saaras:v4 → local DSP → sarvam-105b → bulbul:v4-pro",
+  "Single-line edit & re-dub + bulbul:v4-flash A/B compare (unchanged lines stay cached)",
+  "Persistent video tabs, collapsible timeline & lossless -c:v copy MP4 / WAV / SRT export",
+  "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + sanitized FEEDBACK.md",
+  "Encrypted per-user sessions & BYOK (Fernet AES + HMAC) live on Railway",
+];
+
+const TRACKER_NEXT = [
+  "Keep voice, tone & pacing consistent across longer videos",
+  "Auto-tighten Hindi/regional scripts to reduce 1.25× speed-up overflows",
+  "Build a custom emotion-judging algorithm (beyond simple audio heuristics)",
 ];
 
 interface UploadDropzoneProps {
@@ -69,9 +83,41 @@ export function UploadDropzone({
     PIPELINE_STEPS.length - 1,
     Math.floor((activePct / 100) * PIPELINE_STEPS.length)
   );
+  const totalItems = TRACKER_DONE.length + TRACKER_NEXT.length;
+  const donePct = Math.round((TRACKER_DONE.length / totalItems) * 100);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 py-4">
+    <div className="mx-auto max-w-5xl space-y-7 py-4">
+      {/* Clear Plain-English Hero / Problem -> Solution */}
+      {!project && (
+        <section className="space-y-3 text-center">
+          <div className="font-pixel inline-flex items-center gap-2 rounded-[4px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1 text-[10px] uppercase text-[#FFB053]">
+            <span className="inline-block h-2 w-2 bg-[#E96C2F]" />
+            CHECKPOINT 1 · AI VIDEO DUBBING STUDIO
+          </div>
+          <h2 className="mx-auto max-w-3xl text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#FBFAFA] sm:text-[32px]">
+            Dub your videos into 11 Indian languages without sounding robotic.
+          </h2>
+          <p className="mx-auto max-w-2xl text-sm leading-relaxed text-[#A6A9C8]">
+            Normal auto-dubbers kill your energy and make you redo the whole video for one bad
+            line. <strong className="text-[#F1F1F7]">DubSync Studio</strong> listens to your
+            original vibe, translates naturally, lets you re-dub just{" "}
+            <strong className="text-[#FFB053]">1 line</strong>, and exports lossless video.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
+            <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
+              Flat voice → <strong className="text-[#E96C2F]">bulbul:v4-pro tags</strong>
+            </span>
+            <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
+              Redo whole clip → <strong className="text-[#FFB053]">1-line re-dub</strong>
+            </span>
+            <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
+              Shared keys → <strong className="text-[#6FD39C]">encrypted private sessions</strong>
+            </span>
+          </div>
+        </section>
+      )}
+
       {/* Main Upload Card */}
       <div
         onDragOver={(e) => {
@@ -106,16 +152,14 @@ export function UploadDropzone({
           )}
         </div>
         <div className="font-pixel mb-2 text-[11px] uppercase text-[#FFB053]">
-          {project ? "READY TO DUB" : "SPECIAL TRACK · EARLY PREVIEW"}
+          {project ? "READY TO DUB" : "TRY IT · NO KEY NEEDED FOR DEMO"}
         </div>
-        <h2 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#F1F1F7]">
+        <h3 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#F1F1F7]">
           {project ? project.title : "Drop a creator video to start dubbing"}
-        </h2>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-[#A6A9C8]">
-          Supports MP4, MOV, MKV, and WebM. Powered by{" "}
-          <span className="font-medium text-[#F1F1F7]">saaras:v4</span> ·{" "}
-          <span className="font-medium text-[#F1F1F7]">sarvam-105b</span> ·{" "}
-          <span className="font-medium text-[#E96C2F]">bulbul:v4-pro</span>.
+        </h3>
+        <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#A6A9C8]">
+          Supports MP4, MOV, MKV, and WebM. Without your own API key, it runs safely in{" "}
+          <span className="font-medium text-[#6FD39C]">DRY RUN</span> mode (0 credits).
         </p>
 
         {project && (
@@ -199,7 +243,7 @@ export function UploadDropzone({
         </div>
       )}
 
-      {/* Saved Videos Library (reopen any project in its own tab) */}
+      {/* Saved Videos Library */}
       {!project && savedProjects.length > 0 && onOpenProject && (
         <section className="space-y-3">
           <div className="flex items-center gap-2.5">
@@ -257,7 +301,7 @@ export function UploadDropzone({
               How it works
             </h3>
             <p className="text-sm text-[#A6A9C8]">
-              Three quick steps from raw creator video to expressive multi-language dub.
+              Three simple steps from raw creator video to expressive dubbed clip.
             </p>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
@@ -276,6 +320,62 @@ export function UploadDropzone({
                 <p className="text-[13px] leading-relaxed text-[#A6A9C8]">{step.desc}</p>
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* Checkpoint 1 Build Tracker */}
+      {!project && (
+        <section className="pixel-card p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#2A2D55] pb-4">
+            <div>
+              <div className="font-pixel text-[10px] uppercase text-[#E96C2F]">
+                CHECKPOINT 1 · BUILD TRACKER
+              </div>
+              <h3 className="mt-0.5 text-lg font-semibold text-[#F1F1F7]">
+                What&apos;s done &amp; what&apos;s coming next
+              </h3>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="h-2.5 w-28 overflow-hidden rounded-[2px] border border-[#2A2D55] bg-[#0E0F26]">
+                <div className="h-full bg-[#6FD39C]" style={{ width: `${donePct}%` }} />
+              </div>
+              <span className="font-pixel text-[11px] text-[#6FD39C]">
+                {TRACKER_DONE.length}/{totalItems} DONE
+              </span>
+            </div>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            <div className="space-y-2.5">
+              <div className="font-pixel text-[10px] uppercase text-[#6FD39C]">
+                Added in Checkpoint 1
+              </div>
+              <ul className="space-y-2">
+                {TRACKER_DONE.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5 text-xs text-[#F1F1F7]">
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border border-[#131313] bg-[#6FD39C] text-[10px] font-bold text-[#131313]">
+                      ✓
+                    </span>
+                    <span className="leading-relaxed">{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                Next to Build
+              </div>
+              <ul className="space-y-2">
+                {TRACKER_NEXT.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5 text-xs text-[#A6A9C8]">
+                    <span className="mt-0.5 h-4 w-4 shrink-0 rounded-[2px] border-2 border-[#FFB053]/70 bg-[#0E0F26]" />
+                    <span className="leading-relaxed">{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </section>
       )}

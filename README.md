@@ -90,7 +90,7 @@ DubSync Studio turns dubbing into a simple, editable studio workflow:
 | Expressive TTS | `bulbul:v4-pro` | 12 English inline emotion/sound tags, explicit Pro speaker catalog |
 | A/B Baseline TTS | `bulbul:v4-flash` | Public baseline comparison (tags stripped automatically) |
 | Caching & Backend | FastAPI + SQLite | SHA-256 disk/SQLite cache + hard `MAX_LIVE_API_CALLS` budget guard |
-| Frontend | React + Vite + Tailwind | Sarvam Year-End Hackathon retro-pixel indigo design language |
+| Frontend | React + Vite + Tailwind | UI design language credited to [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon#tracks) |
 
 Extra technical docs:
 - [`docs/bulbul_v4_pro.md`](docs/bulbul_v4_pro.md) — Captured Sarvam preview docs for `bulbul:v4-pro`.

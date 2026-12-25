@@ -5,6 +5,7 @@ import { DualVideoPlayer } from "./components/DualVideoPlayer";
 import { DubConfigBar } from "./components/DubConfigBar";
 import { ExportModal } from "./components/ExportModal";
 import { FlagQuirkModal } from "./components/FlagQuirkModal";
+import { Footer } from "./components/Footer";
 import { ProjectTabBar } from "./components/ProjectTabBar";
 import { SegmentTimeline } from "./components/SegmentTimeline";
 import { SettingsModal } from "./components/SettingsModal";
@@ -330,7 +331,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0E0F26] text-[#F1F1F7]">
+    <div className="flex min-h-screen flex-col bg-[#0E0F26] text-[#F1F1F7]">
       <TopBar
         health={health}
         onOpenExport={() => setExportOpen(true)}
@@ -351,7 +352,7 @@ export default function App() {
         onCloseTab={handleCloseTab}
       />
 
-      <main className="mx-auto max-w-[1600px] px-5 py-5">
+      <main className="mx-auto w-full max-w-[1600px] flex-1 px-5 py-5">
         {error && (
           <div className="mb-4 rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-4 py-3 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]">
             {error}
@@ -456,6 +457,8 @@ export default function App() {
         segments={project?.segments ?? []}
         onExportFeedback={handleExportFeedback}
       />
+
+      <Footer />
     </div>
   );
 }
