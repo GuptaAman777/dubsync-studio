@@ -40,30 +40,38 @@ export function ProjectTabBar({
   return (
     <nav
       aria-label="Project tabs"
-      className="border-b-2 border-[#2A2D55] bg-[#131438]"
+      className="relative bg-[#131438]"
     >
-      <div className="mx-auto flex max-w-[1600px] items-end gap-1.5 overflow-x-auto px-3 pt-2 sm:px-5">
+      {/* Full-width bottom seam behind tabs (never clipped by scroll container) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[2px] bg-[#2A2D55]"
+      />
+      <div className="relative z-10 mx-auto flex max-w-[1600px] items-end gap-1.5 overflow-x-auto px-3 pt-2 sm:px-5">
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
           const isHome = tab.kind === "home";
           const proj = tab.projectId ? projectsBySummary.get(tab.projectId) : undefined;
           const label = isHome ? "Home" : proj?.title || "Video";
+          const hasClose = tabs.length > 1;
 
           return (
             <div
               key={tab.id}
-              className={`group flex max-w-[170px] shrink-0 items-center gap-1.5 rounded-t-[4px] border-x-2 border-t-2 pl-2.5 pr-1.5 py-1.5 text-xs transition-colors sm:max-w-[230px] sm:pl-3 sm:py-2 ${
+              className={`group flex h-9 max-w-[180px] shrink-0 items-center gap-1.5 rounded-t-[4px] border-2 text-xs transition-colors sm:max-w-[230px] ${
+                hasClose ? "pl-3 pr-2" : "px-3.5"
+              } ${
                 active
                   ? isHome
-                    ? "-mb-[2px] border-[#F1F1F7] bg-[#0E0F26] pb-[8px] font-bold text-[#F1F1F7] sm:pb-[10px]"
-                    : "-mb-[2px] border-[#E96C2F] bg-[#0E0F26] pb-[8px] font-bold text-[#F1F1F7] sm:pb-[10px]"
-                  : "border-[#2A2D55] bg-[#181A3A] font-medium text-[#A6A9C8] hover:border-[#F1F1F7]/60 hover:bg-[#22255A] hover:text-[#F1F1F7]"
+                    ? "border-[#F1F1F7] border-b-[#0E0F26] bg-[#0E0F26] font-bold text-[#F1F1F7]"
+                    : "border-[#E96C2F] border-b-[#0E0F26] bg-[#0E0F26] font-bold text-[#F1F1F7]"
+                  : "border-[#2A2D55] bg-[#181A3A] font-medium text-[#A6A9C8] hover:border-[#F1F1F7]/60 hover:border-b-[#2A2D55] hover:bg-[#22255A] hover:text-[#F1F1F7]"
               }`}
             >
               <button
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className="flex min-w-0 flex-1 items-center gap-1.5 text-left sm:gap-2"
+                className="flex min-w-0 flex-1 items-center justify-center gap-2 text-left focus-visible:outline-none"
                 title={label}
               >
                 {isHome ? (
@@ -86,10 +94,10 @@ export function ProjectTabBar({
                     />
                   </>
                 )}
-                <span className="truncate">{label}</span>
+                <span className="truncate leading-none">{label}</span>
               </button>
 
-              {tabs.length > 1 && (
+              {hasClose && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -98,7 +106,7 @@ export function ProjectTabBar({
                   }}
                   aria-label={`Close ${label}`}
                   title={isHome ? "Close Home tab" : "Close tab (project stays saved)"}
-                  className="ml-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border border-transparent text-[#A6A9C8] opacity-80 transition hover:border-[#FF8A80] hover:bg-[#2D1622] hover:text-[#FF8A80] hover:opacity-100"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border border-transparent text-[#A6A9C8] opacity-80 transition hover:border-[#FF8A80] hover:bg-[#2D1622] hover:text-[#FF8A80] hover:opacity-100 focus-visible:outline-none"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -107,15 +115,15 @@ export function ProjectTabBar({
           );
         })}
 
-        {/* Plus icon creates a brand-new Home tab */}
+        {/* Plus icon creates a brand-new Home tab (matches exact tab height) */}
         <button
           type="button"
           onClick={onNewHomeTab}
           title="New Home tab"
           aria-label="New Home tab"
-          className="mb-1.5 ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:bg-[#22255A] hover:text-[#FFB053] sm:ml-1"
+          className="mb-[2px] flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[4px] border-2 border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:bg-[#22255A] hover:text-[#FFB053] focus-visible:border-[#F1F1F7] focus-visible:outline-none"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-4 w-4" />
         </button>
       </div>
     </nav>

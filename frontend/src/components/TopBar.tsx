@@ -38,7 +38,7 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-30 border-b-2 border-[#2A2D55] bg-[#1B1C4B]">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-5">
+      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-5">
         {/* Brand — crisp Sarvam pixel wave mark, no extra pills */}
         <div
           title={`DubSync Studio · ${stackTooltip}`}
