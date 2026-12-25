@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Check, Eye, EyeOff, HardDrive, KeyRound, Loader2, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, Trash2, X } from "lucide-react";
 import { api } from "../api/client";
 import type { AppSettings } from "../types";
 import { PixelIcon } from "./PixelIcon";
@@ -46,6 +46,7 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
   const [maxUploadMb, setMaxUploadMb] = useState(0);
   const [maxDurationSec, setMaxDurationSec] = useState(0);
   const [sessionTtlHours, setSessionTtlHours] = useState(0);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const hydrate = (s: AppSettings) => {
     setSettings(s);
@@ -327,26 +328,92 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                 </div>
               </section>
 
-              {/* 2. Models */}
+              {/* 2. Sarvam Pipeline (clean, integrated — power knobs tucked into Advanced) */}
               <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
-                <div className="font-pixel text-[10px] uppercase text-[#8196F8]">
-                  Sarvam Model Stack
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-pixel text-[10px] uppercase text-[#8196F8]">
+                    Sarvam Pipeline
+                  </span>
+                  <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
+                    {enabledTtsModels.length}/3 Voices
+                  </span>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-3">
+
+                {/* Enabled TTS Voice Models (tick all 3 or any) */}
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {[
+                    {
+                      id: "bulbul:v4-pro",
+                      badge: "PRO",
+                      desc: "Emotion & sound tags",
+                      activeCls: "border-[#E96C2F] bg-[#3A2212]/70 text-[#FFB053]",
+                      checkCls: "border-[#131313] bg-[#E96C2F] text-[#131313]",
+                    },
+                    {
+                      id: "bulbul:v4-flash",
+                      badge: "FLASH",
+                      desc: "Fast v4 personas",
+                      activeCls: "border-[#8196F8] bg-[#1B224D]/80 text-[#A8B8FF]",
+                      checkCls: "border-[#131313] bg-[#8196F8] text-[#131313]",
+                    },
+                    {
+                      id: "bulbul:v3",
+                      badge: "V3",
+                      desc: "37 classic voices",
+                      activeCls: "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]",
+                      checkCls: "border-[#131313] bg-[#6FD39C] text-[#131313]",
+                    },
+                  ].map((m) => {
+                    const checked = enabledTtsModels.includes(m.id);
+                    const isOnlyOne = checked && enabledTtsModels.length === 1;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        disabled={isOnlyOne}
+                        onClick={() => toggleEnabledModel(m.id)}
+                        title={
+                          isOnlyOne
+                            ? "At least one TTS model must stay enabled"
+                            : `Toggle ${m.id} voices in Voice Cast`
+                        }
+                        className={`flex items-start gap-2 rounded-[6px] border-2 px-2.5 py-2 text-left transition ${
+                          checked
+                            ? m.activeCls
+                            : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] hover:border-[#F1F1F7]/60"
+                        } ${isOnlyOne ? "cursor-not-allowed" : "cursor-pointer"}`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border ${
+                            checked
+                              ? m.checkCls
+                              : "border-[#A6A9C8]/50 bg-[#0E0F26]"
+                          }`}
+                        >
+                          {checked && <Check className="h-3 w-3 stroke-[3]" />}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[11px] font-bold text-[#F1F1F7]">
+                              {m.id.replace("bulbul:", "")}
+                            </span>
+                            <span className="font-pixel text-[7.5px] uppercase">{m.badge}</span>
+                          </div>
+                          <div className="mt-0.5 text-[10px] leading-tight text-[#A6A9C8]">
+                            {m.desc}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Primary Pipeline Engines (balanced 2-column row) */}
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#A6A9C8]">STT Model</span>
-                    <PixelSelect
-                      ariaLabel="STT Model"
-                      value={sttModel}
-                      onChange={setSttModel}
-                      size="sm"
-                      options={(settings?.options.stt_models ?? ["saaras:v4", "saaras:v3"]).map(
-                        (m) => ({ value: m, label: m })
-                      )}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#A6A9C8]">Translation Engine</span>
+                    <span className="text-[11px] text-[#A6A9C8]">Translation</span>
                     <PixelSelect
                       ariaLabel="Translation Engine"
                       value={translateModel}
@@ -372,12 +439,13 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#A6A9C8]">Emotion Classifier</span>
+                    <span className="text-[11px] text-[#A6A9C8]">Emotions</span>
                     <PixelSelect
                       ariaLabel="Emotion Classifier"
                       value={emotionEngine}
                       onChange={setEmotionEngine}
                       size="sm"
+                      align="right"
                       menuMinWidth={230}
                       options={(
                         settings?.options.emotion_engines ?? ["sarvam-prism", "sarvam-105b"]
@@ -391,289 +459,257 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                       }))}
                     />
                   </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#A6A9C8]">LLM Model</span>
-                    <PixelSelect
-                      ariaLabel="LLM Model"
-                      value={llmModel}
-                      onChange={setLlmModel}
-                      size="sm"
-                      menuMinWidth={220}
-                      options={(
-                        settings?.options.llm_models ?? ["sarvam-105b", "sarvam-105b-conversations"]
-                      ).map((m) => ({
-                        value: m,
-                        label: m,
-                        hint:
-                          m === "sarvam-105b"
-                            ? "Flagship (reasoning_effort=none)"
-                            : "Dialogue-tuned, fast",
-                      }))}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#A6A9C8]">Baseline TTS</span>
-                    <PixelSelect
-                      ariaLabel="Baseline TTS Model"
-                      value={baselineModel}
-                      onChange={setBaselineModel}
-                      size="sm"
-                      align="right"
-                      options={(
-                        settings?.options.tts_baseline_models ?? ["bulbul:v4-flash", "bulbul:v3"]
-                      ).map((m) => ({ value: m, label: m }))}
-                    />
-                  </div>
                 </div>
+              </section>
 
-                {/* Enabled TTS Voice Models (tick all 3 or any) */}
-                <div className="space-y-2 rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-[#F1F1F7]">
-                      Enabled TTS Voice Models (show in Voice Cast)
-                    </span>
-                    <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
-                      {enabledTtsModels.length}/3 Active
-                    </span>
+              {/* 3. Collapsible Advanced Drawer (STT, LLM, Baseline, Streaming, Timeouts, Limits, Storage) */}
+              <section className="rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  aria-expanded={showAdvanced}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#181A3A]/60"
+                >
+                  <div className="min-w-0">
+                    <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                      Advanced
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[10px] text-[#A6A9C8]">
+                      {sttModel} · {llmModel} · base {baselineModel.replace("bulbul:", "")} ·{" "}
+                      {enableStreaming ? "stream" : "REST"} · {ttsTimeout}s
+                    </div>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {[
-                      {
-                        id: "bulbul:v4-pro",
-                        badge: "PRO",
-                        desc: "Expressive tags, 500 chars",
-                        activeCls: "border-[#E96C2F] bg-[#3A2212]/70 text-[#FFB053]",
-                        checkCls: "border-[#131313] bg-[#E96C2F] text-[#131313]",
-                      },
-                      {
-                        id: "bulbul:v4-flash",
-                        badge: "FLASH",
-                        desc: "Fast v4 personas, no tags",
-                        activeCls: "border-[#8196F8] bg-[#1B224D]/80 text-[#A8B8FF]",
-                        checkCls: "border-[#131313] bg-[#8196F8] text-[#131313]",
-                      },
-                      {
-                        id: "bulbul:v3",
-                        badge: "V3",
-                        desc: "37 classic multilingual voices",
-                        activeCls: "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]",
-                        checkCls: "border-[#131313] bg-[#6FD39C] text-[#131313]",
-                      },
-                    ].map((m) => {
-                      const checked = enabledTtsModels.includes(m.id);
-                      const isOnlyOne = checked && enabledTtsModels.length === 1;
-                      return (
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-[#A6A9C8] transition-transform duration-200 ${
+                      showAdvanced ? "rotate-180 text-[#FFB053]" : ""
+                    }`}
+                  />
+                </button>
+
+                <div className="accordion-grid" data-open={showAdvanced ? "true" : "false"}>
+                  <div className="accordion-inner">
+                    <div className="space-y-4 border-t border-[#2A2D55] p-4">
+                      {/* Model Overrides */}
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] text-[#A6A9C8]">STT Model</span>
+                          <PixelSelect
+                            ariaLabel="STT Model"
+                            value={sttModel}
+                            onChange={setSttModel}
+                            size="sm"
+                            options={(settings?.options.stt_models ?? ["saaras:v4", "saaras:v3"]).map(
+                              (m) => ({ value: m, label: m })
+                            )}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] text-[#A6A9C8]">LLM Model</span>
+                          <PixelSelect
+                            ariaLabel="LLM Model"
+                            value={llmModel}
+                            onChange={setLlmModel}
+                            size="sm"
+                            menuMinWidth={220}
+                            options={(
+                              settings?.options.llm_models ?? [
+                                "sarvam-105b",
+                                "sarvam-105b-conversations",
+                              ]
+                            ).map((m) => ({
+                              value: m,
+                              label: m,
+                              hint:
+                                m === "sarvam-105b"
+                                  ? "Flagship (reasoning_effort=none)"
+                                  : "Dialogue-tuned, fast",
+                            }))}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] text-[#A6A9C8]">A/B Baseline</span>
+                          <PixelSelect
+                            ariaLabel="Baseline TTS Model"
+                            value={baselineModel}
+                            onChange={setBaselineModel}
+                            size="sm"
+                            align="right"
+                            options={(
+                              settings?.options.tts_baseline_models ?? [
+                                "bulbul:v4-flash",
+                                "bulbul:v3",
+                              ]
+                            ).map((m) => ({ value: m, label: m }))}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Streaming Toggle */}
+                      <label className="flex cursor-pointer items-center justify-between rounded-[6px] border border-[#2A2D55] bg-[#181A3A] px-3 py-2 text-xs">
+                        <div>
+                          <div className="font-semibold text-[#F1F1F7]">
+                            HTTP Streaming (<code className="text-[#E96C2F]">v4-pro</code>)
+                          </div>
+                          <div className="text-[10px] text-[#A6A9C8]">
+                            Uses <code>/text-to-speech/stream</code> if enabled on your account
+                          </div>
+                        </div>
                         <button
-                          key={m.id}
                           type="button"
-                          role="checkbox"
-                          aria-checked={checked}
-                          disabled={isOnlyOne}
-                          onClick={() => toggleEnabledModel(m.id)}
-                          title={
-                            isOnlyOne
-                              ? "At least one TTS model must stay enabled"
-                              : `Toggle ${m.id} voices in Voice Cast`
-                          }
-                          className={`flex items-start gap-2 rounded-[6px] border-2 px-2.5 py-2 text-left transition ${
-                            checked
-                              ? m.activeCls
-                              : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7]/60"
-                          } ${isOnlyOne ? "cursor-not-allowed" : "cursor-pointer"}`}
+                          onClick={() => setEnableStreaming((v) => !v)}
+                          aria-pressed={enableStreaming}
+                          className={`flex h-5 w-9 shrink-0 items-center rounded-full border border-[#131313] p-0.5 transition ${
+                            enableStreaming ? "justify-end bg-[#E96C2F]" : "justify-start bg-[#2A2D55]"
+                          }`}
                         >
-                          <span
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border ${
-                              checked
-                                ? m.checkCls
-                                : "border-[#A6A9C8]/50 bg-[#0E0F26]"
-                            }`}
-                          >
-                            {checked && <Check className="h-3 w-3 stroke-[3]" />}
+                          <span className="h-3.5 w-3.5 rounded-full bg-[#F1F1F7]" />
+                        </button>
+                      </label>
+
+                      {/* Timeouts & Concurrency */}
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                          TTS Timeout (s)
+                          <input
+                            type="number"
+                            min={10}
+                            max={300}
+                            value={ttsTimeout}
+                            onChange={(e) => setTtsTimeout(Number(e.target.value))}
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                          STT Timeout (s)
+                          <input
+                            type="number"
+                            min={10}
+                            max={300}
+                            value={sttTimeout}
+                            onChange={(e) => setSttTimeout(Number(e.target.value))}
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                          LLM Timeout (s)
+                          <input
+                            type="number"
+                            min={10}
+                            max={300}
+                            value={llmTimeout}
+                            onChange={(e) => setLlmTimeout(Number(e.target.value))}
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                          TTS Parallelism
+                          <input
+                            type="number"
+                            min={1}
+                            max={8}
+                            value={concurrency}
+                            onChange={(e) => setConcurrency(Number(e.target.value))}
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                          />
+                        </label>
+                      </div>
+
+                      {/* Upload & Cleanup Limits */}
+                      <div className="space-y-2 border-t border-[#2A2D55] pt-3">
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="font-pixel uppercase text-[#6FD39C]">
+                            Upload &amp; Cleanup Limits
                           </span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-[11px] font-bold text-[#F1F1F7]">
-                                {m.id.replace("bulbul:", "")}
-                              </span>
-                              <span className="font-pixel text-[7.5px] uppercase">{m.badge}</span>
+                          <span className="text-[#A6A9C8]">
+                            {settings?.public_demo_mode
+                              ? "Enforced on hosted Railway demo"
+                              : "0 = Unlimited (local default)"}
+                          </span>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                            Max Upload (MB)
+                            <input
+                              type="number"
+                              min={0}
+                              max={10000}
+                              disabled={Boolean(settings?.public_demo_mode)}
+                              value={maxUploadMb}
+                              onChange={(e) => setMaxUploadMb(Number(e.target.value))}
+                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                            Max Duration (s)
+                            <input
+                              type="number"
+                              min={0}
+                              max={86400}
+                              disabled={Boolean(settings?.public_demo_mode)}
+                              value={maxDurationSec}
+                              onChange={(e) => setMaxDurationSec(Number(e.target.value))}
+                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                            Auto-Clean TTL (h)
+                            <input
+                              type="number"
+                              min={0}
+                              max={8760}
+                              disabled={Boolean(settings?.public_demo_mode)}
+                              value={sessionTtlHours}
+                              onChange={(e) => setSessionTtlHours(Number(e.target.value))}
+                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Local Storage Breakdown (local mode only) */}
+                      {settings?.storage && !settings.public_demo_mode && (
+                        <div className="rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3">
+                          <div className="mb-2 flex items-center justify-between text-xs">
+                            <span className="flex items-center gap-1.5 font-semibold text-[#F1F1F7]">
+                              <HardDrive className="h-3.5 w-3.5 text-[#6FD39C]" />
+                              Local Data Usage
+                            </span>
+                            <span className="font-mono text-xs font-bold text-[#6FD39C]">
+                              {fmtBytes(settings.storage.total_bytes)}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                              <div className="text-[#A6A9C8]">Uploads</div>
+                              <div className="font-mono text-[#F1F1F7]">
+                                {fmtBytes(settings.storage.uploads_bytes)}
+                              </div>
                             </div>
-                            <div className="mt-0.5 text-[10px] leading-tight text-[#A6A9C8]">
-                              {m.desc}
+                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                              <div className="text-[#A6A9C8]">Audio Cache</div>
+                              <div className="font-mono text-[#F1F1F7]">
+                                {fmtBytes(settings.storage.audio_cache_bytes)}
+                              </div>
+                            </div>
+                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                              <div className="text-[#A6A9C8]">Exports</div>
+                              <div className="font-mono text-[#F1F1F7]">
+                                {fmtBytes(settings.storage.exports_bytes)}
+                              </div>
+                            </div>
+                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
+                              <div className="text-[#A6A9C8]">SQLite DB</div>
+                              <div className="font-mono text-[#F1F1F7]">
+                                {fmtBytes(settings.storage.db_bytes)}
+                              </div>
                             </div>
                           </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <label className="flex cursor-pointer items-center justify-between rounded-[6px] border border-[#2A2D55] bg-[#181A3A] px-3 py-2 text-xs">
-                  <div>
-                    <div className="font-semibold text-[#F1F1F7]">
-                      Enable <code className="text-[#E96C2F]">bulbul:v4-pro</code> HTTP Streaming
-                    </div>
-                    <div className="text-[10px] text-[#A6A9C8]">
-                      Uses <code>/text-to-speech/stream</code> (only if enabled on your account)
+                        </div>
+                      )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setEnableStreaming((v) => !v)}
-                    aria-pressed={enableStreaming}
-                    className={`flex h-5 w-9 shrink-0 items-center rounded-full border border-[#131313] p-0.5 transition ${
-                      enableStreaming ? "justify-end bg-[#E96C2F]" : "justify-start bg-[#2A2D55]"
-                    }`}
-                  >
-                    <span className="h-3.5 w-3.5 rounded-full bg-[#F1F1F7]" />
-                  </button>
-                </label>
-              </section>
-
-              {/* 3. Timeouts & Concurrency */}
-              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
-                <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
-                  Timeouts &amp; Concurrency
-                </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                    TTS Timeout (s)
-                    <input
-                      type="number"
-                      min={10}
-                      max={300}
-                      value={ttsTimeout}
-                      onChange={(e) => setTtsTimeout(Number(e.target.value))}
-                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                    STT Timeout (s)
-                    <input
-                      type="number"
-                      min={10}
-                      max={300}
-                      value={sttTimeout}
-                      onChange={(e) => setSttTimeout(Number(e.target.value))}
-                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                    LLM Timeout (s)
-                    <input
-                      type="number"
-                      min={10}
-                      max={300}
-                      value={llmTimeout}
-                      onChange={(e) => setLlmTimeout(Number(e.target.value))}
-                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                    TTS Parallelism
-                    <input
-                      type="number"
-                      min={1}
-                      max={8}
-                      value={concurrency}
-                      onChange={(e) => setConcurrency(Number(e.target.value))}
-                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
-                    />
-                  </label>
                 </div>
               </section>
-
-              {/* 4. Upload & Cleanup Limits */}
-              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-pixel text-[10px] uppercase text-[#6FD39C]">
-                    Upload &amp; Cleanup Limits
-                  </div>
-                  <span className="text-[10px] text-[#A6A9C8]">
-                    {settings?.public_demo_mode
-                      ? "Enforced on hosted Railway demo"
-                      : "0 = Unlimited (local / GitHub default)"}
-                  </span>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                    Max Upload (MB)
-                    <input
-                      type="number"
-                      min={0}
-                      max={10000}
-                      disabled={Boolean(settings?.public_demo_mode)}
-                      value={maxUploadMb}
-                      onChange={(e) => setMaxUploadMb(Number(e.target.value))}
-                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                    Max Duration (s)
-                    <input
-                      type="number"
-                      min={0}
-                      max={86400}
-                      disabled={Boolean(settings?.public_demo_mode)}
-                      value={maxDurationSec}
-                      onChange={(e) => setMaxDurationSec(Number(e.target.value))}
-                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
-                    Auto-Clean TTL (h)
-                    <input
-                      type="number"
-                      min={0}
-                      max={8760}
-                      disabled={Boolean(settings?.public_demo_mode)}
-                      value={sessionTtlHours}
-                      onChange={(e) => setSessionTtlHours(Number(e.target.value))}
-                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
-                    />
-                  </label>
-                </div>
-              </section>
-
-              {/* 5. Local Storage Breakdown (local mode only) */}
-              {settings?.storage && !settings.public_demo_mode && (
-                <section className="rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3.5">
-                  <div className="mb-2 flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-1.5 font-semibold text-[#F1F1F7]">
-                      <HardDrive className="h-3.5 w-3.5 text-[#6FD39C]" />
-                      Local Data Usage
-                    </span>
-                    <span className="font-mono text-xs font-bold text-[#6FD39C]">
-                      {fmtBytes(settings.storage.total_bytes)}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
-                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                      <div className="text-[#A6A9C8]">Uploads</div>
-                      <div className="font-mono text-[#F1F1F7]">
-                        {fmtBytes(settings.storage.uploads_bytes)}
-                      </div>
-                    </div>
-                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                      <div className="text-[#A6A9C8]">Audio Cache</div>
-                      <div className="font-mono text-[#F1F1F7]">
-                        {fmtBytes(settings.storage.audio_cache_bytes)}
-                      </div>
-                    </div>
-                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                      <div className="text-[#A6A9C8]">Exports</div>
-                      <div className="font-mono text-[#F1F1F7]">
-                        {fmtBytes(settings.storage.exports_bytes)}
-                      </div>
-                    </div>
-                    <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                      <div className="text-[#A6A9C8]">SQLite DB</div>
-                      <div className="font-mono text-[#F1F1F7]">
-                        {fmtBytes(settings.storage.db_bytes)}
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              )}
             </>
           )}
         </div>
