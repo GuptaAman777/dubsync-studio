@@ -1,6 +1,5 @@
 import { Activity, Download, Settings } from "lucide-react";
 import type { HealthInfo } from "../types";
-import { PixelIcon } from "./PixelIcon";
 
 interface TopBarProps {
   health: HealthInfo | null;
@@ -37,23 +36,35 @@ export function TopBar({
     .join(" → ");
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/15 bg-[#1B1C4B]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-5 py-3">
+    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#1B1C4B]/95 backdrop-blur-md">
+      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-5 py-2.5">
         {/* Brand */}
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#E96C2F] shadow-[2px_2px_0_#F1F1F7]">
-            <PixelIcon kind="wave" className="h-5 w-5" />
-          </div>
-          <div className="flex items-center gap-2">
-            <h1 className="whitespace-nowrap text-[16px] font-bold tracking-[-0.02em] text-[#FBFAFA]">
-              DubSync Studio
-            </h1>
-            <span
-              title={`Active stack: ${stackTooltip}`}
-              className="font-pixel whitespace-nowrap rounded-[4px] border border-[#FFB053]/60 bg-[#3A2A12]/80 px-1.5 py-0.5 text-[8.5px] uppercase leading-tight text-[#FFB053]"
+        <div
+          title={`DubSync Studio · ${stackTooltip}`}
+          className="group flex shrink-0 items-center gap-2.5 select-none"
+        >
+          <div className="relative flex h-9 w-9 items-center justify-center rounded-[9px] bg-gradient-to-br from-[#FF8E42] via-[#E96C2F] to-[#C94D18] ring-1 ring-inset ring-white/25 shadow-[0_2px_10px_rgba(233,108,47,0.35)] transition-transform duration-150 group-hover:scale-[1.04]">
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              aria-hidden="true"
             >
-              BETA
-            </span>
+              {/* Original wave (crisp white) */}
+              <rect x="3" y="9" width="2.4" height="6" rx="1.2" fill="#FBFAFA" />
+              <rect x="7" y="5.5" width="2.4" height="13" rx="1.2" fill="#FBFAFA" />
+              {/* Synced center bar */}
+              <rect x="11" y="3.5" width="2.4" height="17" rx="1.2" fill="#131313" />
+              {/* Dubbed wave (echoed dark ink + warm highlight) */}
+              <rect x="15" y="6.5" width="2.4" height="11" rx="1.2" fill="#131313" opacity="0.88" />
+              <rect x="19" y="9.5" width="2.4" height="5" rx="1.2" fill="#FFE0B5" />
+            </svg>
+          </div>
+          <div className="flex flex-col leading-none">
+            <h1 className="flex items-baseline gap-1 whitespace-nowrap text-[17px] tracking-[-0.025em]">
+              <span className="font-bold text-[#FBFAFA]">DubSync</span>
+              <span className="font-medium text-[#A6A9C8]">Studio</span>
+            </h1>
           </div>
         </div>
 
