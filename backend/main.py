@@ -273,7 +273,7 @@ async def health(request: Request) -> Dict[str, Any]:
         "limits": {
             "max_upload_mb": base.effective_max_upload_mb,
             "max_video_duration_sec": base.effective_max_duration_sec,
-            "session_ttl_hours": base.session_ttl_hours,
+            "session_ttl_hours": base.effective_session_ttl_hours,
         },
         "ledger": ledger,
     }
@@ -329,7 +329,8 @@ async def upload_project(
 
     project_id = new_project_id()
     video_path = settings.uploads_dir / f"{project_id}{ext}"
-    max_bytes = settings.effective_max_upload_mb * 1024 * 1024
+    max_mb = settings.effective_max_upload_mb
+    max_bytes = max_mb * 1024 * 1024 if max_mb > 0 else 0
     total_bytes = 0
     chunk_size = 1024 * 1024  # 1 MB streaming chunks (no full-file RAM buffering)
 
@@ -340,11 +341,11 @@ async def upload_project(
                 if not chunk:
                     break
                 total_bytes += len(chunk)
-                if total_bytes > max_bytes:
+                if max_bytes > 0 and total_bytes > max_bytes:
                     raise HTTPException(
                         status_code=413,
                         detail=(
-                            f"File exceeds the {settings.effective_max_upload_mb} MB upload limit"
+                            f"File exceeds the {max_mb} MB upload limit"
                             f"{' on the hosted demo' if settings.public_demo_mode else ''}."
                         ),
                     )
@@ -367,7 +368,7 @@ async def upload_project(
         raise HTTPException(status_code=400, detail=str(exc))
 
     max_dur_sec = settings.effective_max_duration_sec
-    if meta["duration_ms"] > max_dur_sec * 1000:
+    if max_dur_sec > 0 and meta["duration_ms"] > max_dur_sec * 1000:
         video_path.unlink(missing_ok=True)
         raise HTTPException(
             status_code=400,
@@ -803,6 +804,9 @@ class SettingsUpdateRequest(BaseModel):
     sarvam_llm_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
     tts_max_concurrency: Optional[int] = Field(default=None, ge=1, le=8)
     enable_pro_streaming: Optional[bool] = None
+    max_upload_mb: Optional[int] = Field(default=None, ge=0, le=10000)
+    max_video_duration_sec: Optional[int] = Field(default=None, ge=0, le=86400)
+    session_ttl_hours: Optional[int] = Field(default=None, ge=0, le=8760)
 
 
 def _dir_size_bytes(path: Path) -> int:
@@ -895,6 +899,9 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "sarvam_llm_timeout_sec": eff.sarvam_llm_timeout_sec,
         "tts_max_concurrency": eff.tts_max_concurrency,
         "enable_pro_streaming": eff.enable_pro_streaming,
+        "max_upload_mb": base.effective_max_upload_mb,
+        "max_video_duration_sec": base.effective_max_duration_sec,
+        "session_ttl_hours": base.effective_session_ttl_hours,
         "ledger": ledger,
         "storage": storage,
         "options": {
@@ -975,6 +982,12 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         updates["TTS_MAX_CONCURRENCY"] = str(int(body.tts_max_concurrency))
     if body.enable_pro_streaming is not None:
         updates["ENABLE_PRO_STREAMING"] = "true" if body.enable_pro_streaming else "false"
+    if body.max_upload_mb is not None:
+        updates["MAX_UPLOAD_MB"] = str(int(body.max_upload_mb))
+    if body.max_video_duration_sec is not None:
+        updates["MAX_VIDEO_DURATION_SEC"] = str(int(body.max_video_duration_sec))
+    if body.session_ttl_hours is not None:
+        updates["SESSION_TTL_HOURS"] = str(int(body.session_ttl_hours))
 
     if updates:
         _write_env_updates(env_path, updates)

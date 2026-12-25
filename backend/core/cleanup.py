@@ -92,8 +92,10 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
 
 
 async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
-    """Purge projects, cache audio, and stale sessions older than `session_ttl_hours`."""
-    ttl = max(1, int(settings.session_ttl_hours))
+    """Purge projects, cache audio, and stale sessions older than `effective_session_ttl_hours`."""
+    ttl = int(settings.effective_session_ttl_hours)
+    if ttl <= 0:
+        return {"deleted_projects": 0, "deleted_cache_files": 0, "deleted_sessions": 0}
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=ttl)).isoformat()
     deleted_projects = 0
     deleted_sessions = 0

@@ -222,6 +222,9 @@ export interface AppSettings {
   sarvam_llm_timeout_sec: number;
   tts_max_concurrency: number;
   enable_pro_streaming: boolean;
+  max_upload_mb?: number;
+  max_video_duration_sec?: number;
+  session_ttl_hours?: number;
   ledger: LedgerSummary;
   storage: {
     uploads_bytes: number;
@@ -252,4 +255,7 @@ export interface SettingsUpdatePayload {
   sarvam_llm_timeout_sec?: number;
   tts_max_concurrency?: number;
   enable_pro_streaming?: boolean;
+  max_upload_mb?: number;
+  max_video_duration_sec?: number;
+  session_ttl_hours?: number;
 }

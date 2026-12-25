@@ -36,6 +36,9 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
   const [sttTimeout, setSttTimeout] = useState(60);
   const [llmTimeout, setLlmTimeout] = useState(90);
   const [concurrency, setConcurrency] = useState(3);
+  const [maxUploadMb, setMaxUploadMb] = useState(0);
+  const [maxDurationSec, setMaxDurationSec] = useState(0);
+  const [sessionTtlHours, setSessionTtlHours] = useState(0);
 
   const hydrate = (s: AppSettings) => {
     setSettings(s);
@@ -49,6 +52,9 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
     setSttTimeout(s.sarvam_stt_timeout_sec);
     setLlmTimeout(s.sarvam_llm_timeout_sec);
     setConcurrency(s.tts_max_concurrency);
+    setMaxUploadMb(s.max_upload_mb ?? 0);
+    setMaxDurationSec(s.max_video_duration_sec ?? 0);
+    setSessionTtlHours(s.session_ttl_hours ?? 0);
   };
 
   useEffect(() => {
@@ -84,6 +90,13 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
         sarvam_stt_timeout_sec: Number(sttTimeout),
         sarvam_llm_timeout_sec: Number(llmTimeout),
         tts_max_concurrency: Number(concurrency),
+        ...(settings?.public_demo_mode
+          ? {}
+          : {
+              max_upload_mb: Number(maxUploadMb),
+              max_video_duration_sec: Number(maxDurationSec),
+              session_ttl_hours: Number(sessionTtlHours),
+            }),
       });
       hydrate(updated);
       setApiKeyInput("");
@@ -413,7 +426,59 @@ export function SettingsModal({ onClose, onSaved }: SettingsModalProps) {
                 </div>
               </section>
 
-              {/* 4. Local Storage Breakdown (local mode only) */}
+              {/* 4. Upload & Cleanup Limits */}
+              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-pixel text-[10px] uppercase text-[#6FD39C]">
+                    Upload &amp; Cleanup Limits
+                  </div>
+                  <span className="text-[10px] text-[#A6A9C8]">
+                    {settings?.public_demo_mode
+                      ? "Enforced on hosted Railway demo"
+                      : "0 = Unlimited (local / GitHub default)"}
+                  </span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                    Max Upload (MB)
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      disabled={Boolean(settings?.public_demo_mode)}
+                      value={maxUploadMb}
+                      onChange={(e) => setMaxUploadMb(Number(e.target.value))}
+                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                    Max Duration (s)
+                    <input
+                      type="number"
+                      min={0}
+                      max={86400}
+                      disabled={Boolean(settings?.public_demo_mode)}
+                      value={maxDurationSec}
+                      onChange={(e) => setMaxDurationSec(Number(e.target.value))}
+                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                    Auto-Clean TTL (h)
+                    <input
+                      type="number"
+                      min={0}
+                      max={8760}
+                      disabled={Boolean(settings?.public_demo_mode)}
+                      value={sessionTtlHours}
+                      onChange={(e) => setSessionTtlHours(Number(e.target.value))}
+                      className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              {/* 5. Local Storage Breakdown (local mode only) */}
               {settings?.storage && !settings.public_demo_mode && (
                 <section className="rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3.5">
                   <div className="mb-2 flex items-center justify-between text-xs">

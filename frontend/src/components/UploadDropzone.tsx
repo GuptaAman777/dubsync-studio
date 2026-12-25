@@ -166,13 +166,23 @@ export function UploadDropzone({
           <span className="font-medium text-[#6FD39C]">DRY RUN</span> mode (0 credits).
         </p>
 
-        {limits && !project && (
+        {limits && !project && (limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0 || limits.session_ttl_hours > 0) && (
           <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#2A2D55] bg-[#0E0F26] px-3.5 py-1 text-[11px] text-[#A6A9C8]">
-            <span>Max <strong className="text-[#F1F1F7]">{limits.max_upload_mb} MB</strong></span>
-            <span className="text-[#2A2D55]">·</span>
-            <span>Max <strong className="text-[#F1F1F7]">{limits.max_video_duration_sec}s</strong></span>
-            <span className="text-[#2A2D55]">·</span>
-            <span>Auto-cleans after <strong className="text-[#FFB053]">{limits.session_ttl_hours}h</strong></span>
+            {limits.max_upload_mb > 0 && (
+              <span>Max <strong className="text-[#F1F1F7]">{limits.max_upload_mb} MB</strong></span>
+            )}
+            {limits.max_upload_mb > 0 && limits.max_video_duration_sec > 0 && (
+              <span className="text-[#2A2D55]">·</span>
+            )}
+            {limits.max_video_duration_sec > 0 && (
+              <span>Max <strong className="text-[#F1F1F7]">{limits.max_video_duration_sec}s</strong></span>
+            )}
+            {(limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0) && limits.session_ttl_hours > 0 && (
+              <span className="text-[#2A2D55]">·</span>
+            )}
+            {limits.session_ttl_hours > 0 && (
+              <span>Auto-cleans after <strong className="text-[#FFB053]">{limits.session_ttl_hours}h</strong></span>
+            )}
           </div>
         )}
 
