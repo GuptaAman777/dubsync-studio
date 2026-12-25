@@ -69,6 +69,12 @@ DubSync Studio turns dubbing into a simple, editable studio workflow:
 ### Home & Upload Workflow
 ![Home Landing](docs/screenshots/01-home-landing.png)
 
+### Studio Workspace (Side-by-Side Mixer, L/R Stereo Split & Accordion Timeline)
+![Studio Workspace](docs/screenshots/02-studio-workspace.png)
+
+### How It Works, Checkpoint 1 Tracker & Sarvam Design Credit
+![Checkpoint 1 Tracker and Footer](docs/screenshots/03-checkpoint-tracker-footer.png)
+
 ### Dub Settings & Voice Picker
 ![Dub Settings](docs/screenshots/03-dub-config-pixelselect.png)
 
