@@ -17,6 +17,7 @@ import asyncio
 import math
 import mimetypes
 import shutil
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
@@ -33,6 +34,9 @@ CONTENT_STUDIO_MAX_WAIT_SEC = 600.0
 # Verified Pay-As-You-Go rates from docs.sarvam.ai (INR / credits, excl. GST; 1 credit = Rs 1)
 CS_RATE_PER_MIN_INR = 40.0         # editor_flow=false (standard API flow)
 CS_EDITOR_RATE_PER_MIN_INR = 80.0  # editor_flow=true (interactive editor flow — 2x cost)
+CS_PROMO_DISCOUNT_PCT = 50         # Limited-time 50% discount until 31 Dec 2026
+CS_PROMO_END_DATE = date(2026, 12, 31)
+_IST = timezone(timedelta(hours=5, minutes=30))
 STT_RATE_PER_MIN_INR = 0.49        # saaras:v4
 TRANSLATE_RATE_PER_1K_CHARS = 2.0  # mayura:v1 / sarvam-translate:v1
 PRISM_RATE_PER_1M_INPUT = 4.0      # sarvam-prism (output tokens Rs 0)
@@ -71,6 +75,8 @@ def map_lang_for_content_studio(lang_code: Optional[str], *, is_source: bool = F
 def estimate_dubbing_costs(
     proj: Dict[str, Any],
     segments: Optional[List[Dict[str, Any]]] = None,
+    *,
+    today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """Calculate estimated credits (INR) comparing Content Studio vs DubSync's 5-product stack."""
     duration_ms = max(1000, int(proj.get("duration_ms") or 1000))
@@ -104,9 +110,14 @@ def estimate_dubbing_costs(
     tts_cost = (dub_chars / 1000.0) * TTS_RATE_PER_1K_CHARS
 
     dubsync_total = stt_cost + translate_cost + prism_cost + llm_cost + tts_cost
+    ref_date = today or datetime.now(_IST).date()
+    promo_active = ref_date <= CS_PROMO_END_DATE
     cs_cost = duration_min * CS_RATE_PER_MIN_INR
+    cs_promo_cost = cs_cost * (1.0 - CS_PROMO_DISCOUNT_PCT / 100.0)
+    cs_effective_cost = cs_promo_cost if promo_active else cs_cost
     cs_editor_cost = duration_min * CS_EDITOR_RATE_PER_MIN_INR
-    multiplier = round(cs_cost / max(dubsync_total, 0.01), 1)
+    multiplier = round(cs_effective_cost / max(dubsync_total, 0.01), 1)
+    multiplier_regular = round(cs_cost / max(dubsync_total, 0.01), 1)
 
     video_bytes = 0
     orig_path = proj.get("original_video_path")
@@ -123,9 +134,15 @@ def estimate_dubbing_costs(
     return {
         "billed_seconds": billed_sec,
         "content_studio_credits": round(cs_cost, 2),
+        "content_studio_promo_credits": round(cs_promo_cost, 2),
+        "content_studio_effective_credits": round(cs_effective_cost, 2),
         "content_studio_editor_credits": round(cs_editor_cost, 2),
+        "promo_active": promo_active,
+        "promo_discount_pct": CS_PROMO_DISCOUNT_PCT,
+        "promo_ends_on": CS_PROMO_END_DATE.isoformat(),
         "dubsync_credits": round(dubsync_total, 2),
         "multiplier": multiplier,
+        "multiplier_regular": multiplier_regular,
         "same_language_skip_translate": same_lang,
         "video_mb": round(video_bytes / (1024 * 1024), 2) if video_bytes else None,
         "audio_est_mb": round(est_audio_bytes / (1024 * 1024), 2),
@@ -139,9 +156,9 @@ def estimate_dubbing_costs(
         "source_chars": src_chars,
         "dub_chars": dub_chars,
         "note": (
-            "Content Studio bills Rs 40/min per target language (whole-sec billing, editor_flow=false, excl. GST). "
-            "Audio Only & Video cost the same credits. bulbul:v4-pro Beta has no separate published rate so "
-            "v4-flash (Rs 2/1K chars) is used as an estimate."
+            "Content Studio starts at Rs 40/min per target language (50% off -> Rs 20/min until 31 Dec 2026; "
+            "whole-sec billing, editor_flow=false, excl. GST). Audio Only & Video cost the same credits. "
+            "bulbul:v4-pro Beta has no separate published rate so v4-flash (Rs 2/1K chars) is used as an estimate."
         ),
     }
 

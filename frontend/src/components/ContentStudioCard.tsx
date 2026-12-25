@@ -343,16 +343,36 @@ export function ContentStudioCard({ project, catalog, onStart, onVideoPlay }: Co
             </span>
             <span className="font-pixel rounded-[3px] border border-[#FFB053] bg-[#3A2A12] px-1.5 py-0.5 text-[8px] uppercase text-[#FFB053]">
               Better quality · ~{est.multiplier.toFixed(1)}× more cost
+              {est.promo_active ? ` (${est.multiplier_regular.toFixed(1)}× regular)` : ""}
             </span>
           </div>
 
+          {est.promo_active && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-[3px] border border-[#6FD39C]/70 bg-[#13262B] px-2 py-1 text-[10px] font-semibold text-[#6FD39C]">
+              <span className="font-pixel rounded-[2px] border border-[#6FD39C] bg-[#0E0F26] px-1 py-0.5 text-[7px] uppercase">
+                {est.promo_discount_pct}% OFF
+              </span>
+              <span>
+                Limited-time discount: Content Studio starts at ₹20/min (was ₹40/min) until{" "}
+                <strong>31 Dec 2026</strong>.
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-[3px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1.5">
-              <div className="text-[10px] text-[#A6A9C8]">Content Studio (₹40/min)</div>
-              <div className="font-mono text-sm font-bold text-[#FFB053]">
-                ₹{est.content_studio_credits.toFixed(2)}{" "}
+              <div className="text-[10px] text-[#A6A9C8]">
+                Content Studio ({est.promo_active ? "₹20/min promo" : "₹40/min"})
+              </div>
+              <div className="flex flex-wrap items-baseline gap-1.5 font-mono text-sm font-bold text-[#FFB053]">
+                {est.promo_active && (
+                  <span className="text-[11px] font-normal text-[#A6A9C8] line-through">
+                    ₹{est.content_studio_credits.toFixed(2)}
+                  </span>
+                )}
+                <span>₹{est.content_studio_effective_credits.toFixed(2)}</span>
                 <span className="text-[10px] font-normal text-[#A6A9C8]">
-                  ({est.content_studio_credits.toFixed(1)} cr)
+                  ({est.content_studio_effective_credits.toFixed(1)} cr)
                 </span>
               </div>
             </div>
@@ -372,9 +392,9 @@ export function ContentStudioCard({ project, catalog, onStart, onVideoPlay }: Co
             {est.breakdown.translate.toFixed(2)}
             {est.same_language_skip_translate ? " (skipped)" : ""} · Prism ₹
             {est.breakdown.prism.toFixed(3)} · LLM ₹{est.breakdown.llm.toFixed(2)} · TTS ₹
-            {est.breakdown.tts.toFixed(2)}. Audio Only &amp; Video cost the same credits (
-            <code>editor_flow=false</code>; <code>true</code> would be ₹
-            {est.content_studio_editor_credits.toFixed(2)}). Excl. GST;{" "}
+            {est.breakdown.tts.toFixed(2)}. Starts at ₹40/min (50% off until 31 Dec 2026); Audio
+            Only &amp; Video cost the same (<code>editor_flow=false</code>; <code>true</code> would
+            be ₹{est.content_studio_editor_credits.toFixed(2)} regular). Excl. GST;{" "}
             <code>bulbul:v4-pro</code> Beta uses published <code>v4-flash</code> rate (₹2/1K chars).
           </div>
         </div>

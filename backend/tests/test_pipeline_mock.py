@@ -656,16 +656,32 @@ async def test_content_studio_dry_run_and_lang_mapping(
     assert map_lang_for_content_studio(None, is_source=True) == "auto"
     assert map_lang_for_content_studio("", is_source=False) == "hi-IN"
 
-    # Whole-second credit cost calculator math (Rs 40/min editor_flow=false vs DubSync 5-product)
+    # Whole-second credit cost calculator math (Rs 40/min regular, 50% off -> Rs 20/min until 31 Dec 2026)
+    from datetime import date
+
     est_1m = estimate_dubbing_costs(
         {"duration_ms": 59_100, "source_language": "en-IN", "target_language": "hi-IN"},
         [{"source_text": "a" * 850, "dub_text": "b" * 850}],
+        today=date(2026, 12, 25),
     )
     assert est_1m["billed_seconds"] == 60
     assert est_1m["content_studio_credits"] == 40.0
+    assert est_1m["content_studio_promo_credits"] == 20.0
+    assert est_1m["content_studio_effective_credits"] == 20.0
+    assert est_1m["promo_active"] is True
     assert est_1m["content_studio_editor_credits"] == 80.0
-    assert est_1m["multiplier"] >= 8.0
+    assert est_1m["multiplier"] >= 4.0
+    assert est_1m["multiplier_regular"] >= 8.0
     assert est_1m["same_language_skip_translate"] is False
+
+    est_post_promo = estimate_dubbing_costs(
+        {"duration_ms": 60_000, "source_language": "en-IN", "target_language": "hi-IN"},
+        [{"source_text": "a" * 850, "dub_text": "b" * 850}],
+        today=date(2027, 1, 1),
+    )
+    assert est_post_promo["promo_active"] is False
+    assert est_post_promo["content_studio_effective_credits"] == 40.0
+    assert est_post_promo["multiplier"] == est_post_promo["multiplier_regular"]
 
     est_same = estimate_dubbing_costs(
         {"duration_ms": 20_000, "source_language": "hi-IN", "target_language": "hi-IN"},

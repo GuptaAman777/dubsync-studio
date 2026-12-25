@@ -147,9 +147,15 @@ export interface ProjectSummary {
 export interface DubbingCostEstimate {
   billed_seconds: number;
   content_studio_credits: number;
+  content_studio_promo_credits: number;
+  content_studio_effective_credits: number;
   content_studio_editor_credits: number;
+  promo_active: boolean;
+  promo_discount_pct: number;
+  promo_ends_on: string;
   dubsync_credits: number;
   multiplier: number;
+  multiplier_regular: number;
   same_language_skip_translate: boolean;
   video_mb: number | null;
   audio_est_mb: number;
