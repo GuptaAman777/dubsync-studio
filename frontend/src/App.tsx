@@ -177,13 +177,29 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => {
-    api.catalog().then((c) => {
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const c = await api.catalog();
       setCatalog(c);
-      setSpeakerId(c.default_speaker_by_lang["hi-IN"] || "rehan_hi_social");
-    });
-    refreshMeta();
-  }, [refreshMeta]);
+      setSpeakerId((cur) => cur || c.default_speaker_by_lang["hi-IN"] || "rehan_hi_social");
+    } catch {
+      // will retry automatically when catalog is still null
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCatalog();
+    void refreshMeta();
+  }, [refreshCatalog, refreshMeta]);
+
+  // Retry loading catalog if initial request failed during a server restart
+  useEffect(() => {
+    if (catalog) return;
+    const retry = window.setInterval(() => {
+      void refreshCatalog();
+    }, 2000);
+    return () => window.clearInterval(retry);
+  }, [catalog, refreshCatalog]);
 
   // Lazy-load full project details whenever switching to a project tab
   useEffect(() => {

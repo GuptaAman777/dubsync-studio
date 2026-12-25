@@ -222,8 +222,9 @@ export function DubConfigBar({
   const activeCompositeValue = makeOptionValue(ttsModel, speakerId);
   const crossCount = crossPro.length + crossFlash.length;
 
+  const catalogLoading = !catalog;
   const fallbackNote =
-    hasAnyV4Enabled && !hasNativeV4 ? (
+    !catalogLoading && hasAnyV4Enabled && !hasNativeV4 ? (
       <div className="flex items-start gap-1.5">
         <Globe2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFB053]" />
         <span>
@@ -354,52 +355,11 @@ export function DubConfigBar({
                 const { modelId, speakerId: nextSpeaker } = parseOptionValue(raw);
                 onVoiceChange(nextSpeaker, modelId);
               }}
+              placeholder={catalogLoading ? "Loading voices..." : "Select voice..."}
               searchable={speakerOptions.length > 4}
               align="right"
               menuMinWidth={430}
-              headerBanner={
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-                      Gender Filter
-                    </span>
-                    <div
-                      role="group"
-                      aria-label="Filter dropdown voices by gender"
-                      className="inline-flex overflow-hidden rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]"
-                    >
-                      {(
-                        [
-                          { id: "all", label: "All" },
-                          { id: "Male", label: "Male" },
-                          { id: "Female", label: "Female" },
-                        ] as const
-                      ).map((g, gi) => (
-                        <button
-                          key={g.id}
-                          type="button"
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleGenderClick(g.id);
-                          }}
-                          aria-pressed={genderFilter === g.id}
-                          className={`px-3.5 py-1.5 text-xs font-bold transition ${
-                            gi > 0 ? "border-l border-[#2A2D55]" : ""
-                          } ${
-                            genderFilter === g.id
-                              ? "bg-[#E96C2F] text-[#131313]"
-                              : "text-[#A6A9C8] hover:bg-[#181A3A] hover:text-[#F1F1F7]"
-                          }`}
-                        >
-                          {g.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {fallbackNote}
-                </div>
-              }
+              headerBanner={fallbackNote}
               footer={crossToggleFooter}
             />
           </div>
@@ -475,12 +435,18 @@ export function DubConfigBar({
           </div>
         </div>
         <span className="text-xs font-medium text-[#A6A9C8]">
-          <strong className="font-mono text-[#F1F1F7]">{speakerOptions.length}</strong> matching voice
-          {speakerOptions.length === 1 ? "" : "s"}
+          {catalogLoading ? (
+            "Loading voices..."
+          ) : (
+            <>
+              <strong className="font-mono text-[#F1F1F7]">{speakerOptions.length}</strong> matching voice
+              {speakerOptions.length === 1 ? "" : "s"}
+            </>
+          )}
         </span>
       </div>
 
-      {hasAnyV4Enabled && !hasNativeV4 && (
+      {!catalogLoading && hasAnyV4Enabled && !hasNativeV4 && (
         <div className="mt-2.5 flex items-center gap-1.5 rounded-[4px] border border-[#FFB053]/40 bg-[#211B3F] px-3 py-1.5 text-[11px] text-[#FFB053]">
           <Globe2 className="h-3.5 w-3.5 shrink-0" />
           <span>
