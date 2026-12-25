@@ -32,9 +32,9 @@ CONTENT_STUDIO_POLL_INTERVAL_SEC = 3.0
 CONTENT_STUDIO_MAX_WAIT_SEC = 600.0
 
 # Verified Pay-As-You-Go rates from docs.sarvam.ai (INR / credits, excl. GST; 1 credit = Rs 1)
-CS_RATE_PER_MIN_INR = 40.0         # editor_flow=false (standard API flow)
-CS_EDITOR_RATE_PER_MIN_INR = 80.0  # editor_flow=true (interactive editor flow — 2x cost)
-CS_PROMO_DISCOUNT_PCT = 50         # Limited-time 50% discount until 31 Dec 2026
+CS_RATE_PER_MIN_INR = 80.0         # editor_flow=false (regular rate from 1 Jan 2027)
+CS_EDITOR_RATE_PER_MIN_INR = 160.0 # editor_flow=true (interactive editor flow — 2x cost)
+CS_PROMO_DISCOUNT_PCT = 50         # Limited-time 50% discount: Rs 40/min until 31 Dec 2026
 CS_PROMO_END_DATE = date(2026, 12, 31)
 _IST = timezone(timedelta(hours=5, minutes=30))
 STT_RATE_PER_MIN_INR = 0.49        # saaras:v4
@@ -156,9 +156,10 @@ def estimate_dubbing_costs(
         "source_chars": src_chars,
         "dub_chars": dub_chars,
         "note": (
-            "Content Studio starts at Rs 40/min per target language (50% off -> Rs 20/min until 31 Dec 2026; "
-            "whole-sec billing, editor_flow=false, excl. GST). Audio Only & Video cost the same credits. "
-            "bulbul:v4-pro Beta has no separate published rate so v4-flash (Rs 2/1K chars) is used as an estimate."
+            "Content Studio starts at Rs 40/min with a limited-time 50% discount until 31 Dec 2026 "
+            "(will be Rs 80/min regular; whole-sec billing, editor_flow=false, excl. GST). "
+            "Audio Only & Video cost the same credits. bulbul:v4-pro Beta has no separate published rate "
+            "so v4-flash (Rs 2/1K chars) is used as an estimate."
         ),
     }
 

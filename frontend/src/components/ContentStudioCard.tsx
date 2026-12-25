@@ -353,8 +353,8 @@ export function ContentStudioCard({ project, catalog, onStart, onVideoPlay }: Co
                 {est.promo_discount_pct}% OFF
               </span>
               <span>
-                Limited-time discount: Content Studio starts at ₹20/min (was ₹40/min) until{" "}
-                <strong>31 Dec 2026</strong>.
+                Limited-time discount: Content Studio starts at <strong>₹40/min</strong> until{" "}
+                <strong>31 Dec 2026</strong> (will be ₹80/min later).
               </span>
             </div>
           )}
@@ -362,7 +362,7 @@ export function ContentStudioCard({ project, catalog, onStart, onVideoPlay }: Co
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-[3px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1.5">
               <div className="text-[10px] text-[#A6A9C8]">
-                Content Studio ({est.promo_active ? "₹20/min promo" : "₹40/min"})
+                Content Studio ({est.promo_active ? "₹40/min promo" : "₹80/min"})
               </div>
               <div className="flex flex-wrap items-baseline gap-1.5 font-mono text-sm font-bold text-[#FFB053]">
                 {est.promo_active && (
@@ -392,10 +392,11 @@ export function ContentStudioCard({ project, catalog, onStart, onVideoPlay }: Co
             {est.breakdown.translate.toFixed(2)}
             {est.same_language_skip_translate ? " (skipped)" : ""} · Prism ₹
             {est.breakdown.prism.toFixed(3)} · LLM ₹{est.breakdown.llm.toFixed(2)} · TTS ₹
-            {est.breakdown.tts.toFixed(2)}. Starts at ₹40/min (50% off until 31 Dec 2026); Audio
-            Only &amp; Video cost the same (<code>editor_flow=false</code>; <code>true</code> would
-            be ₹{est.content_studio_editor_credits.toFixed(2)} regular). Excl. GST;{" "}
-            <code>bulbul:v4-pro</code> Beta uses published <code>v4-flash</code> rate (₹2/1K chars).
+            {est.breakdown.tts.toFixed(2)}. Starts at ₹40/min until 31 Dec 2026 (will be ₹80/min
+            regular); Audio Only &amp; Video cost the same (<code>editor_flow=false</code>;{" "}
+            <code>true</code> would be ₹{est.content_studio_editor_credits.toFixed(2)} regular). Excl.
+            GST; <code>bulbul:v4-pro</code> Beta uses published <code>v4-flash</code> rate (₹2/1K
+            chars).
           </div>
         </div>
       )}
