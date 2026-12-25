@@ -116,6 +116,7 @@ export default function App() {
   const [playheadMs, setPlayheadMs] = useState(0);
   const [videoPauseSignal, setVideoPauseSignal] = useState(0);
   const [previewPauseSignal, setPreviewPauseSignal] = useState(0);
+  const [csPauseSignal, setCsPauseSignal] = useState(0);
 
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -385,6 +386,7 @@ export default function App() {
   const stopAllAudio = useCallback(() => {
     setVideoPauseSignal((n) => n + 1);
     setPreviewPauseSignal((n) => n + 1);
+    setCsPauseSignal((n) => n + 1);
   }, []);
 
   const projectsBySummary = useMemo(() => {
@@ -982,7 +984,10 @@ export default function App() {
                 project={project}
                 seekMs={seekMs}
                 pauseSignal={videoPauseSignal}
-                onPlaybackStart={() => setPreviewPauseSignal((n) => n + 1)}
+                onPlaybackStart={() => {
+                  setPreviewPauseSignal((n) => n + 1);
+                  setCsPauseSignal((n) => n + 1);
+                }}
                 onSeekHandled={() => setSeekMs(null)}
                 onTimeUpdateMs={setPlayheadMs}
                 activeSegment={activeSegment}
@@ -1019,10 +1024,13 @@ export default function App() {
                 key={project.id}
                 project={project}
                 catalog={catalog}
-                pauseSignal={previewPauseSignal}
+                pauseSignal={csPauseSignal}
                 onStart={handleStartContentStudio}
                 onSync={handleSyncContentStudio}
-                onVideoPlay={stopAllAudio}
+                onVideoPlay={() => {
+                  setVideoPauseSignal((n) => n + 1);
+                  setPreviewPauseSignal((n) => n + 1);
+                }}
               />
             </div>
 
@@ -1034,7 +1042,10 @@ export default function App() {
               baselineModel={health?.models?.tts_baseline || "bulbul:v4-flash"}
               activeSegmentId={activeSegment?.id ?? null}
               pauseSignal={previewPauseSignal}
-              onPreviewPlay={() => setVideoPauseSignal((n) => n + 1)}
+              onPreviewPlay={() => {
+                setVideoPauseSignal((n) => n + 1);
+                setCsPauseSignal((n) => n + 1);
+              }}
               onJumpTo={(ms) => setSeekMs(ms)}
               onRedub={handleRedub}
               onFlagBug={(seg) => setFlagSegment(seg)}
