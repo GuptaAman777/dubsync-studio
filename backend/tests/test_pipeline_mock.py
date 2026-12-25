@@ -94,6 +94,85 @@ def test_translation_prompts_and_untranslated_guard(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_speaker_catalog_models_partition_and_flash_only_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import backend.config as cfg
+    from backend.adapters.sarvam_tts import SarvamTTSAdapter
+
+    # 1. Every catalog speaker has explicit models metadata & Tamil includes Suspense
+    assert all("models" in sp and len(sp["models"]) > 0 for sp in cfg.SPEAKER_CATALOG)
+    assert all("pro" in sp["models"] for sp in cfg.SPEAKER_CATALOG)
+    assert cfg.SPEAKER_BY_ID["aravind_ta_suspense"]["lang"] == "ta-IN"
+    assert cfg.SPEAKER_BY_ID["aravind_ta_suspense"]["use_case"] == "Suspense"
+
+    # 2. Native vs cross-lingual partition checks
+    hi_part = cfg.partition_speakers_for_language("hi-IN")
+    assert len(hi_part["native"]) >= 15
+    assert all(s["lang"] == "hi-IN" for s in hi_part["native"])
+    assert all(s["lang"] != "hi-IN" for s in hi_part["cross_lingual"])
+
+    ta_part = cfg.partition_speakers_for_language("ta-IN")
+    ta_ids = {s["id"] for s in ta_part["native"]}
+    assert {"gokul_ta_narration", "aravind_ta_suspense"} <= ta_ids
+    assert len(ta_part["cross_lingual"]) == len(cfg.SPEAKER_CATALOG) - len(ta_part["native"])
+
+    od_part = cfg.partition_speakers_for_language("od-IN")
+    assert od_part["native"] == []
+    assert len(od_part["cross_lingual"]) == len(cfg.SPEAKER_CATALOG)
+
+    # 3. Simulate a Flash-only speaker in the registry and verify Pro rejects it cleanly
+    fake_flash_id = "test_flash_only_voice"
+    monkeypatch.setitem(
+        cfg.SPEAKER_BY_ID,
+        fake_flash_id,
+        {
+            "id": fake_flash_id,
+            "label": "Test Flash Only",
+            "lang": "od-IN",
+            "use_case": "Baseline",
+            "models": ["flash"],
+        },
+    )
+    assert cfg.is_flash_only_speaker(fake_flash_id) is True
+    assert cfg.is_flash_only_speaker("rehan_hi_social") is False
+
+    settings = Settings(DATA_DIR=str(tmp_path / "data"), DRY_RUN=True)
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=0)
+    tts = SarvamTTSAdapter(cache, settings)
+
+    with pytest.raises(ValueError, match="Flash-only"):
+        await tts.synthesize_segment(
+            dub_text="Hello world",
+            language_code="od-IN",
+            speaker_id=fake_flash_id,
+            target="beta",
+        )
+
+    # Same Flash-only speaker works cleanly on baseline (bulbul:v4-flash)
+    ck, wav_path, qa = await tts.synthesize_segment(
+        dub_text="Hello world",
+        language_code="od-IN",
+        speaker_id=fake_flash_id,
+        target="baseline",
+    )
+    assert ck and wav_path.exists()
+    assert qa["model"] == "bulbul:v4-flash"
+
+    # Cross-lingual Pro voice works with od-IN language_code
+    ck2, wav_path2, qa2 = await tts.synthesize_segment(
+        dub_text="ନମସ୍କାର",
+        language_code="od-IN",
+        speaker_id="rehan_hi_social",
+        target="beta",
+    )
+    assert ck2 and wav_path2.exists()
+    assert qa2["model"] == "bulbul:v4-pro"
+
+
+@pytest.mark.asyncio
 async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Isolate DB & storage per test and plant a fake secret to verify masking
     fake_secret = "sk_sarvam_SUPER_SECRET_TEST_12345"
@@ -117,6 +196,12 @@ async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytes
         assert r_health.json()["models"]["tts_beta"] == "bulbul:v4-pro"
         assert r_health.json()["models"]["stt"] == "saaras:v4"
         assert r_health.json()["models"]["llm"] == "sarvam-105b"
+
+        r_cat = await client.get("/api/config/catalog")
+        assert r_cat.status_code == 200
+        speakers = r_cat.json()["speakers"]
+        assert len(speakers) >= 40
+        assert all("models" in sp and "pro" in sp["models"] for sp in speakers)
 
         # Upload project 1
         with open(video_path, "rb") as f:

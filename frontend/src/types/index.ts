@@ -8,11 +8,14 @@ export interface StyleOption {
   description: string;
 }
 
+export type VoiceModel = "pro" | "flash";
+
 export interface SpeakerOption {
   id: string;
   label: string;
   lang: string;
   use_case: string;
+  models?: VoiceModel[];
 }
 
 export interface ConfigCatalog {

@@ -1,12 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 
+export type PixelBadgeTone = "lang" | "pro" | "flash" | "cross";
+
+export interface PixelSelectBadge {
+  text: string;
+  tone?: PixelBadgeTone;
+  title?: string;
+}
+
 export interface PixelSelectOption {
   value: string;
   label: string;
   hint?: string;
   badge?: string;
+  badges?: PixelSelectBadge[];
+  group?: string;
+  disabled?: boolean;
+  title?: string;
 }
+
+const BADGE_TONE_CLASSES: Record<PixelBadgeTone, string> = {
+  lang: "border-[#2A2D55] bg-[#0E0F26] text-[#8196F8]",
+  pro: "border-[#E96C2F]/80 bg-[#3A2212] text-[#FFB053]",
+  flash: "border-[#8196F8]/80 bg-[#1B224D] text-[#A8B8FF]",
+  cross: "border-[#6FD39C]/60 bg-[#13262B] text-[#6FD39C]",
+};
 
 interface PixelSelectProps {
   value: string;
@@ -19,6 +38,8 @@ interface PixelSelectProps {
   searchable?: boolean;
   align?: "left" | "right";
   menuMinWidth?: number;
+  headerBanner?: React.ReactNode;
+  footer?: React.ReactNode;
   className?: string;
 }
 
@@ -33,6 +54,8 @@ export function PixelSelect({
   searchable = false,
   align = "left",
   menuMinWidth,
+  headerBanner,
+  footer,
   className = "",
 }: PixelSelectProps) {
   const [open, setOpen] = useState(false);
@@ -56,7 +79,9 @@ export function PixelSelect({
         o.label.toLowerCase().includes(q) ||
         o.value.toLowerCase().includes(q) ||
         (o.hint && o.hint.toLowerCase().includes(q)) ||
-        (o.badge && o.badge.toLowerCase().includes(q))
+        (o.badge && o.badge.toLowerCase().includes(q)) ||
+        (o.group && o.group.toLowerCase().includes(q)) ||
+        (o.badges && o.badges.some((b) => b.text.toLowerCase().includes(q)))
     );
   }, [options, query]);
 
@@ -133,7 +158,7 @@ export function PixelSelect({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const item = filtered[activeIdx];
-      if (item) handleSelect(item.value);
+      if (item && !item.disabled) handleSelect(item.value);
     }
   };
 
@@ -157,7 +182,7 @@ export function PixelSelect({
             : "border-[#2A2D55] hover:border-[#F1F1F7] hover:bg-[#141634] hover:shadow-[2px_2px_0_#F1F1F7]"
         }`}
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-center gap-1.5">
           <span
             className={`truncate font-semibold ${
               isCoral ? "text-[#FFB053]" : "text-[#F1F1F7]"
@@ -165,10 +190,27 @@ export function PixelSelect({
           >
             {selected ? selected.label : placeholder}
           </span>
-          {selected?.badge && !isSm && (
-            <span className="font-pixel hidden shrink-0 rounded-[3px] border border-[#2A2D55] bg-[#22255A] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8] xl:inline-block">
-              {selected.badge}
+          {!isSm && selected?.badges && selected.badges.length > 0 ? (
+            <span className="hidden shrink-0 items-center gap-1 xl:flex">
+              {selected.badges.slice(0, 2).map((b) => (
+                <span
+                  key={`${b.text}:${b.tone ?? "lang"}`}
+                  title={b.title}
+                  className={`font-pixel rounded-[3px] border px-1.5 py-0.5 text-[8px] uppercase ${
+                    BADGE_TONE_CLASSES[b.tone ?? "lang"]
+                  }`}
+                >
+                  {b.text}
+                </span>
+              ))}
             </span>
+          ) : (
+            selected?.badge &&
+            !isSm && (
+              <span className="font-pixel hidden shrink-0 rounded-[3px] border border-[#2A2D55] bg-[#22255A] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8] xl:inline-block">
+                {selected.badge}
+              </span>
+            )
           )}
         </span>
         <ChevronDown
@@ -209,7 +251,13 @@ export function PixelSelect({
             </div>
           )}
 
-          <div className="max-h-64 overflow-y-auto p-1.5">
+          {headerBanner && (
+            <div className="border-b border-[#2A2D55] bg-[#211B3F] px-3 py-2 text-[10px] leading-snug text-[#FFB053]">
+              {headerBanner}
+            </div>
+          )}
+
+          <div className="max-h-72 overflow-y-auto p-1.5">
             {filtered.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-[#A6A9C8]">
                 No matches found
@@ -217,55 +265,94 @@ export function PixelSelect({
             ) : (
               filtered.map((opt, idx) => {
                 const isSelected = opt.value === value;
-                const isHighlighted = idx === activeIdx;
+                const isHighlighted = idx === activeIdx && !opt.disabled;
+                const prevGroup = idx > 0 ? filtered[idx - 1].group : undefined;
+                const showGroupHeader = Boolean(opt.group && opt.group !== prevGroup);
                 return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onMouseEnter={() => setActiveIdx(idx)}
-                    onClick={() => handleSelect(opt.value)}
-                    className={`relative flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-left transition-all duration-100 ${
-                      isSelected
-                        ? "border border-[#E96C2F] bg-[#211B3F] text-[#F1F1F7]"
-                        : isHighlighted
-                        ? "translate-x-[2px] bg-[#22255A] text-[#F1F1F7]"
-                        : "text-[#A6A9C8] hover:text-[#F1F1F7]"
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`truncate font-semibold ${
-                            isSm ? "text-[11px]" : "text-xs"
-                          } ${isSelected ? "text-[#FFB053]" : "text-[#F1F1F7]"}`}
-                        >
-                          {opt.label}
-                        </span>
-                        {opt.badge && (
-                          <span className="font-pixel shrink-0 rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
-                            {opt.badge}
+                  <React.Fragment key={opt.value}>
+                    {showGroupHeader && (
+                      <div
+                        className={`font-pixel px-2 pb-1 text-[8px] uppercase tracking-wider text-[#A6A9C8] ${
+                          idx > 0 ? "mt-2 border-t border-[#2A2D55] pt-2" : "pt-0.5"
+                        }`}
+                      >
+                        {opt.group}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      aria-disabled={opt.disabled || undefined}
+                      disabled={opt.disabled}
+                      title={opt.title}
+                      onMouseEnter={() => {
+                        if (!opt.disabled) setActiveIdx(idx);
+                      }}
+                      onClick={() => {
+                        if (!opt.disabled) handleSelect(opt.value);
+                      }}
+                      className={`relative flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-left transition-all duration-100 ${
+                        opt.disabled
+                          ? "cursor-not-allowed opacity-55 text-[#A6A9C8]"
+                          : isSelected
+                          ? "border border-[#E96C2F] bg-[#211B3F] text-[#F1F1F7]"
+                          : isHighlighted
+                          ? "translate-x-[2px] bg-[#22255A] text-[#F1F1F7]"
+                          : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`truncate font-semibold ${
+                              isSm ? "text-[11px]" : "text-xs"
+                            } ${isSelected ? "text-[#FFB053]" : "text-[#F1F1F7]"}`}
+                          >
+                            {opt.label}
                           </span>
+                          {opt.badges && opt.badges.length > 0
+                            ? opt.badges.map((b) => (
+                                <span
+                                  key={`${b.text}:${b.tone ?? "lang"}`}
+                                  title={b.title}
+                                  className={`font-pixel shrink-0 rounded-[3px] border px-1.5 py-0.5 text-[7.5px] uppercase ${
+                                    BADGE_TONE_CLASSES[b.tone ?? "lang"]
+                                  }`}
+                                >
+                                  {b.text}
+                                </span>
+                              ))
+                            : opt.badge && (
+                                <span className="font-pixel shrink-0 rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
+                                  {opt.badge}
+                                </span>
+                              )}
+                        </div>
+                        {opt.hint && (
+                          <div className="mt-0.5 truncate text-[10px] text-[#A6A9C8]">
+                            {opt.hint}
+                          </div>
                         )}
                       </div>
-                      {opt.hint && (
-                        <div className="mt-0.5 truncate text-[10px] text-[#A6A9C8]">
-                          {opt.hint}
-                        </div>
-                      )}
-                    </div>
 
-                    {isSelected && (
-                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border border-[#131313] bg-[#E96C2F] text-[#131313]">
-                        <Check className="h-3 w-3 stroke-[3]" />
-                      </span>
-                    )}
-                  </button>
+                      {isSelected && (
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border border-[#131313] bg-[#E96C2F] text-[#131313]">
+                          <Check className="h-3 w-3 stroke-[3]" />
+                        </span>
+                      )}
+                    </button>
+                  </React.Fragment>
                 );
               })
             )}
           </div>
+
+          {footer && (
+            <div className="border-t-2 border-[#2A2D55] bg-[#0E0F26] px-2.5 py-2">
+              {footer}
+            </div>
+          )}
         </div>
       )}
     </div>

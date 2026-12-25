@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -53,39 +53,60 @@ LOCALIZATION_STYLES: Dict[str, str] = {
 }
 
 # Curated Pro-compatible speaker catalog from docs/bulbul_v4_pro.md
-# (Excludes the 39 Dec 2026 Flash-only voices that return 400 on bulbul:v4-pro)
-SPEAKER_CATALOG: List[Dict[str, str]] = [
-    {"id": "rehan_hi_social", "label": "Rehan (Hindi Reels / Social)", "lang": "hi-IN", "use_case": "Reels & Social"},
-    {"id": "shalini_hi_social", "label": "Shalini (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social"},
-    {"id": "ritu_hi_social_lively", "label": "Ritu Lively (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social"},
-    {"id": "sunny_hi_reels", "label": "Sunny (Hindi Reels)", "lang": "hi-IN", "use_case": "Reels & Social"},
-    {"id": "ratan_hi_social", "label": "Ratan (Hindi Host)", "lang": "hi-IN", "use_case": "Host / Ads"},
-    {"id": "simran_hi_conversation", "label": "Simran (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast"},
-    {"id": "mohit_hi_conversational", "label": "Mohit (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast"},
-    {"id": "roopa_hi_conversational", "label": "Roopa (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast"},
-    {"id": "aparna_en_companion", "label": "Aparna (English Companion)", "lang": "en-IN", "use_case": "Companion"},
-    {"id": "shubh_enhi_companion", "label": "Shubh (Hinglish Companion)", "lang": "hi-IN", "use_case": "Companion"},
-    {"id": "dev_en_conversational", "label": "Dev (English Conversational)", "lang": "en-IN", "use_case": "Podcast"},
-    {"id": "anand_hi_documentary", "label": "Anand (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary"},
-    {"id": "girish_en_documentary", "label": "Girish (English Documentary)", "lang": "en-IN", "use_case": "Documentary"},
-    {"id": "simran_hi_latenight", "label": "Simran Soft (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper"},
-    {"id": "ratan_hi_latenight_warm", "label": "Ratan Warm (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper"},
-    {"id": "mukul_hi_suspense", "label": "Mukul (Hindi Suspense)", "lang": "hi-IN", "use_case": "Suspense"},
-    {"id": "ashwin_en_sports_energetic", "label": "Ashwin (Sports Energetic)", "lang": "en-IN", "use_case": "Sports"},
-    {"id": "ratan_hi_sports", "label": "Ratan (Hindi Sports)", "lang": "hi-IN", "use_case": "Sports"},
-    {"id": "bimal_bn_suspense", "label": "Bimal (Bengali Suspense)", "lang": "bn-IN", "use_case": "Narration"},
-    {"id": "mrunal_mr_narration", "label": "Mrunal (Marathi Narration)", "lang": "mr-IN", "use_case": "Narration"},
-    {"id": "mukul_mr_stories", "label": "Mukul (Marathi Stories)", "lang": "mr-IN", "use_case": "Narration"},
-    {"id": "gokul_ta_narration", "label": "Gokul (Tamil Narration)", "lang": "ta-IN", "use_case": "Narration"},
-    {"id": "kavitha_te_narration", "label": "Kavitha (Telugu Narration)", "lang": "te-IN", "use_case": "Narration"},
-    {"id": "tarun_te_narration", "label": "Tarun (Telugu Narration)", "lang": "te-IN", "use_case": "Narration"},
-    {"id": "suchitra_kn_narration", "label": "Suchitra (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration"},
-    {"id": "harpreet_pa_narration", "label": "Harpreet (Punjabi Narration)", "lang": "pa-IN", "use_case": "Narration"},
-    {"id": "ishita_hi_edtech", "label": "Ishita (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech"},
-    {"id": "payal_en_edtech", "label": "Payal (English EdTech)", "lang": "en-IN", "use_case": "EdTech"},
+# (Excludes the 39 Dec 2026 Flash-only voices that return 400 on bulbul:v4-pro;
+#  never invent Flash-only IDs — only mark voices verified as Flash-only if returned by Sarvam.)
+# Note: per docs/bulbul_v4_pro.md, every verified Pro voice ID also works on bulbul:v4-flash
+# and is multilingual per speaker when paired with an explicit `language_code`.
+SPEAKER_CATALOG: List[Dict[str, Any]] = [
+    # Hindi (hi-IN)
+    {"id": "rehan_hi_social", "label": "Rehan (Hindi Reels / Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
+    {"id": "shalini_hi_social", "label": "Shalini (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
+    {"id": "ritu_hi_social_lively", "label": "Ritu Lively (Hindi Social)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
+    {"id": "sunny_hi_reels", "label": "Sunny (Hindi Reels)", "lang": "hi-IN", "use_case": "Reels & Social", "models": ["pro", "flash"]},
+    {"id": "ratan_hi_social", "label": "Ratan (Hindi Host)", "lang": "hi-IN", "use_case": "Host / Ads", "models": ["pro", "flash"]},
+    {"id": "simran_hi_conversation", "label": "Simran (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
+    {"id": "mohit_hi_conversational", "label": "Mohit (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
+    {"id": "roopa_hi_conversational", "label": "Roopa (Hindi Conversational)", "lang": "hi-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
+    {"id": "shubh_enhi_companion", "label": "Shubh (Hinglish Companion)", "lang": "hi-IN", "use_case": "Companion", "models": ["pro", "flash"]},
+    {"id": "anand_hi_documentary", "label": "Anand (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
+    {"id": "mahesh_hi_documentary", "label": "Mahesh (Hindi Documentary)", "lang": "hi-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
+    {"id": "simran_hi_latenight", "label": "Simran Soft (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
+    {"id": "ratan_hi_latenight_warm", "label": "Ratan Warm (Whisper-like)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
+    {"id": "roopa_hi_narration", "label": "Roopa (Hindi Narration)", "lang": "hi-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
+    {"id": "mukul_hi_suspense", "label": "Mukul (Hindi Suspense)", "lang": "hi-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
+    {"id": "ratan_hi_sports", "label": "Ratan (Hindi Sports)", "lang": "hi-IN", "use_case": "Sports", "models": ["pro", "flash"]},
+    {"id": "ishita_hi_edtech", "label": "Ishita (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech", "models": ["pro", "flash"]},
+    {"id": "shruti_hi_edtech", "label": "Shruti (Hindi EdTech)", "lang": "hi-IN", "use_case": "EdTech", "models": ["pro", "flash"]},
+    {"id": "ashok_hi_news", "label": "Ashok (Hindi News Anchor)", "lang": "hi-IN", "use_case": "News & Anchor", "models": ["pro", "flash"]},
+    {"id": "sanchita_hi_romantic", "label": "Sanchita (Hindi Romantic)", "lang": "hi-IN", "use_case": "Romantic Story", "models": ["pro", "flash"]},
+    {"id": "ishita_hi_ads_informal", "label": "Ishita (Hindi Ads & Promos)", "lang": "hi-IN", "use_case": "Ads & Promos", "models": ["pro", "flash"]},
+    {"id": "chhavi_hi_kids", "label": "Chhavi (Hindi Kids)", "lang": "hi-IN", "use_case": "Kids & Stories", "models": ["pro", "flash"]},
+    # English (India) (en-IN)
+    {"id": "aparna_en_companion", "label": "Aparna (English Companion)", "lang": "en-IN", "use_case": "Companion", "models": ["pro", "flash"]},
+    {"id": "dev_en_conversational", "label": "Dev (English Conversational)", "lang": "en-IN", "use_case": "Podcast", "models": ["pro", "flash"]},
+    {"id": "girish_en_documentary", "label": "Girish (English Documentary)", "lang": "en-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
+    {"id": "shubh_en_narration", "label": "Shubh (English Narration)", "lang": "en-IN", "use_case": "Documentary", "models": ["pro", "flash"]},
+    {"id": "ashwin_en_sports_energetic", "label": "Ashwin (Sports Energetic)", "lang": "en-IN", "use_case": "Sports", "models": ["pro", "flash"]},
+    {"id": "payal_en_edtech", "label": "Payal (English EdTech)", "lang": "en-IN", "use_case": "EdTech", "models": ["pro", "flash"]},
+    {"id": "rustom_en_suspense", "label": "Rustom (English Suspense)", "lang": "en-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
+    {"id": "chandrika_en_stories", "label": "Chandrika (English Stories)", "lang": "en-IN", "use_case": "Soft / Whisper", "models": ["pro", "flash"]},
+    {"id": "varun_en_ads", "label": "Varun (English Ads)", "lang": "en-IN", "use_case": "Ads & Promos", "models": ["pro", "flash"]},
+    {"id": "nupur_en_kids", "label": "Nupur (English Kids)", "lang": "en-IN", "use_case": "Kids & Stories", "models": ["pro", "flash"]},
+    # Regional Indic native Pro voices
+    {"id": "bimal_bn_suspense", "label": "Bimal (Bengali Suspense)", "lang": "bn-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
+    {"id": "mrunal_mr_narration", "label": "Mrunal (Marathi Narration)", "lang": "mr-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    {"id": "mukul_mr_stories", "label": "Mukul (Marathi Stories)", "lang": "mr-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    {"id": "gokul_ta_narration", "label": "Gokul (Tamil Narration)", "lang": "ta-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    {"id": "aravind_ta_suspense", "label": "Aravind (Tamil Suspense)", "lang": "ta-IN", "use_case": "Suspense", "models": ["pro", "flash"]},
+    {"id": "kavitha_te_narration", "label": "Kavitha (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    {"id": "tarun_te_narration", "label": "Tarun (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    {"id": "suchitra_kn_narration", "label": "Suchitra (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    {"id": "harpreet_pa_narration", "label": "Harpreet (Punjabi Narration)", "lang": "pa-IN", "use_case": "Narration", "models": ["pro", "flash"]},
 ]
 
-PRO_SPEAKER_IDS = {s["id"] for s in SPEAKER_CATALOG}
+SPEAKER_BY_ID: Dict[str, Dict[str, Any]] = {s["id"]: s for s in SPEAKER_CATALOG}
+PRO_SPEAKER_IDS = {s["id"] for s in SPEAKER_CATALOG if "pro" in s.get("models", [])}
+FLASH_ONLY_SPEAKER_IDS = {s["id"] for s in SPEAKER_CATALOG if "pro" not in s.get("models", [])}
 
 # Extra verified Pro speaker IDs mentioned in docs/bulbul_v4_pro.md
 EXTRA_PRO_SPEAKER_IDS = {
@@ -120,6 +141,49 @@ EXTRA_PRO_SPEAKER_IDS = {
     "shalini_hi_companion", "simran_en_therapist", "shubh_en_narration_gentle",
 }
 ALL_KNOWN_PRO_SPEAKERS = PRO_SPEAKER_IDS | EXTRA_PRO_SPEAKER_IDS
+
+
+def get_speaker_models(speaker_id: str) -> List[str]:
+    """Return compatible model tags (['pro', 'flash'] or ['flash']) for a known speaker ID."""
+    entry = SPEAKER_BY_ID.get(speaker_id)
+    if entry is not None:
+        return list(entry.get("models") or [])
+    if speaker_id in EXTRA_PRO_SPEAKER_IDS:
+        return ["pro", "flash"]
+    return []
+
+
+def is_flash_only_speaker(speaker_id: str) -> bool:
+    """True when a speaker is explicitly marked Flash-only (unsupported on bulbul:v4-pro)."""
+    entry = SPEAKER_BY_ID.get(speaker_id)
+    if entry is not None:
+        return "pro" not in (entry.get("models") or [])
+    return speaker_id in FLASH_ONLY_SPEAKER_IDS
+
+
+def validate_speaker_for_model(speaker_id: str, model: str) -> None:
+    """Reject known Flash-only speaker IDs on bulbul:v4-pro before burning an API call."""
+    if not speaker_id:
+        raise ValueError("A speaker ID is required for Sarvam TTS.")
+    if "pro" in (model or "").lower() and is_flash_only_speaker(speaker_id):
+        raise ValueError(
+            f"Speaker '{speaker_id}' is Flash-only (bulbul:v4-flash) and returns HTTP 400 on {model}. "
+            "Choose a PRO-compatible voice (with the PRO badge) or run A/B Baseline (bulbul:v4-flash)."
+        )
+
+
+def partition_speakers_for_language(
+    target_language: str,
+    *,
+    speakers: List[Dict[str, Any]] | None = None,
+    model: str = "pro",
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Split catalog voices into native matches and cross-lingual options for `target_language`."""
+    pool = speakers if speakers is not None else SPEAKER_CATALOG
+    compatible = [s for s in pool if model in (s.get("models") or ["pro", "flash"])]
+    native = [s for s in compatible if s.get("lang") == target_language]
+    cross_lingual = [s for s in compatible if s.get("lang") != target_language]
+    return {"native": native, "cross_lingual": cross_lingual}
 
 DEFAULT_SPEAKER_BY_LANG: Dict[str, str] = {
     "hi-IN": "rehan_hi_social",

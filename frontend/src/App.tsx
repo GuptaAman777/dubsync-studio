@@ -355,13 +355,18 @@ export default function App() {
 
   const handleTargetLangChange = (lang: string) => {
     setTargetLang(lang);
-    const matching = (catalog?.speakers ?? []).filter((sp) => sp.lang === lang);
+    const proSpeakers = (catalog?.speakers ?? []).filter(
+      (sp) => !sp.models || sp.models.includes("pro")
+    );
+    const matching = proSpeakers.filter((sp) => sp.lang === lang);
     const defaultSp = catalog?.default_speaker_by_lang[lang];
     if (matching.length > 0) {
       const validDefault = matching.find((sp) => sp.id === defaultSp);
       setSpeakerId(validDefault ? validDefault.id : matching[0].id);
-    } else if (defaultSp) {
+    } else if (defaultSp && proSpeakers.some((sp) => sp.id === defaultSp)) {
       setSpeakerId(defaultSp);
+    } else if (proSpeakers.length > 0) {
+      setSpeakerId(proSpeakers[0].id);
     }
   };
 
@@ -370,10 +375,13 @@ export default function App() {
     if (!project) return;
     setTargetLang(project.target_language || "hi-IN");
     setDubStyle(project.localization_style || "hinglish_creator");
-    const matching = (catalog?.speakers ?? []).filter((sp) => sp.lang === project.target_language);
+    const proSpeakers = (catalog?.speakers ?? []).filter(
+      (sp) => !sp.models || sp.models.includes("pro")
+    );
+    const matching = proSpeakers.filter((sp) => sp.lang === project.target_language);
     if (
       project.default_speaker_id &&
-      (matching.length === 0 || matching.some((sp) => sp.id === project.default_speaker_id))
+      proSpeakers.some((sp) => sp.id === project.default_speaker_id)
     ) {
       setSpeakerId(project.default_speaker_id);
     } else if (matching.length > 0) {

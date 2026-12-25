@@ -19,6 +19,7 @@ from backend.config import (
     PRO_SOUND_TAGS,
     Settings,
     get_settings,
+    validate_speaker_for_model,
 )
 from backend.core.cache import RequestCache, compute_cache_key
 
@@ -109,6 +110,7 @@ class SarvamTTSAdapter:
         speaker = speaker_id or DEFAULT_SPEAKER_BY_LANG.get(language_code, "rehan_hi_social")
         is_beta = target == "beta"
         model = self.settings.sarvam_tts_beta_model if is_beta else self.settings.sarvam_tts_baseline_model
+        validate_speaker_for_model(speaker, model)
 
         if is_beta:
             text_to_send = format_tagged_text(dub_text, params)

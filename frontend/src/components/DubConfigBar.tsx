@@ -1,7 +1,8 @@
-import { Loader2, RefreshCw } from "lucide-react";
-import type { ConfigCatalog } from "../types";
+import { useEffect, useState } from "react";
+import { Globe2, Loader2, RefreshCw } from "lucide-react";
+import type { ConfigCatalog, SpeakerOption } from "../types";
 import { PixelIcon } from "./PixelIcon";
-import { PixelSelect } from "./PixelSelect";
+import { PixelSelect, type PixelSelectBadge, type PixelSelectOption } from "./PixelSelect";
 
 interface DubConfigBarProps {
   catalog: ConfigCatalog | null;
@@ -26,6 +27,50 @@ const STYLE_LABELS: Record<string, string> = {
   regional_colloquial: "Regional Colloquial",
 };
 
+const PRO_TOOLTIP = "Supports emotion & sound tags (<happy>, [LAUGH], etc.) on bulbul:v4-pro";
+const FLASH_ONLY_TOOLTIP = "bulbul:v4-flash only (no emotion/sound tags; cannot be sent to bulbul:v4-pro)";
+
+function speakerModels(sp: SpeakerOption): Array<"pro" | "flash"> {
+  return sp.models && sp.models.length > 0 ? sp.models : ["pro", "flash"];
+}
+
+function isProCompatible(sp: SpeakerOption): boolean {
+  return speakerModels(sp).includes("pro");
+}
+
+function buildSpeakerBadges(
+  sp: SpeakerOption,
+  targetLang: string,
+  isCrossLingual: boolean
+): PixelSelectBadge[] {
+  const models = speakerModels(sp);
+  const proOk = models.includes("pro");
+  const badges: PixelSelectBadge[] = [];
+
+  if (proOk) {
+    badges.push({ text: "PRO", tone: "pro", title: PRO_TOOLTIP });
+  } else {
+    badges.push({ text: "FLASH", tone: "flash", title: FLASH_ONLY_TOOLTIP });
+  }
+
+  if (isCrossLingual) {
+    badges.push({
+      text: "CROSS-LINGUAL",
+      tone: "cross",
+      title: `Trained natively on ${sp.lang}; passed with language_code=${targetLang}`,
+    });
+    badges.push({
+      text: `${sp.lang} → ${targetLang}`,
+      tone: "lang",
+      title: `Native language ${sp.lang} speaking ${targetLang}`,
+    });
+  } else {
+    badges.push({ text: sp.lang, tone: "lang", title: `Native ${sp.lang} voice` });
+  }
+
+  return badges;
+}
+
 export function DubConfigBar({
   catalog,
   targetLang,
@@ -41,6 +86,8 @@ export function DubConfigBar({
   progressPct = 0,
   onRedubVideo,
 }: DubConfigBarProps) {
+  const [showCrossLingual, setShowCrossLingual] = useState(false);
+
   const langOptions = (catalog?.languages ?? [{ code: "hi-IN", name: "Hindi" }]).map((l) => ({
     value: l.code,
     label: l.name,
@@ -58,21 +105,83 @@ export function DubConfigBar({
   }));
 
   const allSpeakers = catalog?.speakers ?? [];
-  const langSpeakers = allSpeakers.filter((sp) => sp.lang === targetLang);
-  const fallbackId = catalog?.default_speaker_by_lang[targetLang];
-  const usingFallback = langSpeakers.length === 0;
-  const visibleSpeakers = usingFallback
-    ? allSpeakers.filter((sp) => sp.id === fallbackId || sp.lang === "en-IN" || sp.lang === "hi-IN").slice(0, 3)
-    : langSpeakers;
+  const nativeSpeakers = allSpeakers.filter((sp) => sp.lang === targetLang);
+  const crossLingualProSpeakers = allSpeakers.filter(
+    (sp) => sp.lang !== targetLang && isProCompatible(sp)
+  );
+  const hasNativePro = nativeSpeakers.some(isProCompatible);
+  const selectedSpeaker = allSpeakers.find((sp) => sp.id === speakerId);
+  const selectedIsCross = Boolean(selectedSpeaker && selectedSpeaker.lang !== targetLang);
 
-  const speakerOptions = visibleSpeakers.map((sp) => ({
-    value: sp.id,
-    label: sp.label,
-    badge: usingFallback ? "FALLBACK" : sp.lang,
-    hint: usingFallback
-      ? `No native ${targetLang} Pro voice yet — ${sp.use_case}`
-      : sp.use_case,
-  }));
+  // Auto-collapse when switching to a language with native Pro voices (unless selected voice is cross-lingual)
+  useEffect(() => {
+    if (hasNativePro && !selectedIsCross) {
+      setShowCrossLingual(false);
+    }
+  }, [targetLang, hasNativePro, selectedIsCross]);
+
+  const effectiveShowCross = !hasNativePro || showCrossLingual;
+
+  const nativeGroupLabel = `Native ${targetLang} voices (${nativeSpeakers.length})`;
+  const crossGroupLabel = `Cross-lingual Pro style voices (${crossLingualProSpeakers.length})`;
+
+  const toOption = (sp: SpeakerOption, isCross: boolean, group: string): PixelSelectOption => {
+    const proOk = isProCompatible(sp);
+    return {
+      value: sp.id,
+      label: sp.label,
+      group,
+      disabled: !proOk,
+      badges: buildSpeakerBadges(sp, targetLang, isCross),
+      title: proOk ? PRO_TOOLTIP : FLASH_ONLY_TOOLTIP,
+      hint: proOk
+        ? isCross
+          ? `${sp.use_case} · Multilingual Pro (${sp.lang} → ${targetLang})`
+          : `${sp.use_case} · Supports <emotion> & [SOUND] tags`
+        : `${sp.use_case} · Flash-only baseline (no emotion tags; disabled for Pro)`,
+    };
+  };
+
+  const speakerOptions: PixelSelectOption[] = [
+    ...nativeSpeakers.map((sp) => toOption(sp, false, nativeGroupLabel)),
+    ...(effectiveShowCross
+      ? crossLingualProSpeakers.map((sp) => toOption(sp, true, crossGroupLabel))
+      : []),
+  ];
+
+  const fallbackNote = !hasNativePro ? (
+    <div className="flex items-start gap-1.5">
+      <Globe2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFB053]" />
+      <span>
+        No native <strong>{targetLang}</strong> Pro voice yet — any <strong>PRO</strong> voice
+        works with <code>language_code={targetLang}</code>.
+      </span>
+    </div>
+  ) : undefined;
+
+  const crossToggleFooter = hasNativePro ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowCrossLingual((v) => !v);
+      }}
+      className={`flex w-full items-center justify-between gap-2 rounded-[4px] border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+        showCrossLingual
+          ? "border-[#6FD39C]/70 bg-[#13262B] text-[#6FD39C]"
+          : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] hover:border-[#FFB053] hover:text-[#FFB053]"
+      }`}
+    >
+      <span className="flex items-center gap-1.5">
+        <Globe2 className="h-3.5 w-3.5" />
+        Show cross-lingual Pro voices
+      </span>
+      <span className="font-pixel text-[8px] uppercase">
+        {showCrossLingual ? "ON" : `+${crossLingualProSpeakers.length}`}
+      </span>
+    </button>
+  ) : undefined;
 
   return (
     <div
@@ -126,8 +235,19 @@ export function DubConfigBar({
               <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
                 Voice Cast (Pro)
               </span>
-              <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
-                {usingFallback ? "Fallback" : `${langSpeakers.length} ${targetLang}`}
+              <span
+                title={
+                  hasNativePro
+                    ? `${nativeSpeakers.length} native ${targetLang} voices (${crossLingualProSpeakers.length} cross-lingual Pro available)`
+                    : `No native ${targetLang} Pro voice yet — showing cross-lingual Pro voices`
+                }
+                className={`font-pixel text-[8px] uppercase ${
+                  hasNativePro ? "text-[#6FD39C]" : "text-[#FFB053]"
+                }`}
+              >
+                {hasNativePro
+                  ? `${nativeSpeakers.length} ${targetLang}${showCrossLingual ? " + X-LING" : ""}`
+                  : "CROSS-LINGUAL PRO"}
               </span>
             </div>
             <PixelSelect
@@ -137,7 +257,9 @@ export function DubConfigBar({
               onChange={onSpeakerChange}
               searchable={speakerOptions.length > 4}
               align="right"
-              menuMinWidth={300}
+              menuMinWidth={420}
+              headerBanner={fallbackNote}
+              footer={crossToggleFooter}
             />
           </div>
         </div>
@@ -176,6 +298,16 @@ export function DubConfigBar({
           </div>
         )}
       </div>
+
+      {!hasNativePro && (
+        <div className="mt-2.5 flex items-center gap-1.5 rounded-[4px] border border-[#FFB053]/40 bg-[#211B3F] px-3 py-1.5 text-[11px] text-[#FFB053]">
+          <Globe2 className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            No native <strong>{targetLang}</strong> Pro voice yet — any <strong>PRO</strong> voice
+            works with <code>language_code={targetLang}</code>.
+          </span>
+        </div>
+      )}
     </div>
   );
 }
