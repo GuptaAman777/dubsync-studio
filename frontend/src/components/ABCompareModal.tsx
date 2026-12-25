@@ -176,11 +176,11 @@ export function ABCompareModal({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm step-backdrop-in"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0E0F26]/85 p-4 backdrop-blur-sm step-backdrop-in"
     >
-      <div className="pixel-modal step-scale-in w-full max-w-lg overflow-hidden">
+      <div className="pixel-modal step-scale-in w-full max-w-lg overflow-visible">
         {/* Header */}
-        <div className="flex items-center justify-between border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-5 py-3.5">
+        <div className="flex items-center justify-between rounded-t-[6px] border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#8196F8]">
               <GitCompare className="h-4 w-4 text-[#131313]" />
@@ -259,13 +259,13 @@ export function ABCompareModal({
           </div>
 
           {/* Step 3: Gender Filter + Voice Name */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-pixel text-[9px] uppercase text-[#FFB053]">3 · Voice</span>
               <div
                 role="group"
                 aria-label="Filter compare voices by gender"
-                className="inline-flex overflow-hidden rounded-[3px] border border-[#2A2D55] bg-[#0E0F26]"
+                className="inline-flex overflow-hidden rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26]"
               >
                 {(
                   [
@@ -279,10 +279,10 @@ export function ABCompareModal({
                     type="button"
                     onClick={() => setGenderFilter(g.id)}
                     aria-pressed={genderFilter === g.id}
-                    className={`font-pixel px-2 py-0.5 text-[8px] uppercase transition ${
+                    className={`font-pixel px-2.5 py-1 text-[8.5px] uppercase transition ${
                       genderFilter === g.id
                         ? "bg-[#E96C2F] text-[#131313]"
-                        : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                        : "text-[#A6A9C8] hover:bg-[#181A3A] hover:text-[#F1F1F7]"
                     }`}
                   >
                     {g.label}
@@ -309,7 +309,7 @@ export function ABCompareModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-5 py-3">
+        <div className="flex items-center justify-end gap-2 rounded-b-[6px] border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-5 py-3">
           <button
             type="button"
             onClick={onClose}

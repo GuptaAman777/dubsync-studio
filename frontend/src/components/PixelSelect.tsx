@@ -193,7 +193,7 @@ export function PixelSelect({
           </span>
           {!isSm && selected?.badges && selected.badges.length > 0 ? (
             <span className="hidden shrink-0 items-center gap-1 xl:flex">
-              {selected.badges.slice(0, 2).map((b) => (
+              {selected.badges.slice(0, 3).map((b) => (
                 <span
                   key={`${b.text}:${b.tone ?? "lang"}`}
                   title={b.title}

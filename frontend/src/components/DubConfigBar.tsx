@@ -306,9 +306,11 @@ export function DubConfigBar({
 
         <div className="grid flex-1 gap-3 sm:grid-cols-3">
           <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
-            <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-              Target Language
-            </span>
+            <div className="flex h-5 items-center">
+              <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
+                Target Language
+              </span>
+            </div>
             <PixelSelect
               ariaLabel="Target Language"
               value={targetLang}
@@ -318,9 +320,11 @@ export function DubConfigBar({
           </div>
 
           <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
-            <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-              Localization Style
-            </span>
+            <div className="flex h-5 items-center">
+              <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
+                Localization Style
+              </span>
+            </div>
             <PixelSelect
               ariaLabel="Localization Style"
               value={dubStyle}
@@ -331,46 +335,16 @@ export function DubConfigBar({
           </div>
 
           <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex h-5 items-center justify-between gap-2">
               <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
                 Voice &amp; Model
               </span>
-              <div className="flex items-center gap-1">
-                <div
-                  role="group"
-                  aria-label="Filter voices by gender"
-                  className="inline-flex overflow-hidden rounded-[3px] border border-[#2A2D55] bg-[#0E0F26]"
-                >
-                  {(
-                    [
-                      { id: "all", label: "All", title: "Show all voices" },
-                      { id: "Male", label: "M", title: "Male voices only" },
-                      { id: "Female", label: "F", title: "Female voices only" },
-                    ] as const
-                  ).map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => handleGenderClick(g.id)}
-                      title={g.title}
-                      aria-pressed={genderFilter === g.id}
-                      className={`font-pixel px-1.5 py-0.5 text-[7.5px] uppercase transition ${
-                        genderFilter === g.id
-                          ? "bg-[#E96C2F] text-[#131313]"
-                          : "text-[#A6A9C8] hover:text-[#F1F1F7]"
-                      }`}
-                    >
-                      {g.label}
-                    </button>
-                  ))}
-                </div>
-                <span
-                  title={`Active voice uses ${ttsModel}`}
-                  className={`font-pixel hidden text-[8px] uppercase sm:inline ${activeShortBadge.cls}`}
-                >
-                  {activeShortBadge.text}
-                </span>
-              </div>
+              <span
+                title={`Active voice uses ${ttsModel}`}
+                className={`font-pixel text-[8px] uppercase ${activeShortBadge.cls}`}
+              >
+                {activeShortBadge.text}
+              </span>
             </div>
             <PixelSelect
               ariaLabel="Voice Cast"
@@ -383,7 +357,47 @@ export function DubConfigBar({
               searchable={speakerOptions.length > 4}
               align="right"
               menuMinWidth={430}
-              headerBanner={fallbackNote}
+              headerBanner={
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-pixel text-[8px] uppercase text-[#A6A9C8]">
+                      Gender Filter
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Filter dropdown voices by gender"
+                      className="inline-flex overflow-hidden rounded-[4px] border border-[#2A2D55] bg-[#0E0F26]"
+                    >
+                      {(
+                        [
+                          { id: "all", label: "All" },
+                          { id: "Male", label: "Male" },
+                          { id: "Female", label: "Female" },
+                        ] as const
+                      ).map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleGenderClick(g.id);
+                          }}
+                          aria-pressed={genderFilter === g.id}
+                          className={`font-pixel px-2 py-0.5 text-[8px] uppercase transition ${
+                            genderFilter === g.id
+                              ? "bg-[#E96C2F] text-[#131313]"
+                              : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {fallbackNote}
+                </div>
+              }
               footer={crossToggleFooter}
             />
           </div>
@@ -422,6 +436,43 @@ export function DubConfigBar({
             </button>
           </div>
         )}
+      </div>
+
+      {/* Dedicated visible Gender selector bar (impossible to miss, clean Sarvam pixel style) */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#2A2D55] pt-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-pixel text-[8.5px] uppercase text-[#A6A9C8]">Voice Gender:</span>
+          <div
+            role="group"
+            aria-label="Filter voices by gender"
+            className="inline-flex overflow-hidden rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26]"
+          >
+            {(
+              [
+                { id: "all", label: "All Voices" },
+                { id: "Male", label: "Male" },
+                { id: "Female", label: "Female" },
+              ] as const
+            ).map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => handleGenderClick(g.id)}
+                aria-pressed={genderFilter === g.id}
+                className={`font-pixel px-2.5 py-1 text-[8.5px] uppercase transition ${
+                  genderFilter === g.id
+                    ? "bg-[#E96C2F] text-[#131313]"
+                    : "text-[#A6A9C8] hover:bg-[#181A3A] hover:text-[#F1F1F7]"
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <span className="font-mono text-[10px] text-[#A6A9C8]">
+          {speakerOptions.length} matching voice{speakerOptions.length === 1 ? "" : "s"}
+        </span>
       </div>
 
       {hasAnyV4Enabled && !hasNativeV4 && (
