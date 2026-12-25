@@ -55,6 +55,44 @@ def test_extract_json_object_guards_empty_or_none() -> None:
     assert _extract_json_object('```json\n{"segments": []}\n```') == {"segments": []}
 
 
+def test_translation_prompts_and_untranslated_guard(tmp_path: Path) -> None:
+    from backend.adapters.sarvam_llm import SarvamLLMAdapter, _looks_untranslated
+
+    settings = Settings(DATA_DIR=str(tmp_path / "data"), DRY_RUN=True)
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=0)
+    llm = SarvamLLMAdapter(cache, settings)
+    segs = [{"start_ms": 0, "end_ms": 4000, "source_text": "2014 का इलेक्शन, छत्तीसगढ़, यूपी"}]
+
+    # Hindi -> English MUST mandate Latin script only and NOT tell LLM to keep Indic script
+    en_msgs = llm.build_messages(segs, "en-IN", "hinglish_creator", "aparna_en_companion", source_language="hi-IN")
+    en_sys = en_msgs[0]["content"]
+    assert "MANDATORY TRANSLATION" in en_sys
+    assert "LATIN" in en_sys
+    assert "ZERO Devanagari" in en_sys
+    assert "Indic script for Indic words" not in en_sys
+    assert "max_words" in en_msgs[1]["content"]
+
+    # English -> Hindi MUST mandate Hindi native script + explicit translation + word budget
+    hi_msgs = llm.build_messages(
+        [{"start_ms": 0, "end_ms": 5000, "source_text": "Sell my RTX 5090 for a 5080."}],
+        "hi-IN",
+        "hinglish_creator",
+        "rehan_hi_social",
+        source_language="en-IN",
+    )
+    hi_sys = hi_msgs[0]["content"]
+    assert "English (India)" in hi_sys
+    assert "Hindi (hi-IN)" in hi_sys
+    assert "NATIVE script" in hi_sys
+
+    # Guard detects Devanagari echoed into English target & identical copy across languages
+    assert _looks_untranslated("2014 का इलेक्शन,", "2014 का इलेक्शन,", "hi-IN", "en-IN") is True
+    assert _looks_untranslated("2014 का इलेक्शन,", "The 2014 election,", "hi-IN", "en-IN") is False
+    assert _looks_untranslated("Buy low and sell high.", "Buy low and sell high.", "en-IN", "hi-IN") is True
+    assert _looks_untranslated("Buy low and sell high.", "सस्ते में खरीदो और महँगे में बेचो।", "en-IN", "hi-IN") is False
+    assert _looks_untranslated("RTX 5090", "RTX 5090", "en-IN", "en-IN") is False
+
+
 @pytest.mark.asyncio
 async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Isolate DB & storage per test and plant a fake secret to verify masking

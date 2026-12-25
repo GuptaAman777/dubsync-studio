@@ -66,6 +66,7 @@ class SegmentPipeline:
         target_language: str,
         localization_style: str,
         default_speaker_id: str,
+        source_language: str = "unknown",
     ) -> Dict[str, Dict[str, Any]]:
         """Step 4: Single batched call to Sarvam-105B returning duration-aware localization."""
         res = await self.llm.localize_batch(
@@ -73,6 +74,7 @@ class SegmentPipeline:
             target_language=target_language,
             localization_style=localization_style,
             default_speaker_id=default_speaker_id,
+            source_language=source_language,
         )
         by_id: Dict[str, Dict[str, Any]] = {}
         for item in res.get("segments") or []:
@@ -140,7 +142,7 @@ class SegmentPipeline:
         End-to-end stateless chunk interface for future live streaming / WebSocket clients.
         Accepts a short WAV audio chunk and returns synthesized dubbed segments.
         """
-        _, enriched = await self.transcribe_and_analyze(
+        detected_lang, enriched = await self.transcribe_and_analyze(
             chunk_wav_path, source_language=source_language
         )
         if not enriched:
@@ -154,6 +156,7 @@ class SegmentPipeline:
             target_language=target_language,
             localization_style=localization_style,
             default_speaker_id=default_speaker_id,
+            source_language=detected_lang,
         )
 
         prepared: List[Dict[str, Any]] = []

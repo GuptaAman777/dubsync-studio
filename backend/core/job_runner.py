@@ -134,6 +134,7 @@ class JobRunner:
                 target_language=tgt_lang,
                 localization_style=style,
                 default_speaker_id=speaker,
+                source_language=detected_lang,
             )
 
             prepared: List[Dict[str, Any]] = []

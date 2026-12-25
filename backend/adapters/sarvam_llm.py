@@ -20,6 +20,25 @@ from backend.config import (
 from backend.core.cache import RequestCache, compute_cache_key
 
 
+_INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
+
+
+def _looks_untranslated(source_text: str, dub_text: str, source_language: str, target_language: str) -> bool:
+    """Detect when the LLM echoed the source language instead of translating into target_language."""
+    src = (source_text or "").strip()
+    dub = (dub_text or "").strip()
+    if not src or not dub:
+        return False
+    if target_language == "en-IN":
+        if _INDIC_SCRIPT_RE.search(dub):
+            return True
+    if source_language and source_language != "unknown" and source_language != target_language:
+        # Ignore tiny numeric/brand-only lines
+        if len(src) >= 6 and src.lower() == dub.lower():
+            return True
+    return False
+
+
 def _extract_json_object(raw_text: Optional[str]) -> Dict[str, Any]:
     """Robustly parse JSON from LLM content (handles optional markdown code fences)."""
     if not raw_text or not isinstance(raw_text, str) or not raw_text.strip():
@@ -70,34 +89,69 @@ class SarvamLLMAdapter:
         target_language: str,
         localization_style: str,
         default_speaker_id: str,
+        source_language: str = "unknown",
     ) -> List[Dict[str, str]]:
         lang_name = SUPPORTED_LANGUAGES.get(target_language, target_language)
-        style_desc = LOCALIZATION_STYLES.get(localization_style, localization_style)
+        src_name = (
+            SUPPORTED_LANGUAGES.get(source_language, source_language)
+            if source_language and source_language != "unknown"
+            else "the detected source language"
+        )
+        is_english_target = target_language == "en-IN"
+        if is_english_target and localization_style == "hinglish_creator":
+            style_desc = "Natural, punchy spoken Indian-English creator vibe (100% English words in Latin script)"
+        else:
+            style_desc = LOCALIZATION_STYLES.get(localization_style, localization_style)
 
-        payload_segs = [
-            {
-                "id": f"seg_{idx:03d}",
-                "duration_ms": int(s["end_ms"]) - int(s["start_ms"]),
-                "source_text": s["source_text"],
-                "prosody_hint": s.get("prosody") or {},
-            }
-            for idx, s in enumerate(segments)
-        ]
+        payload_segs = []
+        for idx, s in enumerate(segments):
+            dur_ms = max(400, int(s["end_ms"]) - int(s["start_ms"]))
+            dur_sec = dur_ms / 1000.0
+            max_words = max(2, int(round(dur_sec * (2.4 if is_english_target else 2.2))))
+            payload_segs.append(
+                {
+                    "id": f"seg_{idx:03d}",
+                    "duration_ms": dur_ms,
+                    "max_words": max_words,
+                    "source_text": s["source_text"],
+                    "prosody_hint": s.get("prosody") or {},
+                }
+            )
+
+        if is_english_target:
+            script_rules = (
+                "1. MANDATORY TRANSLATION: TRANSLATE every segment's `source_text` into natural spoken English (India). "
+                "NEVER copy Hindi/Tamil/Telugu/Bengali/etc. words verbatim into `dub_text`.\n"
+                "2. SCRIPT RULE (STRICT): Write 100% in LATIN (A-Z) script ONLY. Transliterate Indian names, states, and places "
+                "into standard English spelling (e.g., छत्तीसगढ़ -> Chhattisgarh, यूपी -> UP, महाराष्ट्र -> Maharashtra). "
+                "Output ZERO Devanagari or other Indic script characters.\n"
+            )
+        else:
+            script_rules = (
+                f"1. MANDATORY TRANSLATION: TRANSLATE every segment's `source_text` into natural spoken {lang_name} ({target_language}). "
+                "NEVER leave full source sentences untranslated.\n"
+                f"2. SCRIPT RULE: Write {lang_name} words in {lang_name}'s NATIVE script (do NOT romanize {lang_name} words). "
+                "Keep only short tech/brand acronyms or numbers (e.g., RTX 5090, GPU, CPU, RAM) natural for spoken delivery.\n"
+            )
 
         system_prompt = (
-            "You are DubSync Studio's localization and voice-direction engine for Sarvam bulbul:v4-pro TTS.\n"
+            "You are DubSync Studio's translation, localization, and voice-direction engine for Sarvam bulbul:v4-pro TTS.\n"
+            f"Source language: {src_name}.\n"
             f"Target language: {lang_name} ({target_language}).\n"
             f"Localization style: {style_desc}.\n"
-            "STRICT RULES FROM docs/bulbul_v4_pro.md:\n"
-            "1. Write each Indic language in its NATIVE script (do NOT romanize Hindi/Tamil/etc. words). Keep Indian names/places in native script.\n"
-            "2. Keep technical terms, numbers, jokes, and punchlines natural for spoken delivery.\n"
-            "3. Keep each segment's `dub_text` concise enough to be spoken cleanly inside its `duration_ms` (and ALWAYS < 450 characters).\n"
-            "4. Do NOT embed tags directly inside `dub_text`. Instead output `emotion_tag` and `sound_tags` in `pro_params`.\n"
-            f"5. Allowed `emotion_tag` values (or null): {list(PRO_EMOTION_TAGS)}.\n"
-            f"6. Allowed `sound_tags` values (0 to 2 items): {list(PRO_SOUND_TAGS)}.\n"
-            "7. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
-            "8. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
-            f"9. Use speaker_id `{default_speaker_id}` unless a segment clearly calls for another voice.\n"
+            "STRICT RULES:\n"
+            f"{script_rules}"
+            "3. TIMING BUDGET: Fit each segment inside `duration_ms` and stay at or under `max_words` words (and ALWAYS < 450 characters). "
+            "Prefer tight, punchy spoken phrasing over literal word-for-word translation.\n"
+            "4. EMOTION & DELIVERY: Use `prosody_hint` (energy/pace/pitch) plus sentence meaning & punctuation to pick fitting "
+            "`emotion_label`, `emotion_tag`, `sound_tags`, `pace`, and `pitch`. Avoid leaving an obviously expressive, urgent, "
+            "angry, sad, funny, or excited line as plain neutral/null.\n"
+            "5. Do NOT embed tags directly inside `dub_text`. Instead output `emotion_tag` and `sound_tags` in `pro_params`.\n"
+            f"6. Allowed `emotion_tag` values (or null): {list(PRO_EMOTION_TAGS)}.\n"
+            f"7. Allowed `sound_tags` values (0 to 2 items): {list(PRO_SOUND_TAGS)}.\n"
+            "8. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
+            "9. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
+            f"10. Use speaker_id `{default_speaker_id}` unless a segment clearly calls for another voice.\n"
             "Return STRICT JSON ONLY with schema:\n"
             '{"segments": [{"id": "seg_000", "dub_text": "...", "emotion_label": "...", '
             f'"speaker_id": "{default_speaker_id}", '
@@ -129,6 +183,7 @@ class SarvamLLMAdapter:
         target_language: str,
         localization_style: str,
         default_speaker_id: str,
+        source_language: str = "unknown",
     ) -> Dict[str, Any]:
         """Single batched call to Sarvam-105B (/v2/chat/completions) for all video segments."""
         if not segments:
@@ -140,7 +195,11 @@ class SarvamLLMAdapter:
             {**s, "id": f"seg_{idx:03d}"} for idx, s in enumerate(segments)
         ]
         messages = self.build_messages(
-            ordinal_segs, target_language, localization_style, default_speaker_id
+            ordinal_segs,
+            target_language,
+            localization_style,
+            default_speaker_id,
+            source_language=source_language,
         )
         req_payload: Dict[str, Any] = {
             "model": model,
@@ -192,31 +251,37 @@ class SarvamLLMAdapter:
             }
 
         await self.cache.enforce_live_budget()
-        raw = await post_json_raw(
-            endpoint,
-            req_payload,
-            api_key=self.settings.sarvam_api_key,
-            timeout_sec=self.settings.sarvam_llm_timeout_sec,
-        )
-        body = raw.json()
-        await self.cache.record_ledger(product="llm", model=model, cache_hit=False, is_mock=False)
-        if raw.status_code >= 400:
-            raise RuntimeError(
-                f"Sarvam-105B localization failed (HTTP {raw.status_code}): {body}"
-            )
+        raw, parsed = await self._call_llm_json(endpoint, req_payload, model)
 
-        choice = (body.get("choices") or [{}])[0] or {}
-        message = choice.get("message") or {}
-        content = message.get("content")
-        if not content or not isinstance(content, str) or not content.strip():
-            finish_reason = choice.get("finish_reason")
-            has_reasoning = bool(message.get("reasoning_content"))
-            usage = body.get("usage")
-            raise RuntimeError(
-                f"Sarvam LLM ({model}) returned empty message.content "
-                f"(finish_reason={finish_reason}, has_reasoning_content={has_reasoning}, usage={usage})."
+        # Sanity guard: if LLM echoed source script / untranslated text, retry once strictly.
+        src_by_ord = {f"seg_{idx:03d}": str(s.get("source_text") or "") for idx, s in enumerate(ordinal_segs)}
+        parsed_segs = parsed.get("segments") or []
+        bad_count = sum(
+            1
+            for idx, item in enumerate(parsed_segs)
+            if _looks_untranslated(
+                src_by_ord.get(str(item.get("id") or f"seg_{idx:03d}"), ""),
+                str(item.get("dub_text") or ""),
+                source_language,
+                target_language,
             )
-        parsed = _extract_json_object(content)
+        )
+        if parsed_segs and bad_count > 0 and bad_count >= max(1, len(parsed_segs) // 2):
+            lang_name = SUPPORTED_LANGUAGES.get(target_language, target_language)
+            retry_note = (
+                f"CRITICAL CORRECTION: Your previous output left {bad_count}/{len(parsed_segs)} segments untranslated "
+                f"in the source script. Translate EVERY `dub_text` completely into {lang_name} ({target_language})."
+            )
+            if target_language == "en-IN":
+                retry_note += " Use 100% English (Latin A-Z script ONLY). Zero Devanagari/Indic characters."
+            retry_payload = {
+                **req_payload,
+                "messages": [*messages, {"role": "user", "content": retry_note}],
+            }
+            await self.cache.enforce_live_budget()
+            raw, parsed = await self._call_llm_json(endpoint, retry_payload, model)
+
+        body = raw.json()
         normalized_segs = []
         for item in parsed.get("segments") or []:
             spk = item.get("speaker_id") or default_speaker_id
@@ -258,3 +323,31 @@ class SarvamLLMAdapter:
             "cache_hit": False,
             "is_mock": False,
         }
+
+    async def _call_llm_json(
+        self, endpoint: str, req_payload: Dict[str, Any], model: str
+    ) -> tuple[Any, Dict[str, Any]]:
+        raw = await post_json_raw(
+            endpoint,
+            req_payload,
+            api_key=self.settings.sarvam_api_key,
+            timeout_sec=self.settings.sarvam_llm_timeout_sec,
+        )
+        body = raw.json()
+        await self.cache.record_ledger(product="llm", model=model, cache_hit=False, is_mock=False)
+        if raw.status_code >= 400:
+            raise RuntimeError(
+                f"Sarvam-105B localization failed (HTTP {raw.status_code}): {body}"
+            )
+        choice = (body.get("choices") or [{}])[0] or {}
+        message = choice.get("message") or {}
+        content = message.get("content")
+        if not content or not isinstance(content, str) or not content.strip():
+            finish_reason = choice.get("finish_reason")
+            has_reasoning = bool(message.get("reasoning_content"))
+            usage = body.get("usage")
+            raise RuntimeError(
+                f"Sarvam LLM ({model}) returned empty message.content "
+                f"(finish_reason={finish_reason}, has_reasoning_content={has_reasoning}, usage={usage})."
+            )
+        return raw, _extract_json_object(content)
