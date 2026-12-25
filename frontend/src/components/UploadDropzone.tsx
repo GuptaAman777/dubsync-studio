@@ -1,5 +1,14 @@
-import React, { useRef, useState } from "react";
-import { ArrowRight, CheckCircle2, Film, Loader2, Trash2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Clapperboard,
+  Film,
+  Loader2,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
@@ -35,27 +44,118 @@ function getPipelineSteps(
   ];
 }
 
-const QUICK_STEPS = [
+interface QuickStepItem {
+  no: string;
+  title: string;
+  desc: string;
+  bg: string;
+  accent: string;
+  icon: "upload" | "mic" | "film";
+  intro: string;
+  highlights: Array<{ heading: string; body: string }>;
+  tips: string[];
+  demoVideoUrl?: string;
+}
+
+const QUICK_STEPS: QuickStepItem[] = [
   {
     no: "STEP 1",
     title: "Upload your clip",
     desc: "Drop any MP4, MOV, MKV or WebM. Audio is split locally via FFmpeg (0 credits).",
     bg: "#3133A3",
-    icon: "upload" as const,
+    accent: "#8196F8",
+    icon: "upload",
+    intro:
+      "Start with any short creator clip, reel, explainer, or talking-head video. Nothing gets overwritten and no Sarvam credits are touched until you actually click Auto-Dub.",
+    highlights: [
+      {
+        heading: "Which videos work best?",
+        body: "MP4, MOV, MKV, or WebM files with a clear audio track. Clean speech with light background music gives Saaras much cleaner word timing than loud club music or heavy crowd noise.",
+      },
+      {
+        heading: "Pick language & voice after upload",
+        body: "Once your file drops in, it opens in its own saved tab and the Target & Voice bar pops up right above the clip. Choose your target language (11 Indian languages), speaking style, and a PRO, FLASH, or Classic V3 voice.",
+      },
+      {
+        heading: "0 credits to extract audio",
+        body: "FFmpeg splits your video into a 16 kHz track for speech recognition and a full-quality original bed for final mixing. All of this runs on the server itself—zero API calls spent.",
+      },
+      {
+        heading: "TRY IT safely first (DRY RUN vs LIVE)",
+        body: "Without an API key, DubSync runs in DRY RUN mode using local mocks so you can test the full workflow free. When you are ready for real dubs, open Settings, paste your own Sarvam API key (encrypted privately per session on Railway), and switch to LIVE.",
+      },
+    ],
+    tips: [
+      "Hosted Railway demo limits clips to 50 MB / 60s and auto-cleans after 1 hour. Running locally has no limits (0 = Unlimited).",
+      "Press the + button on the tab bar any time to open a fresh Home tab and keep multiple videos going side-by-side.",
+      "Under the hood, Auto-Dub runs the full 5-product Sarvam stack: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul.",
+    ],
   },
   {
     no: "STEP 2",
     title: "Fix just 1 line",
     desc: "Open any segment, edit native script & emotion tags, and re-dub only that line.",
     bg: "#FFB053",
-    icon: "mic" as const,
+    accent: "#FFB053",
+    icon: "mic",
+    intro:
+      "Normal auto-dubbers make you redo the whole video just because one sentence sounded flat or mispronounced a name. Here, every single line stays cached—you only pay to re-dub the exact line you tweak.",
+    highlights: [
+      {
+        heading: "Expand only the line you care about",
+        body: "The Timeline starts collapsed so you can scan all lines easily. Click the timestamp badge to jump the video straight there, hit the quick play button to preview that line, or click the row to open full editing controls.",
+      },
+      {
+        heading: "Edit native script & check the draft",
+        body: "Always keep Indic words in their native script (Hindi in Devanagari, Telugu in Telugu script, etc.) for crisp pronunciation, and keep short tech words like RTX 5090 or GPU natural. Whenever Mayura drafted the line first, you can compare it right under the original transcript.",
+      },
+      {
+        heading: "See real emotion scores from Sarvam Prism",
+        body: "Instead of blind guessing, Sarvam Prism scores every segment and shows calibrated probabilities (like PRISM 84% · happy). That helps you spot when a funny or angry line needs a stronger tag or when a calm line should stay neutral.",
+      },
+      {
+        heading: "PRO tags vs FLASH / V3 safety",
+        body: "Emotion tags (<happy>, <angry>, <whisper>, <shout>, etc.) and sound tags ([LAUGH], [SIGH], [CRY], [COUGH]) work only on bulbul:v4-pro. On FLASH or Classic V3 voices, tag controls stay hidden and extra tags are stripped automatically so the voice never reads them aloud.",
+      },
+    ],
+    tips: [
+      "Seeing a 'Tighten text' warning? That means the dubbed sentence ran longer than the original slot (even at 1.25× speed). Cut 2–3 extra words and hit Re-Dub Line.",
+      "Tweak Pace, Pitch, and Loudness in small steps—small nudges sound way more natural than extreme sliders.",
+      "Spot a weird pronunciation, clipping, or abrupt cutoff? Click Flag on that line to save it with a clean $SARVAM_API_KEY cURL repro for FEEDBACK.md.",
+    ],
   },
   {
     no: "STEP 3",
     title: "Compare & export",
     desc: "Test Pro vs. Flash baseline, tune background ducking %, and download MP4, WAV & SRT.",
     bg: "#8196F8",
-    icon: "film" as const,
+    accent: "#8196F8",
+    icon: "film",
+    intro:
+      "Once your lines sound right, listen closely against the original clip, mix in just enough room ambience, and export crisp lossless files ready to upload anywhere.",
+    highlights: [
+      {
+        heading: "Three player modes (zero double audio)",
+        body: "Original Audio plays only your raw video. Dubbed plays only the pure dubbed voice (original is cleanly muted so nothing clashes). Side-by-Side unlocks separate volume sliders for both tracks plus Left/Right ear panning—great for checking sync with headphones!",
+      },
+      {
+        heading: "A/B compare Pro vs. Flash on 1 line",
+        body: "Inside any expanded segment row, click A/B Baseline to generate a fast bulbul:v4-flash (or v3) take for just that single sentence. Toggle between Pro and Baseline to check whether expressive tags really improved the delivery before burning credits on more clips.",
+      },
+      {
+        heading: "Tune ducking % & rebuild for 0 credits",
+        body: "Open Export to control how softly the original background audio sits underneath the new voice (ducking %). Changing ducking or switching between Dubbed and Bilingual SRT rebuilds from cached WAVs locally—it costs 0 Sarvam credits.",
+      },
+      {
+        heading: "Lossless MP4, WAV & SRT downloads",
+        body: "DubSync muxes your new audio track using FFmpeg -c:v copy, so your original video quality is never re-encoded or degraded. Download the final MP4, the master WAV stem, and clean subtitle SRTs (tags automatically stripped).",
+      },
+    ],
+    tips: [
+      "Open Beta X-Ray in the top bar anytime to inspect Mean TTFA, p95 latency, RTF, clipping/cutoff flags, and exact live vs. cache credit counts.",
+      "Need to report Sarvam model quirks? Export FEEDBACK.md right from Beta X-Ray—your API key is always masked as $SARVAM_API_KEY.",
+      "Remember on the hosted demo: export your MP4, WAV, and SRT before closing the tab or waiting past the auto-clean timer.",
+    ],
   },
 ];
 
@@ -106,6 +206,50 @@ export function UploadDropzone({
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [activeStepModal, setActiveStepModal] = useState<number | null>(null);
+  const [closingStepModal, setClosingStepModal] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const openStepModal = (idx: number) => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setClosingStepModal(false);
+    setActiveStepModal(idx);
+  };
+
+  const closeStepModal = () => {
+    if (activeStepModal === null || closingStepModal) return;
+    setClosingStepModal(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      setActiveStepModal(null);
+      setClosingStepModal(false);
+      closeTimerRef.current = null;
+    }, 190);
+  };
+
+  useEffect(() => {
+    if (activeStepModal === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeStepModal();
+      else if (e.key === "ArrowRight") setActiveStepModal((i) => (i === null ? 0 : (i + 1) % QUICK_STEPS.length));
+      else if (e.key === "ArrowLeft") setActiveStepModal((i) => (i === null ? 0 : (i - 1 + QUICK_STEPS.length) % QUICK_STEPS.length));
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [activeStepModal, closingStepModal]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -390,24 +534,193 @@ export function UploadDropzone({
             </p>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
-            {QUICK_STEPS.map((step) => (
-              <div key={step.no} className="pixel-card flex flex-col gap-3 p-5">
-                <div className="flex items-center gap-3">
-                  <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#131313]"
-                    style={{ backgroundColor: step.bg }}
-                  >
-                    <PixelIcon kind={step.icon} className="h-6 w-6" />
+            {QUICK_STEPS.map((step, idx) => (
+              <button
+                key={step.no}
+                type="button"
+                onClick={() => openStepModal(idx)}
+                className="pixel-card group flex flex-col gap-3 p-5 text-left transition-all duration-150 hover:-translate-y-1 hover:border-[#FFB053] hover:shadow-[6px_6px_0_#FFB053] active:translate-y-0 active:shadow-[3px_3px_0_#F1F1F7]"
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#131313] transition-transform duration-150 group-hover:scale-105"
+                      style={{ backgroundColor: step.bg }}
+                    >
+                      <PixelIcon kind={step.icon} className="h-6 w-6" />
+                    </div>
+                    <span className="font-pixel text-[13px] text-[#E96C2F]">{step.no}</span>
                   </div>
-                  <span className="font-pixel text-[13px] text-[#E96C2F]">{step.no}</span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-[#A6A9C8] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#FFB053]" />
                 </div>
                 <h4 className="text-[17px] font-semibold text-[#F1F1F7]">{step.title}</h4>
-                <p className="text-[13px] leading-relaxed text-[#A6A9C8]">{step.desc}</p>
-              </div>
+                <p className="flex-1 text-[13px] leading-relaxed text-[#A6A9C8]">{step.desc}</p>
+                <span className="font-pixel mt-1 text-[9px] uppercase text-[#FFB053]/85 transition-colors group-hover:text-[#FFB053]">
+                  Click for full guide + demo slot →
+                </span>
+              </button>
             ))}
           </div>
         </section>
       )}
+
+      {/* Expanded Step Guide Modal (scale up on open, scale down on close) */}
+      {activeStepModal !== null && (() => {
+        const step = QUICK_STEPS[activeStepModal];
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${step.no}: ${step.title}`}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) closeStepModal();
+            }}
+            className={`fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm ${
+              closingStepModal ? "step-backdrop-out" : "step-backdrop-in"
+            }`}
+          >
+            <div
+              className={`pixel-modal flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden ${
+                closingStepModal ? "step-scale-out" : "step-scale-in"
+              }`}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between gap-4 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-4">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#131313] shadow-[2px_2px_0_#131313]"
+                    style={{ backgroundColor: step.bg }}
+                  >
+                    <PixelIcon kind={step.icon} className="h-6 w-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                      {step.no} OF 03 · HOW IT WORKS
+                    </div>
+                    <h3 className="truncate text-lg font-bold text-[#FBFAFA]">{step.title}</h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeStepModal}
+                  aria-label="Close guide"
+                  className="rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Body: Detailed Indian English Guide (left) + Demo Video SOON Slot (right) */}
+              <div className="grid flex-1 gap-6 overflow-y-auto p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
+                {/* Left Column — Detailed Guide */}
+                <div className="space-y-4">
+                  <p className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3.5 text-sm leading-relaxed text-[#F1F1F7]">
+                    {step.intro}
+                  </p>
+
+                  <div className="space-y-3">
+                    {step.highlights.map((item) => (
+                      <div
+                        key={item.heading}
+                        className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26]/70 p-3.5"
+                      >
+                        <div className="flex items-center gap-2 text-sm font-semibold text-[#FBFAFA]">
+                          <span
+                            className="inline-block h-2.5 w-2.5 shrink-0 border border-[#131313]"
+                            style={{ backgroundColor: step.accent }}
+                          />
+                          {item.heading}
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#A6A9C8]">{item.body}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="rounded-[6px] border border-[#6FD39C]/50 bg-[#13262B]/70 p-3.5">
+                    <div className="font-pixel mb-2 text-[9px] uppercase text-[#6FD39C]">
+                      Quick tips to keep in mind
+                    </div>
+                    <ul className="space-y-1.5 text-xs leading-relaxed text-[#F1F1F7]/90">
+                      {step.tips.map((tip) => (
+                        <li key={tip} className="flex items-start gap-2">
+                          <span className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 bg-[#6FD39C]" />
+                          <span>{tip}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Right Column — Reserved Demo Video Slot */}
+                <div className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
+                  <div className="font-pixel text-[10px] uppercase text-[#A6A9C8]">
+                    Walkthrough Clip · {step.no}
+                  </div>
+                  {step.demoVideoUrl ? (
+                    <div className="overflow-hidden rounded-[6px] border-2 border-[#F1F1F7] bg-[#0E0F26] shadow-[4px_4px_0_#F1F1F7]">
+                      <video
+                        src={step.demoVideoUrl}
+                        controls
+                        className="aspect-video w-full bg-[#0E0F26]"
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-[6px] border-2 border-dashed border-[#2A2D55] bg-[#0E0F26] p-6 text-center">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] text-[#FFB053]">
+                        <Clapperboard className="h-6 w-6" />
+                      </div>
+                      <div className="font-pixel text-sm uppercase tracking-wide text-[#F1F1F7]">
+                        Demo Video SOON
+                      </div>
+                      <p className="max-w-xs text-xs leading-relaxed text-[#A6A9C8]">
+                        A short clip showing <strong className="text-[#F1F1F7]">{step.title}</strong>{" "}
+                        in action will appear right here soon.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Footer Step Navigation */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveStepModal((activeStepModal - 1 + QUICK_STEPS.length) % QUICK_STEPS.length)
+                  }
+                  className="pixel-btn-sec flex items-center gap-1.5 px-4 py-1.5 text-xs"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Prev step
+                </button>
+                <div className="flex items-center gap-2">
+                  {QUICK_STEPS.map((s, i) => (
+                    <button
+                      key={s.no}
+                      type="button"
+                      onClick={() => setActiveStepModal(i)}
+                      aria-label={`Jump to ${s.no}`}
+                      className={`h-2.5 rounded-[2px] border border-[#131313] transition-all ${
+                        i === activeStepModal ? "w-8 bg-[#E96C2F]" : "w-2.5 bg-[#2A2D55] hover:bg-[#A6A9C8]"
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStepModal((activeStepModal + 1) % QUICK_STEPS.length)}
+                    className="pixel-btn-pri flex items-center gap-1.5 px-4 py-1.5 text-xs"
+                  >
+                    Next step
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Checkpoint 1 Build Tracker */}
       {!project && (

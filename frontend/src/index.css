@@ -198,6 +198,50 @@
   overflow: hidden;
 }
 
+@keyframes step-backdrop-in {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes step-backdrop-out {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes step-scale-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes step-scale-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.88);
+  }
+}
+
+.step-backdrop-in {
+  animation: step-backdrop-in 200ms ease-out forwards;
+}
+.step-backdrop-out {
+  animation: step-backdrop-out 180ms ease-in forwards;
+}
+.step-scale-in {
+  animation: step-scale-in 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: center center;
+}
+.step-scale-out {
+  animation: step-scale-out 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  transform-origin: center center;
+}
+
 .studio-range {
   -webkit-appearance: none;
   appearance: none;
