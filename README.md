@@ -75,9 +75,6 @@ DubSync Studio turns dubbing into a simple, editable studio workflow:
 ### How It Works, Checkpoint 1 Tracker & Sarvam Design Credit
 ![Checkpoint 1 Tracker and Footer](docs/screenshots/03-checkpoint-tracker-footer.png)
 
-### Dub Settings & Voice Picker
-![Dub Settings](docs/screenshots/03-dub-config-pixelselect.png)
-
 ### Beta X-Ray Telemetry Drawer
 ![Beta X-Ray Drawer](docs/screenshots/04-beta-xray-drawer.png)
 
