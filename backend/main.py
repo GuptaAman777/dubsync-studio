@@ -517,8 +517,12 @@ async def run_auto_dub_sync(
 
 class ContentStudioDubRequest(BaseModel):
     input_mode: Literal["audio", "video"] = "audio"
+    source_language: Optional[str] = None
+    target_language: Optional[str] = None
     voice_cloning: bool = True
-    num_speakers: int = Field(default=1, ge=1, le=10)
+    voice_id: Optional[str] = None
+    num_speakers: int = Field(default=1, ge=-1, le=10)
+    translation_style: str = "auto"
 
 
 @app.post("/api/projects/{project_id}/content-studio/dub")
@@ -543,8 +547,12 @@ async def start_content_studio_dub(
         adapter.run_dub_job,
         project_id,
         input_mode=body.input_mode,
+        source_language=body.source_language,
+        target_language=body.target_language,
         voice_cloning=body.voice_cloning,
+        voice_id=body.voice_id,
         num_speakers=body.num_speakers,
+        register=body.translation_style,
     )
     return {"project_id": project_id, "cs_status": "processing", "cs_mode": body.input_mode}
 

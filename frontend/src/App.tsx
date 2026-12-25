@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
 import { api } from "./api/client";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
-import { ContentStudioCard } from "./components/ContentStudioCard";
+import { ContentStudioCard, type ContentStudioRunOptions } from "./components/ContentStudioCard";
 import { DualVideoPlayer } from "./components/DualVideoPlayer";
 import { DubConfigBar } from "./components/DubConfigBar";
 import { ExportModal } from "./components/ExportModal";
@@ -551,11 +551,7 @@ export default function App() {
     }
   };
 
-  const handleStartContentStudio = async (opts: {
-    input_mode: "audio" | "video";
-    voice_cloning: boolean;
-    num_speakers: number;
-  }) => {
+  const handleStartContentStudio = async (opts: ContentStudioRunOptions) => {
     if (!project) return;
     setError(null);
     try {
@@ -787,6 +783,7 @@ export default function App() {
               <ContentStudioCard
                 key={project.id}
                 project={project}
+                catalog={catalog}
                 onStart={handleStartContentStudio}
                 onVideoPlay={stopAllAudio}
               />

@@ -740,10 +740,18 @@ async def test_content_studio_dry_run_and_lang_mapping(
         r_srt = await owner.get(proj["cs_srt_url"])
         assert r_srt.status_code == 200 and "-->" in r_srt.text
 
-        # 2) Trigger Full Video mode and confirm cs_mode switches cleanly
+        # 2) Trigger Full Video mode with explicit Source/Target/Auto speakers/register/preset voice
         r_cs_vid = await owner.post(
             f"/api/projects/{pid}/content-studio/dub",
-            json={"input_mode": "video", "voice_cloning": False, "num_speakers": 1},
+            json={
+                "input_mode": "video",
+                "source_language": "en-IN",
+                "target_language": "hi-IN",
+                "voice_cloning": False,
+                "voice_id": "ishita",
+                "num_speakers": -1,
+                "translation_style": "modern-colloquial",
+            },
         )
         assert r_cs_vid.status_code == 200
         assert r_cs_vid.json()["cs_mode"] == "video"

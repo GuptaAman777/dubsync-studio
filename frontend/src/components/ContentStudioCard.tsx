@@ -1,6 +1,5 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Check,
   Clapperboard,
   Clock,
   Download,
@@ -9,22 +8,139 @@ import {
   Mic,
   RefreshCw,
 } from "lucide-react";
-import type { Project } from "../types";
+import type { ConfigCatalog, Project } from "../types";
+import { PixelSelect, type PixelSelectOption } from "./PixelSelect";
+
+export interface ContentStudioRunOptions {
+  input_mode: "audio" | "video";
+  source_language: string;
+  target_language: string;
+  num_speakers: number;
+  translation_style: string;
+  voice_cloning: boolean;
+  voice_id: string | null;
+}
 
 interface ContentStudioCardProps {
   project: Project;
-  onStart: (opts: {
-    input_mode: "audio" | "video";
-    voice_cloning: boolean;
-    num_speakers: number;
-  }) => Promise<void>;
+  catalog: ConfigCatalog | null;
+  onStart: (opts: ContentStudioRunOptions) => Promise<void>;
   onVideoPlay?: () => void;
 }
 
-export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStudioCardProps) {
+const FALLBACK_LANGUAGES = [
+  { code: "hi-IN", name: "Hindi" },
+  { code: "en-IN", name: "English" },
+  { code: "bn-IN", name: "Bengali" },
+  { code: "ta-IN", name: "Tamil" },
+  { code: "te-IN", name: "Telugu" },
+  { code: "kn-IN", name: "Kannada" },
+  { code: "ml-IN", name: "Malayalam" },
+  { code: "mr-IN", name: "Marathi" },
+  { code: "gu-IN", name: "Gujarati" },
+  { code: "pa-IN", name: "Punjabi" },
+  { code: "od-IN", name: "Odia" },
+];
+
+const REGISTER_OPTIONS: PixelSelectOption[] = [
+  { value: "auto", label: "Auto", hint: "Let Content Studio pick tone", badge: "AUTO" },
+  { value: "modern-colloquial", label: "Modern Colloquial", hint: "Casual YouTube / Reels" },
+  { value: "classic-colloquial", label: "Classic Colloquial", hint: "Natural storytelling" },
+  { value: "common-indic", label: "Common Indic", hint: "Everyday simple phrasing" },
+  { value: "formal", label: "Formal", hint: "News / official grammar" },
+  { value: "academic", label: "Academic", hint: "Lectures / technical" },
+];
+
+const SPEAKER_COUNT_OPTIONS: PixelSelectOption[] = [
+  { value: "-1", label: "Auto-detect", hint: "Detect speaker count automatically", badge: "AUTO" },
+  ...Array.from({ length: 10 }, (_, i) => ({
+    value: String(i + 1),
+    label: String(i + 1),
+    hint: i === 0 ? "Single speaker" : `${i + 1} speakers`,
+  })),
+];
+
+const VOICE_OPTIONS: PixelSelectOption[] = [
+  {
+    value: "clone",
+    label: "Clone speaker voice",
+    hint: "Preserve original speaker identity",
+    group: "Voice Cloning",
+    badges: [{ text: "CLONE", tone: "pro" }],
+  },
+  { value: "shubh", label: "Shubh", hint: "Confident & Bold (Male)", group: "Preset Male Voices", badges: [{ text: "PRESET", tone: "lang" }] },
+  { value: "rahul", label: "Rahul", hint: "Deep & Authoritative (Male)", group: "Preset Male Voices", badges: [{ text: "PRESET", tone: "lang" }] },
+  { value: "rohan", label: "Rohan", hint: "Confident & Bold (Male)", group: "Preset Male Voices", badges: [{ text: "PRESET", tone: "lang" }] },
+  { value: "amit", label: "Amit", hint: "Steady & Trustworthy (Male)", group: "Preset Male Voices", badges: [{ text: "PRESET", tone: "lang" }] },
+  { value: "dev", label: "Dev", hint: "Casual & Relatable (Male)", group: "Preset Male Voices", badges: [{ text: "PRESET", tone: "lang" }] },
+  { value: "ratan", label: "Ratan", hint: "Warm & Steady (Male)", group: "Preset Male Voices", badges: [{ text: "PRESET", tone: "lang" }] },
+  { value: "ishita", label: "Ishita", hint: "Polished & Articulate (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
+  { value: "priya", label: "Priya", hint: "Cheerful & Engaging (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
+  { value: "neha", label: "Neha", hint: "Energetic & Warm (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
+  { value: "ritu", label: "Ritu", hint: "Expressive & Lively (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
+  { value: "pooja", label: "Pooja", hint: "Cheerful & Engaging (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
+  { value: "simran", label: "Simran", hint: "Rich & Mature (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
+  { value: "kavya", label: "Kavya", hint: "Polished & Articulate (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
+];
+
+export function ContentStudioCard({ project, catalog, onStart, onVideoPlay }: ContentStudioCardProps) {
+  const defaultSrc =
+    project.source_language && project.source_language !== "unknown"
+      ? project.source_language
+      : "auto";
+  const defaultTgt = project.target_language || "hi-IN";
+
   const [inputMode, setInputMode] = useState<"audio" | "video">(project.cs_mode || "audio");
-  const [voiceCloning, setVoiceCloning] = useState(true);
+  const [srcLang, setSrcLang] = useState<string>(defaultSrc);
+  const [tgtLang, setTgtLang] = useState<string>(defaultTgt);
+  const [numSpeakers, setNumSpeakers] = useState<string>("1");
+  const [register, setRegister] = useState<string>("auto");
+  const [voiceChoice, setVoiceChoice] = useState<string>("clone");
   const [starting, setStarting] = useState(false);
+
+  // Keep Source & Target auto-synced if the project's pipeline languages update
+  useEffect(() => {
+    setSrcLang(
+      project.source_language && project.source_language !== "unknown"
+        ? project.source_language
+        : "auto"
+    );
+  }, [project.source_language]);
+
+  useEffect(() => {
+    if (project.target_language) setTgtLang(project.target_language);
+  }, [project.target_language]);
+
+  const langList = catalog?.languages?.length ? catalog.languages : FALLBACK_LANGUAGES;
+
+  const sourceLangOptions = useMemo<PixelSelectOption[]>(
+    () => [
+      { value: "auto", label: "Auto-detect", badge: "AUTO", hint: "Detect spoken language" },
+      ...langList.map((l) => ({
+        value: l.code,
+        label: l.name,
+        badge: l.code === "od-IN" ? "OR-IN" : l.code.toUpperCase(),
+        hint: l.code === defaultSrc && defaultSrc !== "auto" ? "From pipeline" : undefined,
+      })),
+    ],
+    [langList, defaultSrc]
+  );
+
+  const targetLangOptions = useMemo<PixelSelectOption[]>(
+    () =>
+      langList.map((l) => ({
+        value: l.code,
+        label: l.name,
+        badge: l.code === "od-IN" ? "OR-IN" : l.code.toUpperCase(),
+        hint:
+          l.code === "od-IN"
+            ? "Auto-mapped to or-IN"
+            : l.code === defaultTgt
+            ? "From pipeline"
+            : undefined,
+      })),
+    [langList, defaultTgt]
+  );
 
   const csStatus = project.cs_status || "";
   const isBusy = starting || csStatus === "processing";
@@ -34,10 +150,15 @@ export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStud
   const handleRun = async () => {
     setStarting(true);
     try {
+      const isClone = voiceChoice === "clone";
       await onStart({
         input_mode: inputMode,
-        voice_cloning: voiceCloning,
-        num_speakers: 1,
+        source_language: srcLang,
+        target_language: tgtLang,
+        num_speakers: Number(numSpeakers),
+        translation_style: register,
+        voice_cloning: isClone,
+        voice_id: isClone ? null : voiceChoice,
       });
     } finally {
       setStarting(false);
@@ -48,6 +169,79 @@ export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStud
     if (mb == null) return "—";
     return mb < 1 ? `${Math.max(0.1, mb).toFixed(1)} MB` : `${mb.toFixed(1)} MB`;
   };
+
+  const optionsGrid = (
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="space-y-1">
+          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+            Source language
+          </label>
+          <PixelSelect
+            size="sm"
+            value={srcLang}
+            options={sourceLangOptions}
+            onChange={setSrcLang}
+            ariaLabel="Content Studio source language"
+            searchable
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+            Target language
+          </label>
+          <PixelSelect
+            size="sm"
+            value={tgtLang}
+            options={targetLangOptions}
+            onChange={setTgtLang}
+            ariaLabel="Content Studio target language"
+            align="right"
+            searchable
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+            Number of speakers
+          </label>
+          <PixelSelect
+            size="sm"
+            value={numSpeakers}
+            options={SPEAKER_COUNT_OPTIONS}
+            onChange={setNumSpeakers}
+            ariaLabel="Number of speakers"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+            Translation style
+          </label>
+          <PixelSelect
+            size="sm"
+            value={register}
+            options={REGISTER_OPTIONS}
+            onChange={setRegister}
+            ariaLabel="Translation style"
+            align="right"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+          Voice
+        </label>
+        <PixelSelect
+          size="sm"
+          value={voiceChoice}
+          options={VOICE_OPTIONS}
+          onChange={setVoiceChoice}
+          ariaLabel="Content Studio voice"
+          searchable
+        />
+      </div>
+    </div>
+  );
 
   const modeSelector = (
     <div className="grid grid-cols-2 gap-2">
@@ -110,7 +304,7 @@ export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStud
   );
 
   return (
-    <div className="pixel-card space-y-3 p-4">
+    <div className="pixel-card space-y-3 overflow-visible p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#8196F8]">
@@ -189,6 +383,7 @@ export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStud
       {csStatus === "" && (
         <div className="space-y-3">
           {modeSelector}
+          {optionsGrid}
 
           {inputMode === "video" ? (
             <div className="flex items-start gap-2 rounded-[4px] border border-[#FFB053]/60 bg-[#3A2A12]/50 px-2.5 py-1.5 text-[11px] text-[#FFB053]">
@@ -207,31 +402,12 @@ export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStud
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={voiceCloning}
-              onClick={() => setVoiceCloning((v) => !v)}
-              className="flex items-center gap-2 text-xs font-medium text-[#F1F1F7]"
-            >
-              <span
-                className={`flex h-4 w-4 items-center justify-center rounded-[2px] border ${
-                  voiceCloning
-                    ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
-                    : "border-[#A6A9C8]/60 bg-[#0E0F26]"
-                }`}
-              >
-                {voiceCloning && <Check className="h-3 w-3 stroke-[3]" />}
-              </span>
-              Voice cloning
-            </button>
-
+          <div className="flex justify-end">
             <button
               type="button"
               disabled={isBusy}
               onClick={handleRun}
-              className="pixel-btn-sec flex items-center gap-1.5 px-3.5 py-1.5 text-xs hover:border-[#8196F8] disabled:opacity-50"
+              className="pixel-btn-sec flex items-center gap-1.5 px-4 py-1.5 text-xs hover:border-[#8196F8] disabled:opacity-50"
             >
               {isBusy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E96C2F]" />
@@ -273,15 +449,18 @@ export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStud
             {project.cs_error_message || "Content Studio dubbing failed."}
           </div>
           {modeSelector}
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={handleRun}
-            className="pixel-btn-sec flex items-center gap-1.5 px-3 py-1 text-xs"
-          >
-            <RefreshCw className="h-3 w-3" />
-            Retry ({inputMode === "audio" ? "Audio Only" : "Full Video"})
-          </button>
+          {optionsGrid}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleRun}
+              className="pixel-btn-sec flex items-center gap-1.5 px-3 py-1 text-xs"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry ({inputMode === "audio" ? "Audio Only" : "Full Video"})
+            </button>
+          </div>
         </div>
       )}
 
@@ -325,8 +504,9 @@ export function ContentStudioCard({ project, onStart, onVideoPlay }: ContentStud
               </a>
             )}
           </div>
-          <div className="space-y-2 border-t border-[#2A2D55] pt-2.5">
+          <div className="space-y-2.5 border-t border-[#2A2D55] pt-2.5">
             {modeSelector}
+            {optionsGrid}
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] text-[#A6A9C8]">
                 {inputMode === "video"

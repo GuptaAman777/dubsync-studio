@@ -40,6 +40,23 @@ LLM_RATE_PER_1M_INPUT = 10.0       # sarvam-105b introductory
 LLM_RATE_PER_1M_OUTPUT = 25.0      # sarvam-105b introductory
 TTS_RATE_PER_1K_CHARS = 2.0        # published bulbul:v4-flash rate (used as est. for v4-pro Beta)
 
+CONTENT_STUDIO_REGISTERS = (
+    "auto",
+    "modern-colloquial",
+    "classic-colloquial",
+    "common-indic",
+    "formal",
+    "academic",
+)
+
+
+def _normalize_num_speakers(num_speakers: Optional[int]) -> int:
+    """Clamp to Sarvam's allowed range: -1 (auto-detect) or 1..10."""
+    val = int(num_speakers if num_speakers is not None else 1)
+    if val <= 0:
+        return -1
+    return max(1, min(10, val))
+
 
 def map_lang_for_content_studio(lang_code: Optional[str], *, is_source: bool = False) -> str:
     """Map DubSync BCP-47 codes to Content Studio Dubbing API codes ('od-IN' -> 'or-IN', unknown -> 'auto')."""
@@ -168,8 +185,12 @@ class SarvamContentStudioAdapter:
         project_id: str,
         *,
         input_mode: Literal["audio", "video"] = "audio",
+        source_language: Optional[str] = None,
+        target_language: Optional[str] = None,
         voice_cloning: bool = True,
+        voice_id: Optional[str] = None,
         num_speakers: int = 1,
+        register: str = "auto",
     ) -> None:
         """Run opt-in Content Studio dubbing job in 'audio' (fast upload + local mux) or 'video' mode."""
         mode = "video" if input_mode == "video" else "audio"
@@ -187,8 +208,19 @@ class SarvamContentStudioAdapter:
             if not video_path.exists():
                 raise RuntimeError("Original video file is missing; please re-upload the clip.")
 
-            src_lang = map_lang_for_content_studio(proj.get("source_language"), is_source=True)
-            tgt_lang = map_lang_for_content_studio(proj.get("target_language"), is_source=False)
+            src_lang = map_lang_for_content_studio(
+                source_language if source_language else proj.get("source_language"),
+                is_source=True,
+            )
+            tgt_lang = map_lang_for_content_studio(
+                target_language if target_language else proj.get("target_language"),
+                is_source=False,
+            )
+            safe_speakers = _normalize_num_speakers(num_speakers)
+            safe_register = (register or "auto").strip().lower()
+            if safe_register not in CONTENT_STUDIO_REGISTERS:
+                safe_register = "auto"
+            clean_voice_id = (voice_id or "").strip().lower() or None
 
             out_mp4 = self.settings.exports_dir / f"{project_id}_cs_dubbed.mp4"
             out_wav = self.settings.exports_dir / f"{project_id}_cs_dubbed.wav"
@@ -285,9 +317,13 @@ class SarvamContentStudioAdapter:
                 "target_langs": [tgt_lang],
                 "export_options": export_options,
                 "voice_cloning": bool(voice_cloning),
-                "num_speakers": max(1, min(10, int(num_speakers or 1))),
+                "num_speakers": safe_speakers,
                 "editor_flow": False,
             }
+            if safe_register != "auto":
+                create_payload["register"] = safe_register
+            if not voice_cloning and clean_voice_id:
+                create_payload["voice_id"] = clean_voice_id
 
             await self._set_cs_progress(
                 project_id,
