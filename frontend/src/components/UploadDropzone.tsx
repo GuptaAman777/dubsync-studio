@@ -159,18 +159,100 @@ const QUICK_STEPS: QuickStepItem[] = [
   },
 ];
 
-const TRACKER_DONE = [
-  "5-product Sarvam stack: saaras:v4 → mayura:v1 → sarvam-prism → sarvam-105b → bulbul",
-  "Calibrated emotion confidence & sound-cue gating via Sarvam Prism (POST /v2/systemone)",
-  "Single-line edit & re-dub + bulbul:v4-flash A/B compare (unchanged lines stay cached)",
-  "Persistent video tabs, collapsible timeline & lossless -c:v copy MP4 / WAV / SRT export",
-  "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + encrypted BYOK on Railway",
-];
+interface CheckpointNextItem {
+  text: string;
+  status: "open" | "carried" | "done_in_next";
+  badge?: string;
+}
 
-const TRACKER_NEXT = [
-  "Keep voice, tone & pacing consistent across longer videos",
-  "Auto-tighten Hindi/regional scripts to reduce 1.25× speed-up overflows",
-  "Build a custom emotion-judging algorithm (beyond simple audio heuristics)",
+interface CheckpointRecord {
+  id: string;
+  label: string;
+  title: string;
+  subtitle: string;
+  current?: boolean;
+  stackLabel: string;
+  done: string[];
+  next: CheckpointNextItem[];
+  note?: string;
+}
+
+const CHECKPOINTS: CheckpointRecord[] = [
+  {
+    id: "cp1",
+    label: "CHECKPOINT 1",
+    title: "Foundation & Core Studio",
+    subtitle: "First end-to-end dubbing loop, single-line edits, QA drawer & encrypted hosting.",
+    stackLabel: "3× Sarvam",
+    done: [
+      "End-to-end dubbing flow: saaras:v4 → local DSP → sarvam-105b → bulbul:v4-pro",
+      "Single-line edit & re-dub + bulbul:v4-flash A/B compare (unchanged lines stay cached)",
+      "Persistent video tabs, collapsible timeline & lossless -c:v copy MP4 / WAV / SRT export",
+      "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + sanitized FEEDBACK.md",
+      "Encrypted per-user sessions & BYOK (Fernet AES + HMAC) live on Railway",
+    ],
+    next: [
+      {
+        text: "Keep voice, tone & pacing consistent across longer videos",
+        status: "carried",
+        badge: "→ CP2",
+      },
+      {
+        text: "Auto-tighten Hindi/regional scripts to reduce 1.25× speed-up overflows",
+        status: "carried",
+        badge: "→ CP2",
+      },
+      {
+        text: "Build a custom emotion-judging algorithm (beyond simple audio heuristics)",
+        status: "done_in_next",
+        badge: "✓ CP2 (Prism)",
+      },
+    ],
+  },
+  {
+    id: "cp2",
+    label: "CHECKPOINT 2",
+    title: "5-Product Stack & Studio Polish",
+    subtitle: "Mayura Translate, Sarvam Prism calibrated emotions, 3 TTS models, A/B compare & UX fixes.",
+    current: true,
+    stackLabel: "5× Sarvam",
+    done: [
+      "Upgraded to 5 Sarvam products: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul",
+      "Calibrated emotion confidence & sound-cue gating via Sarvam Prism (POST /v2/systemone) + Mayura draft view",
+      "All 3 TTS models unlocked (bulbul:v4-pro, bulbul:v4-flash, 37 classic bulbul:v3 voices) with strict tag stripping",
+      "Fixed Railway multi-user silent audio & 404 cache-key scoping, WAV header MemoryError & live ledger refresh",
+      "Fixed translation direction & native-script rules (en-IN Latin-only, per-segment word budgets, retry guard)",
+      "Cascading A/B Compare modal (Model → Language → Gender → Voice) + Male/Female filters & catalog auto-retry",
+      "Vertical Sidebar tab layout (collapsible, switchable in Settings) + inline tab renaming & consistent pixel tabs",
+      "Simplified Settings (Advanced drawer), dynamic model labels, clean Home screen & expandable How It Works guides",
+      "Uploaded Checkpoint 1 Hindi dub sample & 43s How-to-Use walkthrough video",
+    ],
+    next: [
+      {
+        text: "Keep voice, tone & pacing consistent across longer videos",
+        status: "open",
+        badge: "FROM CP1",
+      },
+      {
+        text: "Auto-tighten Hindi/regional scripts when lines still hit 1.25× speed-up overflows",
+        status: "open",
+        badge: "FROM CP1",
+      },
+      {
+        text: "Tune custom emotion-scoring logic on top of Sarvam Prism & local DSP prosody",
+        status: "open",
+      },
+      {
+        text: "Record & drop in the 3 walkthrough clips for the 'Demo Video SOON' step slots",
+        status: "open",
+      },
+      {
+        text: "Add 'Use Compare Take' button to promote a winning A/B test take into export",
+        status: "open",
+      },
+    ],
+    note: "(Brainstorming more ideas to make it better hahah. Hook me up at Discord @katowhy)",
+  },
 ];
 
 interface UploadDropzoneProps {
@@ -209,6 +291,9 @@ export function UploadDropzone({
   const [activeStepModal, setActiveStepModal] = useState<number | null>(null);
   const [closingStepModal, setClosingStepModal] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+  const [activeCpModal, setActiveCpModal] = useState<number | null>(null);
+  const [closingCpModal, setClosingCpModal] = useState(false);
+  const cpCloseTimerRef = useRef<number | null>(null);
 
   const openStepModal = (idx: number) => {
     if (closeTimerRef.current) {
@@ -229,9 +314,34 @@ export function UploadDropzone({
     }, 190);
   };
 
+  const openCpModal = (idx: number) => {
+    if (cpCloseTimerRef.current) {
+      window.clearTimeout(cpCloseTimerRef.current);
+      cpCloseTimerRef.current = null;
+    }
+    setClosingCpModal(false);
+    setActiveCpModal(idx);
+  };
+
+  const closeCpModal = () => {
+    if (activeCpModal === null || closingCpModal) return;
+    setClosingCpModal(true);
+    cpCloseTimerRef.current = window.setTimeout(() => {
+      setActiveCpModal(null);
+      setClosingCpModal(false);
+      cpCloseTimerRef.current = null;
+    }, 190);
+  };
+
   useEffect(() => {
-    if (activeStepModal === null) return;
+    if (activeStepModal === null && activeCpModal === null) return;
     const onKey = (e: KeyboardEvent) => {
+      if (activeCpModal !== null) {
+        if (e.key === "Escape") closeCpModal();
+        else if (e.key === "ArrowRight") setActiveCpModal((i) => (i === null ? 0 : (i + 1) % CHECKPOINTS.length));
+        else if (e.key === "ArrowLeft") setActiveCpModal((i) => (i === null ? 0 : (i - 1 + CHECKPOINTS.length) % CHECKPOINTS.length));
+        return;
+      }
       if (e.key === "Escape") closeStepModal();
       else if (e.key === "ArrowRight") setActiveStepModal((i) => (i === null ? 0 : (i + 1) % QUICK_STEPS.length));
       else if (e.key === "ArrowLeft") setActiveStepModal((i) => (i === null ? 0 : (i - 1 + QUICK_STEPS.length) % QUICK_STEPS.length));
@@ -243,11 +353,12 @@ export function UploadDropzone({
       document.body.style.overflow = prevOverflow;
       document.removeEventListener("keydown", onKey);
     };
-  }, [activeStepModal, closingStepModal]);
+  }, [activeStepModal, closingStepModal, activeCpModal, closingCpModal]);
 
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      if (cpCloseTimerRef.current) window.clearTimeout(cpCloseTimerRef.current);
     };
   }, []);
 
@@ -271,8 +382,6 @@ export function UploadDropzone({
           pipelineSteps.length - 1,
           Math.floor((activePct / 100) * pipelineSteps.length)
         );
-  const totalItems = TRACKER_DONE.length + TRACKER_NEXT.length;
-  const donePct = Math.round((TRACKER_DONE.length / totalItems) * 100);
 
   return (
     <div className="mx-auto max-w-5xl space-y-7 py-4">
@@ -281,7 +390,7 @@ export function UploadDropzone({
         <section className="space-y-3 text-center">
           <div className="font-pixel inline-flex items-center gap-2 rounded-[4px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1 text-[10px] uppercase text-[#FFB053]">
             <span className="inline-block h-2 w-2 bg-[#E96C2F]" />
-            CHECKPOINT 1 · AI VIDEO DUBBING STUDIO
+            CHECKPOINT 2 · AI VIDEO DUBBING STUDIO
           </div>
           <h2 className="mx-auto max-w-3xl text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#FBFAFA] sm:text-[32px]">
             Dub your videos into 11 Indian languages without sounding robotic.
@@ -722,65 +831,279 @@ export function UploadDropzone({
         );
       })()}
 
-      {/* Checkpoint 1 Build Tracker */}
+      {/* Build Checkpoints — compact clickable cards that scale up into full changelog */}
       {!project && (
-        <section className="pixel-card p-6">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#2A2D55] pb-4">
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <div className="font-pixel text-[10px] uppercase text-[#E96C2F]">
-                CHECKPOINT 1 · BUILD TRACKER
-              </div>
-              <h3 className="mt-0.5 text-lg font-semibold text-[#F1F1F7]">
-                What&apos;s done &amp; what&apos;s coming next
+              <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
+                Build Checkpoints
               </h3>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="h-2.5 w-28 overflow-hidden rounded-[2px] border border-[#2A2D55] bg-[#0E0F26]">
-                <div className="h-full bg-[#6FD39C]" style={{ width: `${donePct}%` }} />
-              </div>
-              <span className="font-pixel text-[11px] text-[#6FD39C]">
-                {TRACKER_DONE.length}/{totalItems} DONE
-              </span>
-            </div>
-          </div>
-
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="space-y-2.5">
-              <div className="font-pixel text-[10px] uppercase text-[#6FD39C]">
-                Added in Checkpoint 1
-              </div>
-              <ul className="space-y-2">
-                {TRACKER_DONE.map((item) => (
-                  <li key={item} className="flex items-start gap-2.5 text-xs text-[#F1F1F7]">
-                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border border-[#131313] bg-[#6FD39C] text-[10px] font-bold text-[#131313]">
-                      ✓
-                    </span>
-                    <span className="leading-relaxed">{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="space-y-2.5">
-              <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
-                Next to Build
-              </div>
-              <ul className="space-y-2">
-                {TRACKER_NEXT.map((item) => (
-                  <li key={item} className="flex items-start gap-2.5 text-xs text-[#A6A9C8]">
-                    <span className="mt-0.5 h-4 w-4 shrink-0 rounded-[2px] border-2 border-[#FFB053]/70 bg-[#0E0F26]" />
-                    <span className="leading-relaxed">{item}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-3 py-2 text-[11px] text-[#A6A9C8]">
-                (Brainstorming more ideas to make it better hahah. Hook me up at Discord{" "}
-                <span className="font-semibold text-[#FFB053]">@katowhy</span>)
+              <p className="text-sm text-[#A6A9C8]">
+                Click any checkpoint to expand what shipped and what carried over.
               </p>
             </div>
+            <span className="font-pixel rounded-[4px] border border-[#2A2D55] bg-[#181A3A] px-2 py-1 text-[9px] uppercase text-[#FFB053]">
+              {CHECKPOINTS.length} CHECKPOINTS
+            </span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {CHECKPOINTS.map((cp, idx) => {
+              const total = cp.done.length + cp.next.length;
+              const pct = Math.round((cp.done.length / Math.max(1, total)) * 100);
+              const carriedCount = cp.next.filter((n) => n.status === "carried").length;
+              const openCount = cp.next.filter((n) => n.status === "open").length;
+              return (
+                <button
+                  key={cp.id}
+                  type="button"
+                  onClick={() => openCpModal(idx)}
+                  className={`${
+                    cp.current ? "pixel-card-beta" : "pixel-card"
+                  } group flex flex-col gap-3 p-5 text-left transition-all duration-150 hover:-translate-y-1 active:translate-y-0`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-pixel text-[11px] uppercase text-[#E96C2F]">
+                        {cp.label}
+                      </span>
+                      {cp.current && (
+                        <span className="font-pixel rounded-[3px] border border-[#131313] bg-[#E96C2F] px-1.5 py-0.5 text-[7.5px] uppercase text-[#131313]">
+                          CURRENT
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-pixel rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
+                      {cp.stackLabel}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h4 className="text-[17px] font-semibold text-[#F1F1F7]">{cp.title}</h4>
+                    <p className="mt-1 text-[13px] leading-relaxed text-[#A6A9C8]">{cp.subtitle}</p>
+                  </div>
+
+                  <div className="w-full space-y-1.5 pt-1">
+                    <div className="h-2.5 w-full overflow-hidden rounded-[2px] border border-[#2A2D55] bg-[#0E0F26]">
+                      <div
+                        className={`h-full ${cp.current ? "bg-[#E96C2F]" : "bg-[#6FD39C]"}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-pixel text-[9px] text-[#6FD39C]">
+                        {cp.done.length} SHIPPED
+                        {carriedCount > 0 ? ` · ${carriedCount} → CP2` : ""}
+                        {openCount > 0 ? ` · ${openCount} NEXT` : ""}
+                      </span>
+                      <span className="font-pixel text-[9px] uppercase text-[#FFB053]/90 transition-colors group-hover:text-[#FFB053]">
+                        Expand →
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </section>
       )}
+
+      {/* Expanded Checkpoint Modal (scale up on open, scale down on close) */}
+      {activeCpModal !== null && (() => {
+        const cp = CHECKPOINTS[activeCpModal];
+        const total = cp.done.length + cp.next.length;
+        const pct = Math.round((cp.done.length / Math.max(1, total)) * 100);
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${cp.label}: ${cp.title}`}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) closeCpModal();
+            }}
+            className={`fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm ${
+              closingCpModal ? "step-backdrop-out" : "step-backdrop-in"
+            }`}
+          >
+            <div
+              className={`pixel-modal flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden ${
+                closingCpModal ? "step-scale-out" : "step-scale-in"
+              }`}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between gap-4 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                      {cp.label} · BUILD TRACKER
+                    </span>
+                    {cp.current && (
+                      <span className="font-pixel rounded-[3px] border border-[#131313] bg-[#E96C2F] px-1.5 py-0.5 text-[8px] uppercase text-[#131313]">
+                        CURRENT
+                      </span>
+                    )}
+                    <span className="font-pixel rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
+                      {cp.stackLabel}
+                    </span>
+                  </div>
+                  <h3 className="mt-1 truncate text-lg font-bold text-[#FBFAFA]">{cp.title}</h3>
+                  <p className="mt-0.5 text-xs text-[#A6A9C8]">{cp.subtitle}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeCpModal}
+                  aria-label="Close checkpoint"
+                  className="shrink-0 rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Progress bar */}
+              <div className="flex items-center gap-3 border-b border-[#2A2D55] bg-[#14153A] px-6 py-2.5">
+                <div className="h-2.5 flex-1 overflow-hidden rounded-[2px] border border-[#2A2D55] bg-[#0E0F26]">
+                  <div
+                    className={`h-full ${cp.current ? "bg-[#E96C2F]" : "bg-[#6FD39C]"}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="font-pixel shrink-0 text-[10px] text-[#6FD39C]">
+                  {cp.done.length}/{total} DONE
+                </span>
+              </div>
+
+              {/* Body */}
+              <div className="grid flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-2">
+                {/* Shipped */}
+                <div className="space-y-3">
+                  <div className="font-pixel text-[10px] uppercase text-[#6FD39C]">
+                    Added in {cp.label}
+                  </div>
+                  <ul className="space-y-2.5">
+                    {cp.done.map((item) => (
+                      <li
+                        key={item}
+                        className="flex items-start gap-2.5 rounded-[4px] border border-[#2A2D55] bg-[#0E0F26]/70 p-2.5 text-xs text-[#F1F1F7]"
+                      >
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border border-[#131313] bg-[#6FD39C] text-[10px] font-bold text-[#131313]">
+                          ✓
+                        </span>
+                        <span className="leading-relaxed">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Next to Build / Carried Over */}
+                <div className="space-y-3">
+                  <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                    {cp.current ? "Next to Build (incl. carried over)" : "Next to Build (status after CP2)"}
+                  </div>
+                  <ul className="space-y-2.5">
+                    {cp.next.map((item) => {
+                      const isStruck = item.status === "carried" || item.status === "done_in_next";
+                      const isDoneNext = item.status === "done_in_next";
+                      return (
+                        <li
+                          key={item.text}
+                          className={`flex items-start gap-2.5 rounded-[4px] border p-2.5 text-xs ${
+                            isDoneNext
+                              ? "border-[#6FD39C]/50 bg-[#13262B]/60 text-[#A6A9C8]"
+                              : isStruck
+                              ? "border-[#2A2D55] bg-[#0E0F26]/40 text-[#A6A9C8]/75"
+                              : "border-[#2A2D55] bg-[#0E0F26]/70 text-[#F1F1F7]"
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] text-[10px] font-bold ${
+                              isDoneNext
+                                ? "border border-[#131313] bg-[#6FD39C] text-[#131313]"
+                                : isStruck
+                                ? "border border-[#FFB053]/60 bg-[#3A2A12] text-[#FFB053]"
+                                : "border-2 border-[#FFB053]/70 bg-[#0E0F26]"
+                            }`}
+                          >
+                            {isDoneNext ? "✓" : isStruck ? "→" : ""}
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <span
+                              className={`block leading-relaxed ${
+                                isStruck ? "line-through decoration-[#FFB053]/80 decoration-2" : ""
+                              }`}
+                            >
+                              {item.text}
+                            </span>
+                            {item.badge && (
+                              <span
+                                className={`font-pixel inline-block rounded-[3px] border px-1.5 py-0.5 text-[7.5px] uppercase ${
+                                  isDoneNext
+                                    ? "border-[#6FD39C]/70 bg-[#13262B] text-[#6FD39C]"
+                                    : item.status === "carried"
+                                    ? "border-[#FFB053]/70 bg-[#3A2A12] text-[#FFB053]"
+                                    : "border-[#8196F8]/70 bg-[#1B224D] text-[#A8B8FF]"
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {cp.note && (
+                    <p className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-3 py-2 text-[11px] text-[#A6A9C8]">
+                      {cp.note.split("@katowhy")[0]}
+                      {cp.note.includes("@katowhy") && (
+                        <>
+                          <span className="font-semibold text-[#FFB053]">@katowhy</span>
+                          {cp.note.split("@katowhy")[1]}
+                        </>
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Footer navigation */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveCpModal((activeCpModal - 1 + CHECKPOINTS.length) % CHECKPOINTS.length)
+                  }
+                  className="pixel-btn-sec flex items-center gap-1.5 px-4 py-1.5 text-xs"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Prev checkpoint
+                </button>
+                <div className="flex items-center gap-2">
+                  {CHECKPOINTS.map((c, i) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setActiveCpModal(i)}
+                      aria-label={`Jump to ${c.label}`}
+                      className={`h-2.5 rounded-[2px] border border-[#131313] transition-all ${
+                        i === activeCpModal ? "w-8 bg-[#E96C2F]" : "w-2.5 bg-[#2A2D55] hover:bg-[#A6A9C8]"
+                      }`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveCpModal((activeCpModal + 1) % CHECKPOINTS.length)}
+                  className="pixel-btn-pri flex items-center gap-1.5 px-4 py-1.5 text-xs"
+                >
+                  Next checkpoint
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
