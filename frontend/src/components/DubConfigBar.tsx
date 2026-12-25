@@ -4,6 +4,8 @@ import type { ConfigCatalog, SpeakerOption, VoiceModel } from "../types";
 import { PixelIcon } from "./PixelIcon";
 import { PixelSelect, type PixelSelectBadge, type PixelSelectOption } from "./PixelSelect";
 
+type GenderFilter = "all" | "Male" | "Female";
+
 interface DubConfigBarProps {
   catalog: ConfigCatalog | null;
   targetLang: string;
@@ -102,6 +104,7 @@ export function DubConfigBar({
   onRedubVideo,
 }: DubConfigBarProps) {
   const [showCrossLingual, setShowCrossLingual] = useState(false);
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
 
   const enabledModelIds =
     catalog?.enabled_tts_models && catalog.enabled_tts_models.length > 0
@@ -128,8 +131,12 @@ export function DubConfigBar({
     hint: s.description,
   }));
 
+  const matchesGender = (sp: SpeakerOption) =>
+    genderFilter === "all" || sp.gender === genderFilter;
+
   const catalogSpeakers = catalog?.speakers ?? [];
-  const v4Speakers = catalogSpeakers.filter((sp) => sp.lang !== "multi");
+  const filteredSpeakers = catalogSpeakers.filter(matchesGender);
+  const v4Speakers = filteredSpeakers.filter((sp) => sp.lang !== "multi");
   const nativeV4 = v4Speakers.filter((sp) => sp.lang === targetLang);
   const crossV4 = v4Speakers.filter((sp) => sp.lang !== targetLang);
 
@@ -137,7 +144,7 @@ export function DubConfigBar({
   const nativeFlash = flashEnabled ? nativeV4.filter((sp) => speakerModels(sp).includes("flash")) : [];
   const crossPro = proEnabled ? crossV4.filter((sp) => speakerModels(sp).includes("pro")) : [];
   const crossFlash = flashEnabled ? crossV4.filter((sp) => speakerModels(sp).includes("flash")) : [];
-  const v3List = v3Enabled ? catalogSpeakers.filter((sp) => speakerModels(sp).includes("v3")) : [];
+  const v3List = v3Enabled ? filteredSpeakers.filter((sp) => speakerModels(sp).includes("v3")) : [];
 
   const hasNativeV4 = nativePro.length > 0 || nativeFlash.length > 0;
   const hasAnyV4Enabled = proEnabled || flashEnabled;
@@ -163,11 +170,19 @@ export function DubConfigBar({
   ): PixelSelectOption => {
     const isPro = modelId === "bulbul:v4-pro";
     const isV3 = modelId === "bulbul:v3";
+    const badges = buildSingleModelBadges(modelId, sp, targetLang, isCross);
+    if (sp.gender) {
+      badges.push({
+        text: sp.gender === "Male" ? "M" : "F",
+        tone: "lang",
+        title: `${sp.gender} voice`,
+      });
+    }
     return {
       value: makeOptionValue(modelId, sp.id),
       label: sp.label,
       group,
-      badges: buildSingleModelBadges(modelId, sp, targetLang, isCross),
+      badges,
       title: isPro ? PRO_TOOLTIP : isV3 ? V3_TOOLTIP : FLASH_TOOLTIP,
       hint: isPro
         ? isCross
@@ -251,6 +266,23 @@ export function DubConfigBar({
       ? { text: "FLASH", cls: "text-[#A8B8FF]" }
       : { text: "V3", cls: "text-[#6FD39C]" };
 
+  const handleGenderClick = (next: GenderFilter) => {
+    setGenderFilter(next);
+    if (next === "all") return;
+    const current = catalogSpeakers.find((sp) => sp.id === speakerId);
+    if (current && current.gender === next) return;
+    const modelKey: VoiceModel =
+      ttsModel === "bulbul:v4-pro" ? "pro" : ttsModel === "bulbul:v4-flash" ? "flash" : "v3";
+    const pool = catalogSpeakers.filter(
+      (sp) => sp.gender === next && speakerModels(sp).includes(modelKey)
+    );
+    const sameLang = pool.find((sp) => sp.lang === targetLang || sp.lang === "multi");
+    const fallback = sameLang || pool[0];
+    if (fallback) {
+      onVoiceChange(fallback.id, ttsModel);
+    }
+  };
+
   return (
     <div
       className={`mx-auto rounded-[6px] border-2 transition ${
@@ -303,12 +335,42 @@ export function DubConfigBar({
               <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
                 Voice &amp; Model
               </span>
-              <span
-                title={`Active voice uses ${ttsModel}`}
-                className={`font-pixel text-[8px] uppercase ${activeShortBadge.cls}`}
-              >
-                {activeShortBadge.text} · {enabledModelIds.length}/3 ON
-              </span>
+              <div className="flex items-center gap-1">
+                <div
+                  role="group"
+                  aria-label="Filter voices by gender"
+                  className="inline-flex overflow-hidden rounded-[3px] border border-[#2A2D55] bg-[#0E0F26]"
+                >
+                  {(
+                    [
+                      { id: "all", label: "All", title: "Show all voices" },
+                      { id: "Male", label: "M", title: "Male voices only" },
+                      { id: "Female", label: "F", title: "Female voices only" },
+                    ] as const
+                  ).map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => handleGenderClick(g.id)}
+                      title={g.title}
+                      aria-pressed={genderFilter === g.id}
+                      className={`font-pixel px-1.5 py-0.5 text-[7.5px] uppercase transition ${
+                        genderFilter === g.id
+                          ? "bg-[#E96C2F] text-[#131313]"
+                          : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+                <span
+                  title={`Active voice uses ${ttsModel}`}
+                  className={`font-pixel hidden text-[8px] uppercase sm:inline ${activeShortBadge.cls}`}
+                >
+                  {activeShortBadge.text}
+                </span>
+              </div>
             </div>
             <PixelSelect
               ariaLabel="Voice Cast"

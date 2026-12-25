@@ -561,3 +561,79 @@ async def test_mayura_translate_and_sarvam_prism_schemas_and_caching(
     assert pace_hi > 1.1 and loud_hi > 1.1
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_gender_metadata_and_baseline_model_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.config import ALL_SPEAKERS, V3_SPEAKER_CATALOG
+
+    # Every classic v3 speaker carries Male/Female gender metadata
+    assert len(V3_SPEAKER_CATALOG) == 37
+    assert all(sp.get("gender") in ("Male", "Female") for sp in V3_SPEAKER_CATALOG)
+    male_count = sum(1 for sp in ALL_SPEAKERS if sp.get("gender") == "Male")
+    female_count = sum(1 for sp in ALL_SPEAKERS if sp.get("gender") == "Female")
+    assert male_count > 20 and female_count > 15
+
+    # Baseline compare on a classic v3 segment MUST honor bulbul:v4-flash instead of forcing v3
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
+    monkeypatch.setenv("SARVAM_TTS_BASELINE_MODEL", "bulbul:v4-flash")
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    video = _make_sample_mp4(tmp_path / "v3_clip.mp4")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        with open(video, "rb") as f:
+            r_up = await client.post(
+                "/api/projects/upload",
+                files={"file": ("v3_clip.mp4", f, "video/mp4")},
+                data={
+                    "target_language": "hi-IN",
+                    "default_speaker_id": "aditya",
+                    "default_tts_model": "bulbul:v3",
+                },
+            )
+        assert r_up.status_code == 200
+        pid = r_up.json()["id"]
+        r_dub = await client.post(f"/api/projects/{pid}/dub-sync", json={})
+        assert r_dub.status_code == 200
+        seg0 = r_dub.json()["segments"][0]
+        assert seg0["tts_model"] == "bulbul:v3"
+        assert seg0["speaker_id"] == "aditya"
+
+        # 1) Default baseline without speaker_id -> uses bulbul:v4-flash (NOT forced back to v3!)
+        r_cmp1 = await client.post(
+            f"/api/segments/{seg0['id']}/redub",
+            json={"target": "baseline"},
+        )
+        assert r_cmp1.status_code == 200
+        qa1 = r_cmp1.json()["redub"]["qa_metrics"]
+        assert qa1["model"] == "bulbul:v4-flash"
+        assert qa1["language_code"] == "hi-IN"
+        assert qa1["speaker_id"] != "aditya"  # auto-mapped to a v4-compatible voice
+
+        # 2) Explicit Model -> Language -> Voice override leaves main beta segment untouched
+        r_cmp2 = await client.post(
+            f"/api/segments/{seg0['id']}/redub",
+            json={
+                "target": "baseline",
+                "tts_model": "bulbul:v4-pro",
+                "language_code": "en-IN",
+                "speaker_id": "aparna_en_companion",
+            },
+        )
+        assert r_cmp2.status_code == 200
+        updated_seg = r_cmp2.json()["project"]["segments"][0]
+        assert updated_seg["tts_model"] == "bulbul:v3"
+        assert updated_seg["speaker_id"] == "aditya"
+        assert updated_seg["baseline_qa_metrics"]["model"] == "bulbul:v4-pro"
+        assert updated_seg["baseline_qa_metrics"]["language_code"] == "en-IN"
+        assert updated_seg["baseline_qa_metrics"]["speaker_id"] == "aparna_en_companion"
+
+    get_settings.cache_clear()

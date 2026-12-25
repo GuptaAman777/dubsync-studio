@@ -10,14 +10,17 @@ import {
   Pause,
   Play,
   RefreshCw,
+  SlidersHorizontal,
   Zap,
 } from "lucide-react";
 import type { ConfigCatalog, ProParams, Segment } from "../types";
+import { ABCompareModal } from "./ABCompareModal";
 import { PixelSelect } from "./PixelSelect";
 
 interface SegmentTimelineProps {
   segments: Segment[];
   catalog: ConfigCatalog | null;
+  targetLanguage?: string;
   baselineModel?: string;
   activeSegmentId: string | null;
   pauseSignal: number;
@@ -31,6 +34,7 @@ interface SegmentTimelineProps {
       emotion_label?: string;
       speaker_id?: string;
       tts_model?: string;
+      language_code?: string;
       pro_params?: ProParams;
     }
   ) => Promise<void>;
@@ -74,6 +78,7 @@ function MiniWaveform({ peaks, color }: { peaks: number[]; color: string }) {
 export function SegmentTimeline({
   segments,
   catalog,
+  targetLanguage = "hi-IN",
   baselineModel = "bulbul:v4-flash",
   activeSegmentId,
   pauseSignal,
@@ -88,6 +93,7 @@ export function SegmentTimeline({
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyMode, setBusyMode] = useState<"beta" | "baseline" | null>(null);
+  const [compareSeg, setCompareSeg] = useState<Segment | null>(null);
 
   // Single shared audio element so previews NEVER overlap and can pause cleanly.
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -258,9 +264,8 @@ export function SegmentTimeline({
         const shortSegModel = segModel.replace("bulbul:", "");
         const resolvedBaseModel = seg.baseline_qa_metrics?.model || baselineModel || "bulbul:v4-flash";
         const shortBaseModel = resolvedBaseModel.replace("bulbul:", "");
-        const showCompare =
-          Boolean(seg.baseline_audio_url) ||
-          (segModel !== "bulbul:v3" && segModel !== resolvedBaseModel);
+        const baseSpeaker = seg.baseline_qa_metrics?.speaker_id || "";
+        const baseLang = seg.baseline_qa_metrics?.language_code || targetLanguage;
         const supportsTags = segModel === "bulbul:v4-pro";
         const charLen =
           draft.text.length +
@@ -634,38 +639,51 @@ export function SegmentTimeline({
                         Re-Dub Line
                       </button>
 
-                      {showCompare && (
+                      {seg.baseline_audio_url ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => toggleAudio(baseKey, seg.baseline_audio_url)}
+                            disabled={busyId === seg.id}
+                            title={`Play cached ${resolvedBaseModel}${baseSpeaker ? ` · ${baseSpeaker}` : ""} · ${baseLang}`}
+                            className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                              isBasePlaying
+                                ? "border-[#131313] bg-[#8196F8] text-[#131313]"
+                                : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7] hover:bg-[#3133A3]"
+                            }`}
+                          >
+                            {isBasePlaying ? (
+                              <Pause className="h-3 w-3" />
+                            ) : (
+                              <GitCompare className="h-3 w-3 text-[#8196F8]" />
+                            )}
+                            {isBasePlaying ? `Pause ${shortBaseModel}` : `Play ${shortBaseModel}`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCompareSeg(seg)}
+                            disabled={busyId === seg.id}
+                            aria-label="Change A/B compare settings"
+                            title="Change compare model, language, gender & voice"
+                            className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] transition hover:border-[#8196F8] hover:text-[#F1F1F7] disabled:opacity-50"
+                          >
+                            <SlidersHorizontal className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() =>
-                            seg.baseline_audio_url
-                              ? toggleAudio(baseKey, seg.baseline_audio_url)
-                              : handleRedub(seg, "baseline")
-                          }
+                          onClick={() => setCompareSeg(seg)}
                           disabled={busyId === seg.id}
-                          title={
-                            seg.baseline_audio_url
-                              ? `Play cached ${resolvedBaseModel} comparison take`
-                              : `Synthesize this 1 line on ${resolvedBaseModel} (tags stripped) to compare`
-                          }
-                          className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
-                            isBasePlaying
-                              ? "border-[#131313] bg-[#8196F8] text-[#131313]"
-                              : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7] hover:bg-[#3133A3]"
-                          }`}
+                          title={`Choose model, language & voice to compare against ${segModel}`}
+                          className="flex items-center gap-1 rounded-full border-2 border-[#8196F8] bg-[#22255A] px-3 py-1 text-[11px] font-semibold text-[#F1F1F7] transition hover:bg-[#3133A3] disabled:opacity-50"
                         >
                           {busyId === seg.id && busyMode === "baseline" ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : isBasePlaying ? (
-                            <Pause className="h-3 w-3" />
                           ) : (
                             <GitCompare className="h-3 w-3 text-[#8196F8]" />
                           )}
-                          {isBasePlaying
-                            ? `Pause ${shortBaseModel}`
-                            : seg.baseline_audio_url
-                            ? `Play ${shortBaseModel}`
-                            : `Compare ${shortBaseModel}`}
+                          A/B Compare
                         </button>
                       )}
                     </div>
@@ -679,6 +697,34 @@ export function SegmentTimeline({
           </div>
         );
       })}
+
+      {compareSeg && (
+        <ABCompareModal
+          segment={compareSeg}
+          catalog={catalog}
+          defaultTargetLanguage={targetLanguage}
+          defaultBaselineModel={baselineModel}
+          onClose={() => setCompareSeg(null)}
+          onRunCompare={async ({ tts_model, language_code, speaker_id }) => {
+            const d = getDraft(compareSeg);
+            setBusyId(compareSeg.id);
+            setBusyMode("baseline");
+            try {
+              await onRedub(compareSeg.id, {
+                target: "baseline",
+                dub_text: d.text,
+                speaker_id,
+                tts_model,
+                language_code,
+                pro_params: d.params,
+              });
+            } finally {
+              setBusyId(null);
+              setBusyMode(null);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

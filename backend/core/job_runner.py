@@ -13,6 +13,7 @@ from backend.config import (
     DEFAULT_SPEAKER_BY_LANG,
     Settings,
     get_settings,
+    is_v3_only_speaker,
     resolve_tts_model_for_speaker,
     supports_emotion_tags,
 )
@@ -310,6 +311,7 @@ class JobRunner:
         emotion_label: Optional[str] = None,
         speaker_id: Optional[str] = None,
         tts_model: Optional[str] = None,
+        language_code: Optional[str] = None,
         pro_params: Optional[Dict[str, Any]] = None,
         force_refresh: bool = False,
     ) -> Dict[str, Any]:
@@ -325,27 +327,43 @@ class JobRunner:
         proj = await self._get_project(seg["project_id"])
         new_dub_text = dub_text if dub_text is not None else seg["dub_text"]
         new_emotion = emotion_label if emotion_label is not None else seg["emotion_label"]
-        new_speaker = speaker_id if speaker_id is not None else seg["speaker_id"]
-        desired_model = (
-            tts_model
-            or seg.get("tts_model")
-            or proj.get("default_tts_model")
-            or None
-        )
+        target_lang = language_code or proj["target_language"]
+        if target == "baseline":
+            desired_model = tts_model or self.settings.sarvam_tts_baseline_model or "bulbul:v4-flash"
+            if speaker_id is not None:
+                new_speaker = speaker_id
+            elif desired_model == "bulbul:v3":
+                new_speaker = seg["speaker_id"] if is_v3_only_speaker(seg["speaker_id"]) else "shubh"
+            else:
+                new_speaker = (
+                    seg["speaker_id"]
+                    if not is_v3_only_speaker(seg["speaker_id"])
+                    else DEFAULT_SPEAKER_BY_LANG.get(target_lang, "rehan_hi_social")
+                )
+        else:
+            new_speaker = speaker_id if speaker_id is not None else seg["speaker_id"]
+            desired_model = (
+                tts_model
+                or seg.get("tts_model")
+                or proj.get("default_tts_model")
+                or None
+            )
         cur_params = json.loads(seg["pro_params_json"] or "{}")
         new_params = {**cur_params, **(pro_params or {})}
         dur_ms = max(400, int(seg["end_ms"]) - int(seg["start_ms"]))
 
         cache_key, wav_path, qa = await self.pipeline.synthesize_one(
             dub_text=new_dub_text,
-            target_language=proj["target_language"],
+            target_language=target_lang,
             speaker_id=new_speaker,
             pro_params=new_params,
             target=target,
-            model_override=desired_model if target == "beta" else None,
+            model_override=desired_model,
             target_duration_ms=dur_ms,
             force_refresh=force_refresh,
         )
+        qa["speaker_id"] = new_speaker
+        qa["language_code"] = target_lang
         actual_model = qa.get("model") or desired_model or "bulbul:v4-pro"
 
         async with aiosqlite.connect(str(self.settings.db_path)) as db:

@@ -534,6 +534,7 @@ export default function App() {
       emotion_label?: string;
       speaker_id?: string;
       tts_model?: string;
+      language_code?: string;
       pro_params?: ProParams;
     }
   ) => {
@@ -544,6 +545,7 @@ export default function App() {
       await refreshMeta();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Re-dub failed");
+      if (payload.target === "baseline") throw e;
     }
   };
 
@@ -735,6 +737,7 @@ export default function App() {
               key={project.id}
               segments={project.segments}
               catalog={catalog}
+              targetLanguage={project.target_language}
               baselineModel={health?.models?.tts_baseline || "bulbul:v4-flash"}
               activeSegmentId={activeSegment?.id ?? null}
               pauseSignal={previewPauseSignal}

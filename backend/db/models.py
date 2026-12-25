@@ -134,6 +134,7 @@ class RedubRequest(BaseModel):
     emotion_label: Optional[str] = None
     speaker_id: Optional[str] = None
     tts_model: Optional[str] = None
+    language_code: Optional[str] = None
     pro_params: Optional[Dict[str, Any]] = None
     force_refresh: bool = False
 

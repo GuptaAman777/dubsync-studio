@@ -120,6 +120,19 @@ V3_SPEAKER_IDS: Tuple[str, ...] = (
     "mohit", "kavitha", "rehan", "soham", "rupali",
 )
 
+V3_SPEAKER_GENDERS: Dict[str, str] = {
+    "shubh": "Male", "aditya": "Male", "rahul": "Male", "rohan": "Male",
+    "amit": "Male", "dev": "Male", "ratan": "Male", "varun": "Male",
+    "manan": "Male", "sumit": "Male", "kabir": "Male", "aayan": "Male",
+    "ashutosh": "Male", "advait": "Male", "anand": "Male", "tarun": "Male",
+    "sunny": "Male", "mani": "Male", "gokul": "Male", "vijay": "Male",
+    "mohit": "Male", "rehan": "Male", "soham": "Male",
+    "ritu": "Female", "priya": "Female", "neha": "Female", "pooja": "Female",
+    "simran": "Female", "kavya": "Female", "ishita": "Female", "shreya": "Female",
+    "roopa": "Female", "tanya": "Female", "shruti": "Female", "suhani": "Female",
+    "kavitha": "Female", "rupali": "Female",
+}
+
 V3_SPEAKER_CATALOG: List[Dict[str, Any]] = [
     {
         "id": sid,
@@ -127,6 +140,7 @@ V3_SPEAKER_CATALOG: List[Dict[str, Any]] = [
         "lang": "multi",
         "use_case": "Classic v3 Multilingual",
         "models": ["v3"],
+        "gender": V3_SPEAKER_GENDERS[sid],
     }
     for sid in V3_SPEAKER_IDS
 ]
@@ -252,7 +266,7 @@ def resolve_tts_model_for_speaker(
         chosen = model_override.strip()
         if chosen not in ALL_TTS_MODELS:
             raise ValueError(f"Unsupported TTS model '{chosen}'. Allowed: {', '.join(ALL_TTS_MODELS)}.")
-        if chosen not in enabled:
+        if target != "baseline" and chosen not in enabled:
             raise ValueError(
                 f"Model '{chosen}' is currently disabled in Studio Settings. Enable it there to use it."
             )

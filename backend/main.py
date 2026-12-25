@@ -592,6 +592,7 @@ async def redub_segment(
             emotion_label=body.emotion_label,
             speaker_id=body.speaker_id,
             tts_model=body.tts_model,
+            language_code=body.language_code,
             pro_params=body.pro_params,
             force_refresh=body.force_refresh,
         )

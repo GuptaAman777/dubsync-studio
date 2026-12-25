@@ -80,6 +80,7 @@ export const api = {
       emotion_label?: string;
       speaker_id?: string;
       tts_model?: string;
+      language_code?: string;
       pro_params?: ProParams;
       force_refresh?: boolean;
     }

@@ -9,6 +9,7 @@ export interface StyleOption {
 }
 
 export type VoiceModel = "pro" | "flash" | "v3";
+export type VoiceGender = "Male" | "Female";
 
 export interface SpeakerOption {
   id: string;
@@ -16,6 +17,7 @@ export interface SpeakerOption {
   lang: string;
   use_case: string;
   models?: VoiceModel[];
+  gender?: VoiceGender;
 }
 
 export interface ConfigCatalog {
@@ -78,6 +80,8 @@ export interface QAMetrics {
   cache_hit?: boolean;
   is_mock?: boolean;
   model?: string | null;
+  speaker_id?: string | null;
+  language_code?: string | null;
   repro_curl?: string | null;
   response_status?: number | null;
   response_headers?: Record<string, unknown>;
