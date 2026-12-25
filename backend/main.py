@@ -38,6 +38,7 @@ from backend.core.cleanup import (
     cleanup_expired_data,
     delete_project_and_files,
     periodic_cleanup_loop,
+    wipe_owner_session,
 )
 from backend.core.job_runner import JobRunner, new_project_id
 from backend.core.media_engine import MediaEngineError, probe_video
@@ -74,7 +75,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     cleanup_task: Optional[asyncio.Task[None]] = None
     if settings.public_demo_mode:
         await cleanup_expired_data(settings)
-        cleanup_task = asyncio.create_task(periodic_cleanup_loop(settings, interval_sec=1800))
+        cleanup_task = asyncio.create_task(periodic_cleanup_loop(settings, interval_sec=600))
     try:
         yield
     finally:
@@ -472,6 +473,16 @@ async def delete_project(project_id: str, request: Request) -> Dict[str, Any]:
     if not deleted:
         raise HTTPException(status_code=404, detail="Project not found")
     return {"deleted": project_id}
+
+
+@app.post("/api/session/wipe")
+async def wipe_my_session(request: Request, response: Response) -> Dict[str, Any]:
+    """Delete all data & encrypted API key for ONLY the caller's session and clear the cookie."""
+    owner_id = _owner_id(request)
+    base = get_settings()
+    stats = await wipe_owner_session(base.db_path, owner_id)
+    response.delete_cookie(key="dubsync_sid", path="/")
+    return {"wiped": True, **stats}
 
 
 @app.patch("/api/segments/{segment_id}")

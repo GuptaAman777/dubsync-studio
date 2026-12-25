@@ -143,7 +143,7 @@ async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
     }
 
 
-async def periodic_cleanup_loop(settings: Settings, interval_sec: int = 1800) -> None:
+async def periodic_cleanup_loop(settings: Settings, interval_sec: int = 600) -> None:
     """Background loop cleaning expired hosted-demo data so ephemeral disk never fills."""
     while True:
         try:
@@ -151,3 +151,31 @@ async def periodic_cleanup_loop(settings: Settings, interval_sec: int = 1800) ->
         except Exception:
             pass
         await asyncio.sleep(interval_sec)
+
+
+async def wipe_owner_session(db_path: Path, owner_id: str) -> dict[str, int]:
+    """Immediately delete ALL projects, files, cache, bugs, ledger, and encrypted key for ONE owner."""
+    async with aiosqlite.connect(str(db_path)) as db:
+        cur = await db.execute("SELECT id FROM projects WHERE owner_id = ?", (owner_id,))
+        pids = [r[0] for r in await cur.fetchall()]
+
+    deleted_projects = 0
+    for pid in pids:
+        if await delete_project_and_files(db_path, pid, owner_id):
+            deleted_projects += 1
+
+    async with aiosqlite.connect(str(db_path)) as db:
+        cur_c = await db.execute(
+            "SELECT audio_path FROM api_cache WHERE owner_id = ?", (owner_id,)
+        )
+        deleted_cache_files = _unlink_many([r[0] for r in await cur_c.fetchall()])
+        await db.execute("DELETE FROM api_cache WHERE owner_id = ?", (owner_id,))
+        await db.execute("DELETE FROM credit_ledger WHERE owner_id = ?", (owner_id,))
+        await db.execute("DELETE FROM bug_tickets WHERE owner_id = ?", (owner_id,))
+        await db.execute("DELETE FROM user_sessions WHERE owner_id = ?", (owner_id,))
+        await db.commit()
+
+    return {
+        "deleted_projects": deleted_projects,
+        "deleted_cache_files": deleted_cache_files,
+    }

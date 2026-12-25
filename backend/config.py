@@ -187,7 +187,7 @@ class Settings(BaseSettings):
     def effective_session_ttl_hours(self) -> int:
         if self.session_ttl_hours > 0:
             return self.session_ttl_hours
-        return 24 if self.public_demo_mode else 0
+        return 1 if self.public_demo_mode else 0
 
     @property
     def project_root(self) -> Path:

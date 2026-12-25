@@ -275,6 +275,27 @@ export default function App() {
     }
   };
 
+  const handleWipeSession = async () => {
+    setError(null);
+    stopAllAudio();
+    try {
+      await api.wipeSession();
+      setProjectsById({});
+      setOpenTabIds([]);
+      setActiveTab("home");
+      setPlayheadMs(0);
+      try {
+        window.localStorage.removeItem(OPEN_TABS_KEY);
+        window.localStorage.removeItem(ACTIVE_TAB_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      await refreshMeta();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to wipe session");
+    }
+  };
+
   const handleTargetLangChange = (lang: string) => {
     setTargetLang(lang);
     const defaultSp = catalog?.default_speaker_by_lang[lang];
@@ -399,24 +420,34 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-5 py-5">
         {health?.public_demo_mode && !warnDismissed && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-[6px] border-2 border-[#FFB053]/70 bg-[#3A2A12]/80 px-4 py-2.5 text-xs text-[#FFB053]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border-2 border-[#FFB053]/70 bg-[#3A2A12]/80 px-4 py-2.5 text-xs text-[#FFB053]">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
                 <strong>Heads up — temporary session:</strong> Closing this browser or clearing
                 cookies will lose access, and hosted files auto-delete after{" "}
-                <strong>{health.limits?.session_ttl_hours ?? 24}h</strong>. Export your{" "}
+                <strong>{health.limits?.session_ttl_hours ?? 1}h</strong>. Export your{" "}
                 <code>.mp4</code> / <code>.wav</code> / <code>.srt</code> before leaving!
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setWarnDismissed(true)}
-              aria-label="Dismiss warning"
-              className="rounded-[3px] p-1 text-[#FFB053]/80 hover:bg-[#0E0F26]/50 hover:text-[#F1F1F7]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={handleWipeSession}
+                className="flex items-center gap-1 rounded-full border border-[#FF8A80]/70 bg-[#2D1622] px-2.5 py-1 text-[11px] font-semibold text-[#FF8A80] transition hover:bg-[#FF8A80] hover:text-[#131313]"
+              >
+                <Trash2 className="h-3 w-3" />
+                Clear my session now
+              </button>
+              <button
+                type="button"
+                onClick={() => setWarnDismissed(true)}
+                aria-label="Dismiss warning"
+                className="rounded-[3px] p-1 text-[#FFB053]/80 hover:bg-[#0E0F26]/50 hover:text-[#F1F1F7]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 

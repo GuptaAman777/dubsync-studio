@@ -33,6 +33,11 @@ export const api = {
   getProject: (id: string) => req<Project>(`/api/projects/${id}`),
   deleteProject: (id: string) =>
     req<{ deleted: string }>(`/api/projects/${id}`, { method: "DELETE" }),
+  wipeSession: () =>
+    req<{ wiped: boolean; deleted_projects: number; deleted_cache_files: number }>(
+      "/api/session/wipe",
+      { method: "POST" }
+    ),
   uploadVideo: (
     file: File,
     opts: {
