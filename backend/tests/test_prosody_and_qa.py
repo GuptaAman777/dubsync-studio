@@ -87,3 +87,39 @@ def test_audio_qa_clean_clip_passes(tmp_path: Path) -> None:
     assert qa["abrupt_cutoff_flag"] is False
     assert qa["dead_air_flag"] is False
     assert qa["trailing_silence_ms"] >= 50
+
+
+def test_streaming_wav_placeholder_header_does_not_oom(tmp_path: Path) -> None:
+    """Streaming TTS WAVs often carry 0xFFFFFFFF or 0 placeholder chunk sizes."""
+    import struct
+    from backend.adapters.sarvam_tts import repair_wav_header_sizes
+
+    sr = 22050
+    t = np.linspace(0, 0.5, int(sr * 0.5), endpoint=False)
+    pcm = (0.3 * np.sin(2 * np.pi * 220 * t) * 32767.0).astype(np.int16).tobytes()
+    fmt = struct.pack("<HHIIHH", 1, 1, sr, sr * 2, 2, 16)
+
+    for bogus_size in (0xFFFFFFFF, 0x00000000):
+        bad_wav = (
+            b"RIFF"
+            + struct.pack("<I", bogus_size)
+            + b"WAVEfmt "
+            + struct.pack("<I", len(fmt))
+            + fmt
+            + b"data"
+            + struct.pack("<I", bogus_size)
+            + pcm
+        )
+        raw_path = tmp_path / f"streaming_{bogus_size:x}.wav"
+        raw_path.write_bytes(bad_wav)
+        if bogus_size == 0xFFFFFFFF:
+            qa = analyze_tts_audio(raw_path, total_latency_ms=300.0)
+            assert 480 <= qa["duration_ms"] <= 520
+
+        fixed = repair_wav_header_sizes(bad_wav)
+        fixed_path = tmp_path / f"fixed_{bogus_size:x}.wav"
+        fixed_path.write_bytes(fixed)
+        with wave.open(str(fixed_path), "rb") as wf:
+            assert wf.getnframes() == len(pcm) // 2
+        qa_fixed = analyze_tts_audio(fixed_path, total_latency_ms=300.0)
+        assert 480 <= qa_fixed["duration_ms"] <= 520

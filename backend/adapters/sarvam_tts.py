@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import struct
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
@@ -48,6 +49,35 @@ def format_tagged_text(dub_text: str, pro_params: Dict[str, Any]) -> str:
         trimmed = clean[: max(1, budget)].rsplit(" ", 1)[0]
         result = f"{prefix}{trimmed}{sound_str}".strip()
     return result
+
+
+def repair_wav_header_sizes(wav_bytes: bytes) -> bytes:
+    """
+    Patch placeholder/streaming RIFF & data chunk sizes (e.g. 0xFFFFFFFF or 0) in PCM WAV bytes
+    so stdlib `wave`, ffprobe, and browsers all see the true byte length.
+    """
+    if len(wav_bytes) < 44 or wav_bytes[:4] != b"RIFF" or wav_bytes[8:12] != b"WAVE":
+        return wav_bytes
+    total_len = len(wav_bytes)
+    buf = bytearray(wav_bytes)
+    declared_riff = struct.unpack_from("<I", buf, 4)[0]
+    if declared_riff != total_len - 8:
+        struct.pack_into("<I", buf, 4, total_len - 8)
+    pos = 12
+    while pos + 8 <= total_len:
+        chunk_id = bytes(buf[pos : pos + 4])
+        chunk_size = struct.unpack_from("<I", buf, pos + 4)[0]
+        data_start = pos + 8
+        remaining = total_len - data_start
+        if chunk_id == b"data":
+            if chunk_size == 0 or chunk_size > remaining:
+                struct.pack_into("<I", buf, pos + 4, remaining)
+            break
+        # Advance to next chunk (chunks are 2-byte aligned)
+        if chunk_size > remaining:
+            break
+        pos = data_start + chunk_size + (chunk_size & 1)
+    return bytes(buf)
 
 
 def strip_pro_tags(text: str) -> str:
@@ -212,7 +242,7 @@ class SarvamTTSAdapter:
                 warnings = json.loads(warnings_hdr)
             except Exception:
                 warnings = [warnings_hdr] if warnings_hdr else []
-            audio_bytes = raw.body_bytes
+            audio_bytes = repair_wav_header_sizes(raw.body_bytes)
             request_id = raw.headers.get("x-request-id")
             stored_body = {"request_id": request_id, "warnings": warnings, "audio_bytes_len": len(audio_bytes)}
             audio_ext = "wav"
@@ -225,7 +255,7 @@ class SarvamTTSAdapter:
             audios = body.get("audios") or []
             if not audios:
                 raise RuntimeError(f"Sarvam TTS returned no audio data: {body}")
-            audio_bytes = base64.b64decode(audios[0])
+            audio_bytes = repair_wav_header_sizes(base64.b64decode(audios[0]))
             warnings = body.get("warnings") or []
             request_id = body.get("request_id") or raw.headers.get("x-request-id")
             stored_body = {

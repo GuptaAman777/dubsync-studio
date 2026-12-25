@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from backend.analysis.prosody import read_wav_mono_float32
+from backend.analysis.prosody import read_wav_frames_safely, read_wav_mono_float32
 
 
 class MediaEngineError(RuntimeError):
@@ -344,7 +344,11 @@ def _read_wav_stereo_float32(wav_path: Path, target_sr: int, target_len: int) ->
         sr = wf.getframerate()
         ch = wf.getnchannels()
         sw = wf.getsampwidth()
-        raw = wf.readframes(wf.getnframes())
+        raw = read_wav_frames_safely(wf)
+    if not raw or ch <= 0 or sw <= 0:
+        return np.zeros((target_len, 2), dtype=np.float32)
+    frame_size = ch * sw
+    raw = raw[: (len(raw) // frame_size) * frame_size]
     if not raw:
         return np.zeros((target_len, 2), dtype=np.float32)
     if sw == 2:

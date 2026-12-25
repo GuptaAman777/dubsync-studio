@@ -457,7 +457,7 @@ async def run_auto_dub_sync(
     except LiveBudgetExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc).strip() or type(exc).__name__)
     return await _serialize_project(project_id, owner_id)
 
 
@@ -561,7 +561,7 @@ async def redub_segment(
     except LiveBudgetExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc).strip() or type(exc).__name__)
 
     if body.target == "beta":
         proj = await runner._get_project(project_id)

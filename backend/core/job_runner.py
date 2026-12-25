@@ -210,7 +210,8 @@ class JobRunner:
             await self._set_progress(project_id, "completed", "Ready", 100)
 
         except Exception as exc:
-            await self._set_progress(project_id, "error", "Failed", 0, error=str(exc))
+            err_text = str(exc).strip() or type(exc).__name__
+            await self._set_progress(project_id, "error", "Failed", 0, error=err_text)
             raise
 
     async def redub_single_segment(

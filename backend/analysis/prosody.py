@@ -10,17 +10,33 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 
+def read_wav_frames_safely(wf: wave.Wave_read, chunk_frames: int = 16384) -> bytes:
+    """Read WAV PCM frames in bounded chunks so bogus/streaming headers (e.g. 0xFFFFFFFF) never OOM."""
+    chunks: List[bytes] = []
+    while True:
+        chunk = wf.readframes(chunk_frames)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def read_wav_mono_float32(wav_path: Path) -> Tuple[np.ndarray, int]:
     """Read a PCM WAV file into mono float32 array in [-1.0, 1.0]."""
     with wave.open(str(wav_path), "rb") as wf:
         sample_rate = wf.getframerate()
         channels = wf.getnchannels()
         sampwidth = wf.getsampwidth()
-        n_frames = wf.getnframes()
-        raw = wf.readframes(n_frames)
+        raw = read_wav_frames_safely(wf)
 
-    if n_frames == 0 or not raw:
+    if not raw or channels <= 0 or sampwidth <= 0:
         return np.zeros(0, dtype=np.float32), sample_rate
+
+    frame_size = channels * sampwidth
+    usable_len = (len(raw) // frame_size) * frame_size
+    if usable_len == 0:
+        return np.zeros(0, dtype=np.float32), sample_rate
+    raw = raw[:usable_len]
 
     if sampwidth == 2:
         data = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
