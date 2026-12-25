@@ -182,7 +182,7 @@ class SarvamTTSAdapter:
                     response_headers=cached.response_headers,
                     raw_request=payload,
                 )
-                return cache_key, Path(cached.audio_path), qa
+                return cached.cache_key, Path(cached.audio_path), qa
 
         if self.settings.dry_run:
             wav_bytes = mock_synthesize_wav(
@@ -241,7 +241,7 @@ class SarvamTTSAdapter:
                 response_headers=entry.response_headers,
                 raw_request=payload,
             )
-            return cache_key, Path(entry.audio_path), qa
+            return entry.cache_key, Path(entry.audio_path), qa
 
         # LIVE CALL (strictly gated by MAX_LIVE_API_CALLS)
         await self.cache.enforce_live_budget()
@@ -321,4 +321,4 @@ class SarvamTTSAdapter:
             response_headers=entry.response_headers,
             raw_request=payload,
         )
-        return cache_key, Path(entry.audio_path), qa
+        return entry.cache_key, Path(entry.audio_path), qa

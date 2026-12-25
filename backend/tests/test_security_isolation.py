@@ -97,8 +97,30 @@ async def test_multiuser_isolation_and_encrypted_byok(
         seg0 = proj_a["segments"][0]
         audio_ck = seg0["beta_cache_key"]
 
-        # User A sees own project; User B sees empty list and 404 everywhere
+        # User A sees own project & can stream REAL (non-silent) segment + master audio
         assert len((await client_a.get("/api/projects")).json()) == 1
+        r_seg_audio = await client_a.get(f"/api/audio/{audio_ck}")
+        assert r_seg_audio.status_code == 200
+        assert len(r_seg_audio.content) > 1000
+        import io, wave
+        import numpy as np
+        for media_kind in ("dub_only_audio", "dubbed_audio"):
+            r_stem = await client_a.get(f"/api/projects/{pid}/media/{media_kind}")
+            assert r_stem.status_code == 200
+            with wave.open(io.BytesIO(r_stem.content), "rb") as wf:
+                frames = wf.readframes(wf.getnframes())
+            pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32)
+            assert pcm.size > 0
+            rms = float(np.sqrt(np.mean(np.square(pcm))))
+            assert rms > 100.0, f"{media_kind} was unexpectedly silent (rms={rms})"
+        # Ledger counts reflect User A's dub run (not stuck at 0)
+        hl_a = (await client_a.get("/api/health")).json()["ledger"]
+        assert hl_a["mock_calls"] >= 3
+        assert hl_a["total_events"] >= 3
+        hl_b = (await client_b.get("/api/health")).json()["ledger"]
+        assert hl_b["total_events"] == 0
+
+        # User B sees empty list and 404 everywhere
         assert (await client_b.get("/api/projects")).json() == []
         assert (await client_b.get(f"/api/projects/{pid}")).status_code == 404
         assert (await client_b.get(f"/api/projects/{pid}/media/video")).status_code == 404

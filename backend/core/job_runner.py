@@ -332,10 +332,34 @@ class JobRunner:
         segs = await self._get_segments(project_id)
 
         align_inputs: List[Dict[str, Any]] = []
+        missing_audio = 0
+        expected_audio = 0
         for s in segs:
             ck = s.get("beta_cache_key")
-            audio_path = str(self.cache.audio_file_path(ck, "wav")) if ck else None
+            audio_path: Optional[str] = None
+            if ck:
+                expected_audio += 1
+                candidate = self.cache.audio_file_path(ck, "wav")
+                if not candidate.exists():
+                    async with aiosqlite.connect(str(self.settings.db_path)) as db:
+                        cur = await db.execute(
+                            "SELECT audio_path FROM api_cache WHERE cache_key = ? AND owner_id = ?",
+                            (ck, self.cache.owner_id),
+                        )
+                        row = await cur.fetchone()
+                    if row and row[0] and Path(row[0]).exists():
+                        candidate = Path(row[0])
+                if candidate.exists():
+                    audio_path = str(candidate)
+                else:
+                    missing_audio += 1
             align_inputs.append({**s, "audio_path": audio_path})
+
+        if expected_audio > 0 and missing_audio == expected_audio:
+            raise RuntimeError(
+                f"Synthesized audio files missing for all {expected_audio} segments. "
+                "Please click Re-Dub to regenerate the audio."
+            )
 
         master_wav = self.settings.exports_dir / f"{project_id}_dubbed_master.wav"
         dub_only_wav = self.settings.exports_dir / f"{project_id}_dub_only.wav"

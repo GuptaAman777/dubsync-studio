@@ -194,16 +194,17 @@ export default function App() {
     const timer = setInterval(async () => {
       try {
         const updates = await Promise.all(processingIds.map((id) => api.getProject(id)));
-        let anyFinished = false;
+        const anyFinished = updates.some((u) => u.status !== "processing");
         setProjectsById((prev) => {
           const next = { ...prev };
           for (const u of updates) {
             next[u.id] = u;
-            if (u.status !== "processing") anyFinished = true;
           }
           return next;
         });
-        if (anyFinished) refreshMeta();
+        if (anyFinished) {
+          void refreshMeta();
+        }
       } catch {
         // ignore poll error
       }
