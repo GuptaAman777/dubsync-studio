@@ -18,6 +18,7 @@ import { PixelSelect } from "./PixelSelect";
 interface SegmentTimelineProps {
   segments: Segment[];
   catalog: ConfigCatalog | null;
+  baselineModel?: string;
   activeSegmentId: string | null;
   pauseSignal: number;
   onPreviewPlay: () => void;
@@ -73,6 +74,7 @@ function MiniWaveform({ peaks, color }: { peaks: number[]; color: string }) {
 export function SegmentTimeline({
   segments,
   catalog,
+  baselineModel = "bulbul:v4-flash",
   activeSegmentId,
   pauseSignal,
   onPreviewPlay,
@@ -253,6 +255,12 @@ export function SegmentTimeline({
             seg.timing_overflow_warning
         );
         const segModel = seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro";
+        const shortSegModel = segModel.replace("bulbul:", "");
+        const resolvedBaseModel = seg.baseline_qa_metrics?.model || baselineModel || "bulbul:v4-flash";
+        const shortBaseModel = resolvedBaseModel.replace("bulbul:", "");
+        const showCompare =
+          Boolean(seg.baseline_audio_url) ||
+          (segModel !== "bulbul:v3" && segModel !== resolvedBaseModel);
         const supportsTags = segModel === "bulbul:v4-pro";
         const charLen =
           draft.text.length +
@@ -361,8 +369,8 @@ export function SegmentTimeline({
                   e.stopPropagation();
                   toggleAudio(betaKey, seg.beta_audio_url);
                 }}
-                title={isBetaPlaying ? "Pause Pro preview" : "Play Pro preview"}
-                aria-label={isBetaPlaying ? "Pause Pro preview" : "Play Pro preview"}
+                title={isBetaPlaying ? `Pause ${shortSegModel} preview` : `Play ${shortSegModel} preview`}
+                aria-label={isBetaPlaying ? `Pause ${shortSegModel} preview` : `Play ${shortSegModel} preview`}
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition disabled:opacity-35 ${
                   isBetaPlaying
                     ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
@@ -609,7 +617,7 @@ export function SegmentTimeline({
                         ) : (
                           <Play className="h-3 w-3 text-[#E96C2F]" />
                         )}
-                        {isBetaPlaying ? "Pause Pro" : "Pro"}
+                        {isBetaPlaying ? `Pause ${shortSegModel}` : `Play ${shortSegModel}`}
                       </button>
 
                       <button
@@ -626,33 +634,40 @@ export function SegmentTimeline({
                         Re-Dub Line
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          seg.baseline_audio_url
-                            ? toggleAudio(baseKey, seg.baseline_audio_url)
-                            : handleRedub(seg, "baseline")
-                        }
-                        disabled={busyId === seg.id}
-                        className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
-                          isBasePlaying
-                            ? "border-[#131313] bg-[#8196F8] text-[#131313]"
-                            : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7] hover:bg-[#3133A3]"
-                        }`}
-                      >
-                        {busyId === seg.id && busyMode === "baseline" ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : isBasePlaying ? (
-                          <Pause className="h-3 w-3" />
-                        ) : (
-                          <GitCompare className="h-3 w-3 text-[#8196F8]" />
-                        )}
-                        {isBasePlaying
-                          ? "Pause Baseline"
-                          : seg.baseline_audio_url
-                          ? "Play Baseline"
-                          : "A/B Baseline"}
-                      </button>
+                      {showCompare && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            seg.baseline_audio_url
+                              ? toggleAudio(baseKey, seg.baseline_audio_url)
+                              : handleRedub(seg, "baseline")
+                          }
+                          disabled={busyId === seg.id}
+                          title={
+                            seg.baseline_audio_url
+                              ? `Play cached ${resolvedBaseModel} comparison take`
+                              : `Synthesize this 1 line on ${resolvedBaseModel} (tags stripped) to compare`
+                          }
+                          className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                            isBasePlaying
+                              ? "border-[#131313] bg-[#8196F8] text-[#131313]"
+                              : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7] hover:bg-[#3133A3]"
+                          }`}
+                        >
+                          {busyId === seg.id && busyMode === "baseline" ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : isBasePlaying ? (
+                            <Pause className="h-3 w-3" />
+                          ) : (
+                            <GitCompare className="h-3 w-3 text-[#8196F8]" />
+                          )}
+                          {isBasePlaying
+                            ? `Pause ${shortBaseModel}`
+                            : seg.baseline_audio_url
+                            ? `Play ${shortBaseModel}`
+                            : `Compare ${shortBaseModel}`}
+                        </button>
+                      )}
                     </div>
                   </div>
 

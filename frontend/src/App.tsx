@@ -735,6 +735,7 @@ export default function App() {
               key={project.id}
               segments={project.segments}
               catalog={catalog}
+              baselineModel={health?.models?.tts_baseline || "bulbul:v4-flash"}
               activeSegmentId={activeSegment?.id ?? null}
               pauseSignal={previewPauseSignal}
               onPreviewPlay={() => setVideoPauseSignal((n) => n + 1)}
