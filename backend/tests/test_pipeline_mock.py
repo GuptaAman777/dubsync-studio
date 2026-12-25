@@ -637,3 +637,111 @@ async def test_gender_metadata_and_baseline_model_override(
         assert updated_seg["baseline_qa_metrics"]["speaker_id"] == "aparna_en_companion"
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_content_studio_dry_run_and_lang_mapping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    from backend.adapters.sarvam_content_studio import map_lang_for_content_studio
+
+    # BCP-47 mapping edge cases verified against docs.sarvam.ai
+    assert map_lang_for_content_studio("od-IN") == "or-IN"
+    assert map_lang_for_content_studio("hi-IN") == "hi-IN"
+    assert map_lang_for_content_studio("unknown", is_source=True) == "auto"
+    assert map_lang_for_content_studio(None, is_source=True) == "auto"
+    assert map_lang_for_content_studio("", is_source=False) == "hi-IN"
+
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+    monkeypatch.setenv("SESSION_SECRET", "test-session-secret-content-studio-0123")
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    video = _make_sample_mp4(tmp_path / "cs_clip.mp4")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as owner:
+        with open(video, "rb") as f:
+            r_up = await owner.post(
+                "/api/projects/upload",
+                files={"file": ("cs_clip.mp4", f, "video/mp4")},
+                data={"target_language": "od-IN", "localization_style": "hinglish_creator"},
+            )
+        assert r_up.status_code == 200
+        pid = r_up.json()["id"]
+
+        r_dub = await owner.post(f"/api/projects/{pid}/dub-sync", json={})
+        assert r_dub.status_code == 200
+        assert r_dub.json()["status"] == "completed"
+
+        # Trigger opt-in Content Studio dubbing benchmark
+        r_cs = await owner.post(
+            f"/api/projects/{pid}/content-studio/dub",
+            json={"voice_cloning": True, "num_speakers": 1},
+        )
+        assert r_cs.status_code == 200
+        assert r_cs.json()["cs_status"] == "processing"
+
+        # Poll until DRY_RUN background task completes
+        proj = None
+        for _ in range(30):
+            r_get = await owner.get(f"/api/projects/{pid}")
+            assert r_get.status_code == 200
+            proj = r_get.json()
+            if proj["cs_status"] in ("completed", "error"):
+                break
+            await asyncio.sleep(0.1)
+
+        assert proj is not None
+        assert proj["cs_status"] == "completed"
+        assert proj["cs_progress_pct"] == 100
+        assert proj["cs_video_url"] == f"/api/projects/{pid}/media/cs_video"
+        assert proj["cs_mp4_url"] == f"/api/projects/{pid}/export/cs_mp4"
+        assert proj["cs_srt_url"] == f"/api/projects/{pid}/export/cs_srt"
+
+        # Verify media streaming + exports work for owner
+        r_vid = await owner.get(proj["cs_video_url"], headers={"Range": "bytes=0-1023"})
+        assert r_vid.status_code == 206
+        r_mp4 = await owner.get(proj["cs_mp4_url"])
+        assert r_mp4.status_code == 200 and len(r_mp4.content) > 1000
+        r_srt = await owner.get(proj["cs_srt_url"])
+        assert r_srt.status_code == 200 and "-->" in r_srt.text
+
+        # Verify ledger records content_studio / dubbing-api with 0 live calls
+        ledger = (await owner.get("/api/telemetry")).json()["ledger"]
+        assert ledger["live_calls"] == 0
+        assert any(
+            b["product"] == "content_studio" and b["model"] == "dubbing-api"
+            for b in ledger["breakdown"]
+        )
+
+        # Verify strict owner isolation for another user session
+        async with AsyncClient(transport=transport, base_url="http://testserver") as intruder:
+            r_int_start = await intruder.post(
+                f"/api/projects/{pid}/content-studio/dub",
+                json={"voice_cloning": False, "num_speakers": 1},
+            )
+            assert r_int_start.status_code == 404
+            r_int_vid = await intruder.get(f"/api/projects/{pid}/media/cs_video")
+            assert r_int_vid.status_code == 404
+            r_int_mp4 = await intruder.get(f"/api/projects/{pid}/export/cs_mp4")
+            assert r_int_mp4.status_code == 404
+
+        # Verify deleting the project cleans up cs_* files on disk
+        cs_mp4_path = settings.exports_dir / f"{pid}_cs_dubbed.mp4"
+        cs_wav_path = settings.exports_dir / f"{pid}_cs_dubbed.wav"
+        cs_srt_path = settings.exports_dir / f"{pid}_cs_dubbed.srt"
+        assert cs_mp4_path.exists()
+        assert cs_srt_path.exists()
+        r_del = await owner.delete(f"/api/projects/{pid}")
+        assert r_del.status_code == 200
+        assert not cs_mp4_path.exists()
+        assert not cs_wav_path.exists()
+        assert not cs_srt_path.exists()
+
+    get_settings.cache_clear()

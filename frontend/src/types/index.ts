@@ -169,6 +169,15 @@ export interface Project {
   dub_only_audio_url?: string | null;
   exported_mp4_url: string | null;
   exported_srt_url: string | null;
+  cs_job_id?: string | null;
+  cs_status?: "" | "processing" | "completed" | "error";
+  cs_progress_pct?: number;
+  cs_progress_step?: string;
+  cs_error_message?: string | null;
+  cs_video_url?: string | null;
+  cs_audio_url?: string | null;
+  cs_mp4_url?: string | null;
+  cs_srt_url?: string | null;
   segments: Segment[];
 }
 

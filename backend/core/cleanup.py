@@ -68,6 +68,9 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
             dub_only_path,
             proj.get("exported_mp4_path"),
             proj.get("exported_srt_path"),
+            proj.get("cs_video_path"),
+            proj.get("cs_audio_path"),
+            proj.get("cs_srt_path"),
         ]
     )
 

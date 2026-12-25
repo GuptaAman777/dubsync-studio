@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
 import { api } from "./api/client";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
+import { ContentStudioCard } from "./components/ContentStudioCard";
 import { DualVideoPlayer } from "./components/DualVideoPlayer";
 import { DubConfigBar } from "./components/DubConfigBar";
 import { ExportModal } from "./components/ExportModal";
@@ -136,7 +137,10 @@ export default function App() {
 
   // Warn before closing/leaving browser when temporary session data or running jobs exist
   const hasProcessingJob = useMemo(
-    () => Object.values(projectsById).some((p) => p.status === "processing"),
+    () =>
+      Object.values(projectsById).some(
+        (p) => p.status === "processing" || p.cs_status === "processing"
+      ),
     [projectsById]
   );
   useEffect(() => {
@@ -218,17 +222,22 @@ export default function App() {
       });
   }, [activeProjectId, projectsById, activeTabId]);
 
-  // Poll processing job progress across open tabs
+  // Poll processing job progress across open tabs (main pipeline + opt-in Content Studio)
   useEffect(() => {
     const processingIds = Object.values(projectsById)
-      .filter((p) => p.status === "processing")
+      .filter((p) => p.status === "processing" || p.cs_status === "processing")
       .map((p) => p.id);
     if (processingIds.length === 0) return;
 
     const timer = setInterval(async () => {
       try {
         const updates = await Promise.all(processingIds.map((id) => api.getProject(id)));
-        const anyFinished = updates.some((u) => u.status !== "processing");
+        const anyFinished = updates.some((u) => {
+          const prev = projectsById[u.id];
+          const mainDone = prev?.status === "processing" && u.status !== "processing";
+          const csDone = prev?.cs_status === "processing" && u.cs_status !== "processing";
+          return mainDone || csDone;
+        });
         setProjectsById((prev) => {
           const next = { ...prev };
           for (const u of updates) {
@@ -542,6 +551,32 @@ export default function App() {
     }
   };
 
+  const handleStartContentStudio = async (opts: {
+    voice_cloning: boolean;
+    num_speakers: number;
+  }) => {
+    if (!project) return;
+    setError(null);
+    try {
+      await api.startContentStudioDub(project.id, opts);
+      setProjectsById((prev) => {
+        const cur = prev[project.id] ?? project;
+        return {
+          ...prev,
+          [project.id]: {
+            ...cur,
+            cs_status: "processing",
+            cs_progress_pct: 5,
+            cs_progress_step: "Queued Content Studio dub...",
+            cs_error_message: null,
+          },
+        };
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to start Content Studio dub");
+    }
+  };
+
   const handleRedub = async (
     segmentId: string,
     payload: {
@@ -747,6 +782,11 @@ export default function App() {
                   Delete video
                 </button>
               </div>
+              <ContentStudioCard
+                project={project}
+                onStart={handleStartContentStudio}
+                onVideoPlay={stopAllAudio}
+              />
             </div>
 
             <SegmentTimeline

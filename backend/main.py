@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from backend.adapters.sarvam_content_studio import SarvamContentStudioAdapter
 from backend.adapters.sarvam_tts import format_tagged_text, strip_pro_tags
 from backend.config import (
     ALL_SPEAKERS,
@@ -264,6 +265,15 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
         "dub_only_audio_url": f"/api/projects/{project_id}/media/dub_only_audio" if proj.get("dubbed_wav_path") else None,
         "exported_mp4_url": f"/api/projects/{project_id}/export/mp4" if proj.get("exported_mp4_path") else None,
         "exported_srt_url": f"/api/projects/{project_id}/export/srt" if proj.get("exported_srt_path") else None,
+        "cs_job_id": proj.get("cs_job_id"),
+        "cs_status": proj.get("cs_status") or "",
+        "cs_progress_pct": int(proj.get("cs_progress_pct") or 0),
+        "cs_progress_step": proj.get("cs_progress_step") or "",
+        "cs_error_message": proj.get("cs_error_message"),
+        "cs_video_url": f"/api/projects/{project_id}/media/cs_video" if proj.get("cs_video_path") else None,
+        "cs_audio_url": f"/api/projects/{project_id}/media/cs_audio" if proj.get("cs_audio_path") else None,
+        "cs_mp4_url": f"/api/projects/{project_id}/export/cs_mp4" if proj.get("cs_video_path") else None,
+        "cs_srt_url": f"/api/projects/{project_id}/export/cs_srt" if proj.get("cs_srt_path") else None,
         "segments": segments,
     }
 
@@ -499,6 +509,34 @@ async def run_auto_dub_sync(
     return await _serialize_project(project_id, owner_id)
 
 
+class ContentStudioDubRequest(BaseModel):
+    voice_cloning: bool = True
+    num_speakers: int = Field(default=1, ge=1, le=10)
+
+
+@app.post("/api/projects/{project_id}/content-studio/dub")
+async def start_content_studio_dub(
+    project_id: str,
+    body: ContentStudioDubRequest,
+    background_tasks: BackgroundTasks,
+    request: Request,
+) -> Dict[str, Any]:
+    owner_id = _owner_id(request)
+    await _serialize_project(project_id, owner_id)  # verify ownership
+    runner = await _get_runner(owner_id)
+    adapter = SarvamContentStudioAdapter(runner.cache, runner.settings)
+    await adapter._set_cs_progress(
+        project_id, status="processing", step="Queued Content Studio dub...", pct=5
+    )
+    background_tasks.add_task(
+        adapter.run_dub_job,
+        project_id,
+        voice_cloning=body.voice_cloning,
+        num_speakers=body.num_speakers,
+    )
+    return {"project_id": project_id, "cs_status": "processing"}
+
+
 @app.get("/api/projects/{project_id}")
 async def get_project(project_id: str, request: Request) -> Dict[str, Any]:
     return await _serialize_project(project_id, _owner_id(request))
@@ -661,6 +699,8 @@ async def stream_project_media(project_id: str, kind: str, request: Request) -> 
         "video": ("original_video_path", "video/mp4"),
         "original_audio": ("original_wav_path", "audio/wav"),
         "dubbed_audio": ("dubbed_wav_path", "audio/wav"),
+        "cs_video": ("cs_video_path", "video/mp4"),
+        "cs_audio": ("cs_audio_path", "audio/wav"),
     }
     if kind == "dub_only_audio":
         dub_only_p = settings.exports_dir / f"{project_id}_dub_only.wav"
@@ -709,6 +749,16 @@ async def download_export(project_id: str, fmt: str, request: Request) -> Respon
         if not p or not Path(p).exists():
             raise HTTPException(status_code=404, detail="Exported SRT not found")
         return FileResponse(p, media_type="application/x-subrip", filename=f"{safe_title}.srt")
+    if fmt == "cs_mp4":
+        p = row["cs_video_path"]
+        if not p or not Path(p).exists():
+            raise HTTPException(status_code=404, detail="Content Studio MP4 not found")
+        return FileResponse(p, media_type="video/mp4", filename=f"{safe_title}_content_studio.mp4")
+    if fmt == "cs_srt":
+        p = row["cs_srt_path"]
+        if not p or not Path(p).exists():
+            raise HTTPException(status_code=404, detail="Content Studio SRT not found")
+        return FileResponse(p, media_type="application/x-subrip", filename=f"{safe_title}_content_studio.srt")
     raise HTTPException(status_code=400, detail="Unsupported export format")
 
 

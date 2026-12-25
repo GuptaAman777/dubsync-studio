@@ -72,6 +72,21 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(opts),
     }),
+  startContentStudioDub: (
+    projectId: string,
+    opts: { voice_cloning?: boolean; num_speakers?: number } = {}
+  ) =>
+    req<{ project_id: string; cs_status: string }>(
+      `/api/projects/${projectId}/content-studio/dub`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          voice_cloning: opts.voice_cloning ?? true,
+          num_speakers: opts.num_speakers ?? 1,
+        }),
+      }
+    ),
   redubSegment: (
     segmentId: string,
     payload: {
