@@ -6,9 +6,12 @@ import {
   Clapperboard,
   Film,
   Loader2,
+  Scissors,
   Trash2,
   X,
 } from "lucide-react";
+import { useI18n } from "../i18n";
+import type { UploadProgress } from "../api/client";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
@@ -36,7 +39,12 @@ function getPipelineSteps(
     {
       key: "Scoring",
       label: "Emotions",
-      sub: emotionEngine === "sarvam-prism" ? "sarvam-prism" : "Prosody + LLM",
+      sub:
+        emotionEngine === "sarvam-prism"
+          ? "sarvam-prism"
+          : emotionEngine === "local_dsp"
+          ? "Local DSP (0 cr)"
+          : "Prosody + LLM",
     },
     { key: "Localizing", label: "Localize", sub: llmModel },
     { key: "Dubbing", label: dubLabel, sub: ttsModel },
@@ -282,10 +290,30 @@ interface UploadDropzoneProps {
   llmModel?: string;
   ttsModel?: string;
   uploading: boolean;
+  uploadProgress?: UploadProgress | null;
   onUpload: (file: File) => void;
+  onTrim?: (startMs: number, endMs: number) => Promise<void>;
   onStartDub: () => void;
   onOpenProject?: (id: string) => void;
   onDeleteProject?: (id: string) => void;
+}
+
+function formatUploadBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatUploadSpeed(bytesPerSec: number): string {
+  if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(0)} KB/s`;
+  return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MB/s`;
+}
+
+function formatEta(seconds: number): string {
+  const s = Math.max(1, Math.ceil(seconds));
+  if (s < 60) return `~${s}s left`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `~${m}m ${rem}s left`;
 }
 
 export function UploadDropzone({
@@ -299,13 +327,27 @@ export function UploadDropzone({
   llmModel = "sarvam-105b",
   ttsModel = "bulbul:v4-pro",
   uploading,
+  uploadProgress = null,
   onUpload,
+  onTrim,
   onStartDub,
   onOpenProject,
   onDeleteProject,
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [trimStartSec, setTrimStartSec] = useState(0);
+  const [trimEndSec, setTrimEndSec] = useState(0);
+  const [trimming, setTrimming] = useState(false);
+  const [trimError, setTrimError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (project?.duration_ms) {
+      setTrimStartSec(0);
+      setTrimEndSec(Math.round((project.duration_ms / 1000) * 10) / 10);
+      setTrimError(null);
+    }
+  }, [project?.id, project?.duration_ms]);
   const [activeStepModal, setActiveStepModal] = useState<number | null>(null);
   const [closingStepModal, setClosingStepModal] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
@@ -383,14 +425,61 @@ export function UploadDropzone({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
+    if (uploading || project?.status === "processing") return;
     const file = e.dataTransfer.files?.[0];
     if (file) onUpload(file);
   };
 
+  const handleApplyTrim = async () => {
+    if (!onTrim || !project) return;
+    const maxSec = project.duration_ms / 1000;
+    const s = Math.max(0, Number(trimStartSec));
+    const e = Math.min(maxSec, Number(trimEndSec));
+    if (e - s < 0.3) {
+      setTrimError("Keep at least 0.3 seconds between Start and End.");
+      return;
+    }
+    setTrimError(null);
+    setTrimming(true);
+    try {
+      await onTrim(Math.round(s * 1000), Math.round(e * 1000));
+    } catch (err) {
+      setTrimError(err instanceof Error ? err.message : "Trim failed");
+    } finally {
+      setTrimming(false);
+    }
+  };
+
+  const { t } = useI18n();
   const activeTtsModel = ttsModel || project?.default_tts_model || "bulbul:v4-pro";
-  const pipelineSteps = getPipelineSteps(sttModel, translateModel, emotionEngine, llmModel, activeTtsModel);
+  const rawSteps = getPipelineSteps(sttModel, translateModel, emotionEngine, llmModel, activeTtsModel);
+  const pipelineSteps = rawSteps.map((st) => ({
+    ...st,
+    label:
+      st.key === "Extracting"
+        ? t("drop.step.extract")
+        : st.key === "Transcribing"
+        ? t("drop.step.transcribe")
+        : st.key === "Translating"
+        ? translateModel === "sarvam-105b"
+          ? t("drop.step.prosody")
+          : t("drop.step.translate")
+        : st.key === "Scoring"
+        ? t("drop.step.emotions")
+        : st.key === "Localizing"
+        ? t("drop.step.localize")
+        : st.key === "Dubbing"
+        ? activeTtsModel === "bulbul:v4-pro"
+          ? t("drop.step.dubExpressive")
+          : activeTtsModel === "bulbul:v4-flash"
+          ? t("drop.step.dubFast")
+          : t("drop.step.dubClassic")
+        : st.key === "Muxing"
+        ? t("drop.step.mux")
+        : st.label,
+  }));
   const isProcessing = project?.status === "processing";
-  const activePct = project?.progress_pct ?? 0;
+  const activePct = Math.max(0, Math.min(100, project?.progress_pct ?? 0));
   const stepText = project?.progress_step || "";
   const matchedStepIdx = pipelineSteps.findIndex((s) => stepText.startsWith(s.key));
   const activeStepIdx =
@@ -408,30 +497,27 @@ export function UploadDropzone({
         <section className="space-y-3 text-center">
           <div className="font-pixel inline-flex items-center gap-2 rounded-[4px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1 text-[10px] uppercase text-[#FFB053]">
             <span className="inline-block h-2 w-2 bg-[#E96C2F]" />
-            CHECKPOINT 2 · AI VIDEO DUBBING STUDIO
+            {t("drop.heroBadge")}
           </div>
           <h2 className="mx-auto max-w-3xl text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#FBFAFA] sm:text-[32px]">
-            Dub your videos into 11 Indian languages without sounding robotic.
+            {t("drop.heroTitle")}
           </h2>
           <p className="mx-auto max-w-2xl text-sm leading-relaxed text-[#A6A9C8]">
-            Normal auto-dubbers kill your energy and make you redo the whole video for one bad
-            line. <strong className="text-[#F1F1F7]">DubSync Studio</strong> listens to your
-            original vibe, translates naturally, lets you re-dub just{" "}
-            <strong className="text-[#FFB053]">1 line</strong>, and exports lossless video.
+            {t("drop.heroTagline")}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
             <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
-              Flat voice →{" "}
+              {t("drop.chipFlat")}{" "}
               <strong className="text-[#E96C2F]">
                 {activeTtsModel}
                 {activeTtsModel === "bulbul:v4-pro" ? " tags" : " voice"}
               </strong>
             </span>
             <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
-              Redo whole clip → <strong className="text-[#FFB053]">1-line re-dub</strong>
+              {t("drop.chipRedo")} <strong className="text-[#FFB053]">{t("drop.chipRedoVal")}</strong>
             </span>
             <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
-              Shared keys → <strong className="text-[#6FD39C]">encrypted private sessions</strong>
+              {t("drop.chipKeys")} <strong className="text-[#6FD39C]">{t("drop.chipKeysVal")}</strong>
             </span>
           </div>
         </section>
@@ -439,14 +525,27 @@ export function UploadDropzone({
 
       {/* Main Upload Card */}
       <div
+        role="button"
+        tabIndex={uploading || isProcessing ? -1 : 0}
+        aria-label={project ? project.title : t("drop.title")}
+        onKeyDown={(e) => {
+          if ((e.key === "Enter" || e.key === " ") && !uploading && !isProcessing) {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
         onDragOver={(e) => {
           e.preventDefault();
-          setDragging(true);
+          if (!uploading && !isProcessing) setDragging(true);
         }}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDragging(false);
+          }
+        }}
         onDrop={handleDrop}
         onClick={() => !uploading && !isProcessing && inputRef.current?.click()}
-        className={`cursor-pointer rounded-[6px] border-2 p-9 text-center transition ${
+        className={`cursor-pointer rounded-[6px] border-2 p-6 text-center transition sm:p-9 ${
           dragging
             ? "border-[#E96C2F] bg-[#211B3F] shadow-[4px_4px_0_#E96C2F]"
             : "border-[#F1F1F7] bg-[#181A3A] shadow-[4px_4px_0_#F1F1F7] hover:bg-[#1D2047]"
@@ -471,34 +570,78 @@ export function UploadDropzone({
           )}
         </div>
         <div className="font-pixel mb-2 text-[11px] uppercase text-[#FFB053]">
-          {project ? "READY TO DUB" : "TRY IT · NO KEY NEEDED FOR DEMO"}
+          {project ? t("drop.readyToDub") : t("drop.tryIt")}
         </div>
         <h3 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#F1F1F7]">
-          {project ? project.title : "Drop a creator video to start dubbing"}
+          {project ? project.title : t("drop.title")}
         </h3>
         <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#A6A9C8]">
-          Supports MP4, MOV, MKV, and WebM. Uses the active Sarvam API mode shown in the top bar (DRY RUN uses 0 credits; LIVE uses real Sarvam APIs).
+          {t("drop.subtitle")}
         </p>
+
+        {uploading && uploadProgress && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-auto mt-5 w-full max-w-md space-y-2 rounded-[6px] border-2 border-[#E96C2F] bg-[#0E0F26] p-3.5 text-left shadow-[3px_3px_0_#131313]"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="truncate font-semibold text-[#F1F1F7]">
+                {uploadProgress.finalizing ? "Probing video..." : uploadProgress.fileName}
+              </span>
+              <span className="font-pixel shrink-0 text-[10px] tabular-nums text-[#FFB053]">
+                {uploadProgress.finalizing ? "100%" : `${uploadProgress.pct}%`}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Video upload progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={uploadProgress.pct}
+              className="h-3 w-full overflow-hidden rounded-[3px] border border-[#2A2D55] bg-[#181A3A]"
+            >
+              <div
+                className="h-full bg-gradient-to-r from-[#E96C2F] to-[#FFB053] transition-[width] duration-150"
+                style={{ width: `${Math.max(uploadProgress.pct, 2)}%` }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#A6A9C8]">
+              <span>
+                {formatUploadBytes(uploadProgress.loaded)} / {formatUploadBytes(uploadProgress.total)}
+              </span>
+              <span className="text-[#6FD39C]">
+                {uploadProgress.bytesPerSec > 0 ? `↑ ${formatUploadSpeed(uploadProgress.bytesPerSec)}` : "↑ Calculating..."}
+              </span>
+              <span>
+                {uploadProgress.finalizing
+                  ? "Finalizing..."
+                  : uploadProgress.etaSec !== null && uploadProgress.etaSec > 0
+                  ? formatEta(uploadProgress.etaSec)
+                  : "Starting..."}
+              </span>
+            </div>
+          </div>
+        )}
 
         {limits && !project && (limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0 || sessionWipeOnClose || limits.session_ttl_hours > 0) && (
           <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#2A2D55] bg-[#0E0F26] px-3.5 py-1 text-[11px] text-[#A6A9C8]">
             {limits.max_upload_mb > 0 && (
-              <span>Max <strong className="text-[#F1F1F7]">{limits.max_upload_mb} MB</strong></span>
+              <span>{t("drop.maxSize", { mb: limits.max_upload_mb })}</span>
             )}
             {limits.max_upload_mb > 0 && limits.max_video_duration_sec > 0 && (
               <span className="text-[#2A2D55]">·</span>
             )}
             {limits.max_video_duration_sec > 0 && (
-              <span>Max <strong className="text-[#F1F1F7]">{limits.max_video_duration_sec}s</strong></span>
+              <span>{t("drop.maxDur", { sec: limits.max_video_duration_sec })}</span>
             )}
             {(limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0) && (sessionWipeOnClose || limits.session_ttl_hours > 0) && (
               <span className="text-[#2A2D55]">·</span>
             )}
             {sessionWipeOnClose ? (
-              <span><strong className="text-[#FFB053]">Wipes after session</strong></span>
+              <span>{t("drop.wipesAfterSession")}</span>
             ) : (
               limits.session_ttl_hours > 0 && (
-                <span>Auto-cleans after <strong className="text-[#FFB053]">{limits.session_ttl_hours}h</strong></span>
+                <span>{t("drop.autoClean", { hours: limits.session_ttl_hours })}</span>
               )
             )}
           </div>
@@ -521,20 +664,76 @@ export function UploadDropzone({
       </div>
 
       {project && project.status === "uploaded" && (
-        <div className="flex justify-center">
-          <button
-            onClick={onStartDub}
-            className="pixel-btn-pri flex items-center gap-2 px-7 py-3 text-sm"
-          >
-            Auto-Dub Video with {activeTtsModel}
-            <ArrowRight className="h-4 w-4" />
-          </button>
+        <div className="space-y-4">
+          {onTrim && project.duration_ms > 500 && (
+            <div className="pixel-card mx-auto max-w-xl space-y-2.5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-pixel flex items-center gap-1.5 text-[9px] uppercase text-[#6FD39C]">
+                  <Scissors className="h-3.5 w-3.5" />
+                  {t("drop.trimTitle")}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-[#A6A9C8]">
+                  {Math.max(0, trimEndSec - trimStartSec).toFixed(1)}s / {(project.duration_ms / 1000).toFixed(1)}s
+                </span>
+              </div>
+              {trimError && (
+                <div className="rounded-[4px] border border-[#FF8A80] bg-[#2D1622] px-2.5 py-1 text-[11px] text-[#FF8A80]">
+                  {trimError}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                  {t("drop.trimStart")}
+                  <input
+                    type="number"
+                    min={0}
+                    max={Math.max(0, project.duration_ms / 1000 - 0.3)}
+                    step={0.1}
+                    value={trimStartSec}
+                    onChange={(e) => setTrimStartSec(Number(e.target.value))}
+                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                  {t("drop.trimEnd")}
+                  <input
+                    type="number"
+                    min={0.3}
+                    max={project.duration_ms / 1000}
+                    step={0.1}
+                    value={trimEndSec}
+                    onChange={(e) => setTrimEndSec(Number(e.target.value))}
+                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={trimming || (trimStartSec <= 0.05 && trimEndSec >= project.duration_ms / 1000 - 0.05)}
+                  onClick={handleApplyTrim}
+                  className="pixel-btn-sec col-span-2 flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs disabled:opacity-45 sm:col-span-1"
+                >
+                  {trimming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
+                  {trimming ? t("drop.trimming") : t("drop.trimApply")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-center">
+            <button
+              onClick={onStartDub}
+              className="pixel-btn-pri flex items-center gap-2 px-7 py-3 text-sm"
+            >
+              {t("drop.autoDubBtn", { model: activeTtsModel })}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       )}
 
       {project?.status === "error" && (
         <div className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] p-4 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]">
-          <strong>Pipeline error:</strong> {project.error_message || "Unknown failure"}
+          <strong>{t("drop.pipelineError")}</strong> {project.error_message || "Unknown failure"}
         </div>
       )}
 
@@ -542,7 +741,7 @@ export function UploadDropzone({
         <div className="pixel-card-beta p-5">
           <div className="mb-3 flex items-center justify-between text-xs">
             <span className="font-semibold text-[#F1F1F7]">
-              {project?.progress_step || "Processing..."}
+              {project?.progress_step || t("drop.processing")}
             </span>
             <span className="font-mono text-sm font-bold text-[#E96C2F]">{activePct}%</span>
           </div>
@@ -590,7 +789,7 @@ export function UploadDropzone({
         <section className="space-y-3">
           <div className="flex items-center gap-2.5">
             <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
-              Saved Videos
+              {t("drop.savedVideos")}
             </h3>
             <span className="font-pixel rounded-[4px] border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[10px] text-[#6FD39C]">
               {savedProjects.length}
@@ -618,13 +817,19 @@ export function UploadDropzone({
                           : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7]"
                       }`}
                     >
-                      {p.status}
+                      {p.status === "completed"
+                        ? t("drop.status.completed")
+                        : p.status === "processing"
+                        ? t("drop.status.processing")
+                        : p.status === "error"
+                        ? t("drop.status.error")
+                        : t("drop.status.uploaded")}
                     </span>
                     {onDeleteProject && (
                       <button
                         type="button"
                         onClick={() => onDeleteProject(p.id)}
-                        title="Delete video & free disk space"
+                        title={t("drop.deleteTitle")}
                         aria-label={`Delete ${p.title}`}
                         className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
                       >
@@ -657,14 +862,25 @@ export function UploadDropzone({
         <section className="space-y-4">
           <div>
             <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
-              How it works
+              {t("drop.howItWorks")}
             </h3>
-            <p className="text-sm text-[#A6A9C8]">
-              Three simple steps from raw creator video to expressive dubbed clip.
-            </p>
+            <p className="text-sm text-[#A6A9C8]">{t("drop.howItWorksSub")}</p>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
-            {QUICK_STEPS.map((step, idx) => (
+            {QUICK_STEPS.map((step, idx) => {
+              const title =
+                idx === 0
+                  ? t("drop.step1Title")
+                  : idx === 1
+                  ? t("drop.step2Title")
+                  : t("drop.step3Title");
+              const desc =
+                idx === 0
+                  ? t("drop.step1Desc")
+                  : idx === 1
+                  ? t("drop.step2Desc")
+                  : t("drop.step3Desc");
+              return (
               <button
                 key={step.no}
                 type="button"
@@ -683,13 +899,14 @@ export function UploadDropzone({
                   </div>
                   <ArrowRight className="h-4 w-4 shrink-0 text-[#A6A9C8] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#FFB053]" />
                 </div>
-                <h4 className="text-[17px] font-semibold text-[#F1F1F7]">{step.title}</h4>
-                <p className="flex-1 text-[13px] leading-relaxed text-[#A6A9C8]">{step.desc}</p>
+                <h4 className="text-[17px] font-semibold text-[#F1F1F7]">{title}</h4>
+                <p className="flex-1 text-[13px] leading-relaxed text-[#A6A9C8]">{desc}</p>
                 <span className="font-pixel mt-1 text-[9px] uppercase text-[#FFB053]/85 transition-colors group-hover:text-[#FFB053]">
                   Click for full guide + demo slot →
                 </span>
               </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

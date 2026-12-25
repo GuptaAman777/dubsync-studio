@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from backend.adapters.base import post_multipart_raw
 from backend.adapters.mock_provider import mock_transcribe_words
-from backend.config import SAARAS_REST_MAX_SEC, Settings, get_settings
+from backend.config import SAARAS_REST_MAX_SEC, Settings, get_settings, sanitize_secret
 from backend.core.cache import RequestCache, compute_cache_key, hash_bytes
 from backend.core.media_engine import get_audio_duration_ms, split_audio_on_silence
+
+logger = logging.getLogger("dubsync.stt")
 
 
 def group_words_into_segments(
@@ -137,36 +140,44 @@ class SarvamSTTAdapter:
             await self.cache.record_ledger(product="stt", model=model, cache_hit=False, is_mock=True)
             return self._offset_response(body, offset_ms, cache_hit=False, is_mock=True)
 
-        await self.cache.enforce_live_budget()
-        raw = await post_multipart_raw(
-            endpoint,
-            file_field=(wav_path.name, audio_bytes, "audio/wav"),
-            form_fields=form_fields,
-            api_key=self.settings.sarvam_api_key,
-            timeout_sec=self.settings.sarvam_stt_timeout_sec,
-        )
-        body = raw.json()
-        await self.cache.record_ledger(product="stt", model=model, cache_hit=False, is_mock=False)
-        if raw.status_code >= 400:
-            raise RuntimeError(
-                f"Sarvam Saaras STT failed (HTTP {raw.status_code}): {body}"
+        slot_id = await self.cache.reserve_live_slot(product="stt", model=model)
+        try:
+            raw = await post_multipart_raw(
+                endpoint,
+                file_field=(wav_path.name, audio_bytes, "audio/wav"),
+                form_fields=form_fields,
+                api_key=self.settings.sarvam_api_key,
+                timeout_sec=self.settings.sarvam_stt_timeout_sec,
             )
+        except Exception as exc:
+            await self.cache.finalize_live_slot(slot_id, status="failed")
+            raise RuntimeError(sanitize_secret(str(exc), self.settings.sarvam_api_key)) from exc
+        body = raw.json()
+        if raw.status_code >= 400:
+            await self.cache.finalize_live_slot(slot_id, status="failed")
+            raise RuntimeError(
+                f"Sarvam Saaras STT failed (HTTP {raw.status_code}): {sanitize_secret(str(body), self.settings.sarvam_api_key)}"
+            )
+        await self.cache.finalize_live_slot(slot_id, status="ok")
 
-        await self.cache.put(
-            cache_key=cache_key,
-            product="stt",
-            model=model,
-            endpoint=endpoint,
-            request_json={"audio_sha256": audio_hash, **form_fields},
-            response_status=raw.status_code,
-            response_headers=raw.headers,
-            response_body=body,
-            ttfa_ms=raw.ttfa_ms,
-            total_latency_ms=raw.total_latency_ms,
-            repro_curl=raw.repro_curl,
-            request_id=body.get("request_id"),
-            is_mock=False,
-        )
+        if str(body.get("transcript") or "").strip() or (body.get("words") or []):
+            await self.cache.put(
+                cache_key=cache_key,
+                product="stt",
+                model=model,
+                endpoint=endpoint,
+                request_json={"audio_sha256": audio_hash, **form_fields},
+                response_status=raw.status_code,
+                response_headers=raw.headers,
+                response_body=body,
+                ttfa_ms=raw.ttfa_ms,
+                total_latency_ms=raw.total_latency_ms,
+                repro_curl=raw.repro_curl,
+                request_id=body.get("request_id"),
+                is_mock=False,
+            )
+        else:
+            logger.warning("STT returned blank transcript; skipping cache write for %s.", wav_path.name)
         return self._offset_response(body, offset_ms, cache_hit=False, is_mock=False)
 
     async def transcribe_file(

@@ -54,6 +54,66 @@ def test_extract_json_object_guards_empty_or_none() -> None:
         _extract_json_object("   ")
     assert _extract_json_object('```json\n{"segments": []}\n```') == {"segments": []}
 
+    # Unescaped double quotes inside Indic string values (classic Expecting ',' delimiter)
+    quoted = '{"segments": [{"id": "seg_000", "dub_text": "वह बोला "अरे भाई ये GPU ले लो" और हंसा", "emotion_label": "happy"}]}'
+    parsed_q = _extract_json_object(quoted)
+    assert len(parsed_q["segments"]) == 1
+    assert "अरे भाई" in parsed_q["segments"][0]["dub_text"]
+    assert parsed_q["segments"][0]["emotion_label"] == "happy"
+
+    # Missing comma between properties and objects + trailing comma + literal newline
+    missing_comma = (
+        '{"segments": ['
+        '{"id": "seg_000", "dub_text": "लाइन एक\nदो" "emotion_label": "calm",}'
+        '{"id": "seg_001", "dub_text": "दूसरी लाइन", "emotion_label": "happy",}'
+        ',]}'
+    )
+    parsed_mc = _extract_json_object(missing_comma)
+    assert len(parsed_mc["segments"]) == 2
+    assert parsed_mc["segments"][1]["id"] == "seg_001"
+
+    # Truncated JSON tail: salvage complete segment objects instead of losing the whole run
+    truncated = (
+        '{"segments": ['
+        '{"id": "seg_000", "dub_text": "पहली लाइन", "emotion_label": "happy"}, '
+        '{"id": "seg_001", "dub_text": "दूसरी लाइन", "emotion_label": "calm"}, '
+        '{"id": "seg_002", "dub_text": "अधूरी लाइ'
+    )
+    parsed_tr = _extract_json_object(truncated)
+    assert [s["id"] for s in parsed_tr["segments"]] == ["seg_000", "seg_001"]
+
+
+@pytest.mark.asyncio
+async def test_llm_malformed_json_falls_back_to_translated_drafts(tmp_path: Path, monkeypatch) -> None:
+    import json
+    from backend.adapters.sarvam_llm import SarvamLLMAdapter
+    from backend.db.database import init_db
+
+    settings = Settings(DATA_DIR=str(tmp_path / "data"), DRY_RUN=False, SARVAM_API_KEY="sk-test-fake", MAX_LIVE_API_CALLS=5)
+    await init_db(settings.db_path)
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=5)
+    llm = SarvamLLMAdapter(cache, settings)
+
+    async def _always_bad_json(endpoint, payload, model):
+        raise json.JSONDecodeError("Expecting ',' delimiter", "{bad", 2)
+
+    monkeypatch.setattr(llm, "_call_llm_json", _always_bad_json)
+    segs = [
+        {"id": "p_seg_000", "start_ms": 0, "end_ms": 2000, "source_text": "Hello friends"},
+        {"id": "p_seg_001", "start_ms": 2000, "end_ms": 4000, "source_text": "Watch this GPU"},
+    ]
+    res = await llm.localize_batch(
+        segs,
+        target_language="hi-IN",
+        localization_style="hinglish_creator",
+        default_speaker_id="rehan_hi_social",
+        source_language="en-IN",
+        translated_drafts={"p_seg_000": "नमस्ते दोस्तों", "p_seg_001": "ये GPU देखो"},
+    )
+    assert res.get("llm_fallback_used") is True
+    assert [s["dub_text"] for s in res["segments"]] == ["नमस्ते दोस्तों", "ये GPU देखो"]
+    assert [s["id"] for s in res["segments"]] == ["p_seg_000", "p_seg_001"]
+
 
 def test_translation_prompts_and_untranslated_guard(tmp_path: Path) -> None:
     from backend.adapters.sarvam_llm import SarvamLLMAdapter, _looks_untranslated
@@ -280,6 +340,7 @@ async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytes
     # Isolate DB & storage per test and plant a fake secret to verify masking
     fake_secret = "sk_sarvam_SUPER_SECRET_TEST_12345"
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SARVAM_API_KEY", fake_secret)
     monkeypatch.setenv("MAX_LIVE_API_CALLS", "5")
@@ -451,6 +512,7 @@ async def test_mayura_translate_and_sarvam_prism_schemas_and_caching(
     from backend.adapters.sarvam_translate import SarvamTranslateAdapter
 
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
     get_settings.cache_clear()
@@ -578,6 +640,7 @@ async def test_gender_metadata_and_baseline_model_override(
 
     # Baseline compare on a classic v3 segment MUST honor bulbul:v4-flash instead of forcing v3
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
     monkeypatch.setenv("SARVAM_TTS_BASELINE_MODEL", "bulbul:v4-flash")
@@ -691,6 +754,7 @@ async def test_content_studio_dry_run_and_lang_mapping(
     assert est_same["breakdown"]["translate"] == 0.0
 
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
     monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
@@ -712,11 +776,19 @@ async def test_content_studio_dry_run_and_lang_mapping(
         assert r_up.status_code == 200
         pid = r_up.json()["id"]
 
-        r_dub = await owner.post(f"/api/projects/{pid}/dub-sync", json={})
+        r_dub_blocked = await owner.post(f"/api/projects/{pid}/dub-sync", json={})
+        assert r_dub_blocked.status_code == 403
+        r_dub = await owner.post(f"/api/projects/{pid}/dub", json={})
         assert r_dub.status_code == 200
-        assert r_dub.json()["status"] == "completed"
-        assert r_dub.json()["cost_estimate"]["content_studio_credits"] > 0
-        assert r_dub.json()["cost_estimate"]["multiplier"] > 1.0
+        dub_proj = None
+        for _ in range(40):
+            dub_proj = (await owner.get(f"/api/projects/{pid}")).json()
+            if dub_proj["status"] in ("completed", "error"):
+                break
+            await asyncio.sleep(0.1)
+        assert dub_proj is not None and dub_proj["status"] == "completed"
+        assert dub_proj["cost_estimate"]["content_studio_credits"] > 0
+        assert dub_proj["cost_estimate"]["multiplier"] > 1.0
 
         # 1) Trigger Audio Only mode (faster upload + local FFmpeg remux)
         r_cs_audio = await owner.post(

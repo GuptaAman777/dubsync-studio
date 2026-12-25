@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n";
+
 interface FooterProps {
   models?: {
     stt?: string;
@@ -11,6 +13,7 @@ interface FooterProps {
 }
 
 export function Footer({ models }: FooterProps) {
+  const { t } = useI18n();
   const stt = models?.stt || "saaras:v4";
   const trans = models?.translate && models.translate !== "sarvam-105b" ? models.translate : null;
   const prism = models?.emotion === "sarvam-prism" ? models?.prism || "sarvam-prism" : null;
@@ -20,7 +23,7 @@ export function Footer({ models }: FooterProps) {
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-5 py-6 text-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <p className="text-[#F1F1F7]">
-            <strong>DubSync Studio</strong> — powered by{" "}
+            <strong>DubSync Studio</strong> — {t("footer.poweredBy")}{" "}
             <span className="font-semibold text-[#FFB053]">Sarvam AI</span> (
             <code>{stt}</code>
             {trans && (
@@ -39,16 +42,16 @@ export function Footer({ models }: FooterProps) {
             <code>bulbul:v4-flash</code> · <code>bulbul:v3</code>).
           </p>
           <p>
-            UI design language inspired by and credited to the{" "}
+            {t("footer.uiCredit")}{" "}
             <a
               href="https://www.sarvam.ai/year-end-hackathon#tracks"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="font-semibold text-[#FBFAFA] underline decoration-[#E96C2F] underline-offset-4 hover:text-[#FFB053]"
             >
               Sarvam Year-End Hackathon
             </a>
-            . Visual theme &amp; design credit belong to Sarvam.
+            . {t("footer.uiCreditEnd")}
           </p>
         </div>
 
@@ -56,7 +59,7 @@ export function Footer({ models }: FooterProps) {
           <a
             href="https://github.com/GuptaAman777/dubsync-studio"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="rounded-full border border-[#2A2D55] px-3 py-1 font-semibold text-[#FBFAFA] transition hover:border-[#F1F1F7]"
           >
             GitHub
@@ -64,10 +67,10 @@ export function Footer({ models }: FooterProps) {
           <a
             href="https://www.sarvam.ai/year-end-hackathon#tracks"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="rounded-full border border-[#E96C2F]/60 px-3 py-1 font-semibold text-[#FFB053] transition hover:border-[#E96C2F]"
           >
-            Sarvam Hackathon
+            {t("footer.hackathon")}
           </a>
         </div>
       </div>

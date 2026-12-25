@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
+import logging
 from typing import Any, Dict, List, Optional
 
-from backend.adapters.base import post_json_raw
+from backend.adapters.base import build_sanitized_json_curl, post_json_raw
 from backend.adapters.mock_provider import mock_translate_lines
 from backend.config import (
     MAYURA_MAX_CHARS,
@@ -14,8 +14,11 @@ from backend.config import (
     Settings,
     get_settings,
     get_speaker_gender,
+    sanitize_secret,
 )
 from backend.core.cache import LiveBudgetExceededError, RequestCache, compute_cache_key
+
+logger = logging.getLogger("dubsync.translate")
 
 
 def map_style_to_mayura_mode(localization_style: str, target_language: str) -> str:
@@ -132,12 +135,8 @@ class SarvamTranslateAdapter:
                 "translated_text": "\n".join(mock_lines),
                 "source_language_code": payload["source_language_code"],
             }
-            sanitized_curl = (
-                f"curl -X POST {endpoint} \\\n"
-                f"  --max-time {int(self.settings.sarvam_translate_timeout_sec)} \\\n"
-                f'  -H "api-subscription-key: $SARVAM_API_KEY" \\\n'
-                f'  -H "Content-Type: application/json" \\\n'
-                f"  -d '{json.dumps(payload, ensure_ascii=False)}'"
+            sanitized_curl = build_sanitized_json_curl(
+                endpoint, payload, timeout_sec=self.settings.sarvam_translate_timeout_sec
             )
             await self.cache.put(
                 cache_key=cache_key,
@@ -159,40 +158,48 @@ class SarvamTranslateAdapter:
             )
             return {**body, "cache_hit": False, "is_mock": True}
 
-        await self.cache.enforce_live_budget()
-        raw = await post_json_raw(
-            endpoint,
-            payload,
-            api_key=self.settings.sarvam_api_key,
-            timeout_sec=self.settings.sarvam_translate_timeout_sec,
-        )
+        slot_id = await self.cache.reserve_live_slot(product="translate", model=model)
+        try:
+            raw = await post_json_raw(
+                endpoint,
+                payload,
+                api_key=self.settings.sarvam_api_key,
+                timeout_sec=self.settings.sarvam_translate_timeout_sec,
+            )
+        except Exception as exc:
+            await self.cache.finalize_live_slot(slot_id, status="failed")
+            raise RuntimeError(sanitize_secret(str(exc), self.settings.sarvam_api_key)) from exc
         body = raw.json()
-        await self.cache.record_ledger(
-            product="translate", model=model, cache_hit=False, is_mock=False
-        )
         if raw.status_code >= 400:
-            raise RuntimeError(f"Sarvam Translate ({model}) HTTP {raw.status_code}: {body}")
+            await self.cache.finalize_live_slot(slot_id, status="failed")
+            raise RuntimeError(
+                f"Sarvam Translate ({model}) HTTP {raw.status_code}: {sanitize_secret(str(body), self.settings.sarvam_api_key)}"
+            )
+        await self.cache.finalize_live_slot(slot_id, status="ok")
 
         stored = {
             "request_id": body.get("request_id") or raw.headers.get("x-request-id"),
             "translated_text": str(body.get("translated_text") or ""),
             "source_language_code": str(body.get("source_language_code") or payload["source_language_code"]),
         }
-        await self.cache.put(
-            cache_key=cache_key,
-            product="translate",
-            model=model,
-            endpoint=endpoint,
-            request_json=payload,
-            response_status=raw.status_code,
-            response_headers=raw.headers,
-            response_body=stored,
-            ttfa_ms=raw.ttfa_ms,
-            total_latency_ms=raw.total_latency_ms,
-            repro_curl=raw.repro_curl,
-            request_id=stored["request_id"],
-            is_mock=False,
-        )
+        if stored["translated_text"].strip():
+            await self.cache.put(
+                cache_key=cache_key,
+                product="translate",
+                model=model,
+                endpoint=endpoint,
+                request_json=payload,
+                response_status=raw.status_code,
+                response_headers=raw.headers,
+                response_body=stored,
+                ttfa_ms=raw.ttfa_ms,
+                total_latency_ms=raw.total_latency_ms,
+                repro_curl=raw.repro_curl,
+                request_id=stored["request_id"],
+                is_mock=False,
+            )
+        else:
+            logger.warning("Translate returned blank text; skipping cache write (request_id=%s).", stored["request_id"])
         return {**stored, "cache_hit": False, "is_mock": False}
 
     async def translate_segments(
@@ -278,12 +285,14 @@ class SarvamTranslateAdapter:
         except LiveBudgetExceededError:
             raise
         except Exception as exc:
+            err = sanitize_secret(str(exc), self.settings.sarvam_api_key)
+            logger.warning("Translate fallback triggered (%s): %s", model, err[:240])
             return {
                 "translations": translations,
                 "model": model,
                 "skipped": False,
                 "fallback": True,
-                "error": str(exc)[:300],
+                "error": err[:300],
             }
 
         return {

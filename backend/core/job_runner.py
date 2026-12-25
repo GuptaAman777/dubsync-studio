@@ -89,6 +89,7 @@ class JobRunner:
         source_language: Optional[str] = None,
     ) -> None:
         """Execute Steps 1–6 end-to-end and persist all telemetry & outputs to SQLite."""
+        current_step = "Starting pipeline"
         try:
             proj = await self._get_project(project_id)
             tgt_lang = target_language or proj["target_language"]
@@ -116,7 +117,8 @@ class JobRunner:
                 await db.commit()
 
             # Step 1: Extract audio tracks
-            await self._set_progress(project_id, "processing", "Extracting Audio (FFmpeg)", 12)
+            current_step = "Extracting Audio (FFmpeg)"
+            await self._set_progress(project_id, "processing", current_step, 12)
             video_path = Path(proj["original_video_path"])
             stt_wav = self.settings.uploads_dir / f"{project_id}_stt_16k.wav"
             orig_wav = self.settings.uploads_dir / f"{project_id}_original.wav"
@@ -134,9 +136,8 @@ class JobRunner:
                 await db.commit()
 
             # Step 2 + Step 3: Transcribe (Saaras) + Prosody DSP
-            await self._set_progress(
-                project_id, "processing", f"Transcribing ({self.settings.sarvam_stt_model})", 30
-            )
+            current_step = f"Transcribing ({self.settings.sarvam_stt_model})"
+            await self._set_progress(project_id, "processing", current_step, 30)
             detected_lang, enriched = await self.pipeline.transcribe_and_analyze(
                 stt_wav, source_language=src_lang
             )
@@ -152,9 +153,8 @@ class JobRunner:
             translated_drafts: Dict[str, str] = {}
             used_translate_model = ""
             if trans_model != "sarvam-105b":
-                await self._set_progress(
-                    project_id, "processing", f"Translating ({trans_model})", 52
-                )
+                current_step = f"Translating ({trans_model})"
+                await self._set_progress(project_id, "processing", current_step, 52)
                 trans_res = await self.pipeline.translate_segments(
                     enriched,
                     source_language=detected_lang,
@@ -166,12 +166,16 @@ class JobRunner:
                 if translated_drafts and not trans_res.get("skipped"):
                     used_translate_model = str(trans_res.get("model") or trans_model)
 
-            # Step 4b: Calibrated emotion & sound-cue classification (Sarvam Prism) when enabled
+            # Step 4b: Calibrated emotion & sound-cue classification (Sarvam Prism or zero-credit Local DSP)
             prism_scores_by_id: Dict[str, Dict[str, Any]] = {}
-            if self.settings.sarvam_emotion_engine == "sarvam-prism":
-                await self._set_progress(
-                    project_id, "processing", f"Scoring Emotions ({self.settings.sarvam_prism_model})", 58
+            if self.settings.sarvam_emotion_engine in ("sarvam-prism", "local_dsp"):
+                label = (
+                    "Scoring Emotions (Local DSP · 0 credits)"
+                    if self.settings.sarvam_emotion_engine == "local_dsp"
+                    else f"Scoring Emotions ({self.settings.sarvam_prism_model})"
                 )
+                current_step = label
+                await self._set_progress(project_id, "processing", label, 58)
                 prism_res = await self.pipeline.classify_emotions(
                     enriched,
                     translated_by_id=translated_drafts or None,
@@ -180,9 +184,8 @@ class JobRunner:
                     prism_scores_by_id = prism_res.get("scores_by_id") or {}
 
             # Step 4c: Batched duration-aware polish & cultural adaptation (Sarvam 105B)
-            await self._set_progress(
-                project_id, "processing", f"Localizing ({self.settings.sarvam_llm_model})", 64
-            )
+            current_step = f"Localizing ({self.settings.sarvam_llm_model})"
+            await self._set_progress(project_id, "processing", current_step, 64)
             localized_map = await self.pipeline.localize_segments(
                 enriched,
                 target_language=tgt_lang,
@@ -238,7 +241,8 @@ class JobRunner:
                 )
 
             # Step 5: Cached Expressive TTS
-            await self._set_progress(project_id, "processing", f"Dubbing ({tts_model})", 76)
+            current_step = f"Dubbing ({tts_model})"
+            await self._set_progress(project_id, "processing", current_step, 76)
             synth_results = await self.pipeline.synthesize_batch(prepared, target_language=tgt_lang)
             synth_by_id = {sid: (ck, wp, qa) for sid, ck, wp, qa in synth_results}
 
@@ -290,7 +294,8 @@ class JobRunner:
                 await db.commit()
 
             # Step 6: Align, mix, mux, and export SRT
-            await self._set_progress(project_id, "processing", "Muxing Video (FFmpeg)", 90)
+            current_step = "Muxing Video (FFmpeg)"
+            await self._set_progress(project_id, "processing", current_step, 90)
             await self.rebuild_and_export(
                 project_id,
                 original_duck_volume=float(proj.get("original_duck_volume") or 0.08),
@@ -300,7 +305,7 @@ class JobRunner:
 
         except Exception as exc:
             err_text = str(exc).strip() or type(exc).__name__
-            await self._set_progress(project_id, "error", "Failed", 0, error=err_text)
+            await self._set_progress(project_id, "error", "Failed", 0, error=f"[{current_step}] {err_text}")
             raise
 
     async def redub_single_segment(
@@ -406,6 +411,9 @@ class JobRunner:
         *,
         original_duck_volume: float = 0.08,
         srt_mode: str = "dub",
+        eq_match_strength: float = 0.90,
+        vocal_suppress_bed: bool = True,
+        dynamic_ducking: bool = True,
     ) -> Dict[str, Any]:
         """Rebuild master dubbed WAV, lossless MP4 mux, and SRT purely from cached audio (0 credits!)."""
         proj = await self._get_project(project_id)
@@ -446,7 +454,7 @@ class JobRunner:
         out_mp4 = self.settings.exports_dir / f"{project_id}_dubbed.mp4"
         out_srt = self.settings.exports_dir / f"{project_id}_{srt_mode}.srt"
 
-        _, timing_updates = await build_master_dubbed_wav(
+        _, timing_updates, mix_qa = await build_master_dubbed_wav(
             segments=align_inputs,
             video_duration_ms=int(proj["duration_ms"]),
             out_wav_path=master_wav,
@@ -454,6 +462,9 @@ class JobRunner:
             original_duck_volume=original_duck_volume,
             master_sample_rate=44100,
             dub_only_wav_path=dub_only_wav,
+            eq_match_strength=eq_match_strength,
+            vocal_suppress_bed=vocal_suppress_bed,
+            dynamic_ducking=dynamic_ducking,
         )
         await mux_video_with_audio(Path(proj["original_video_path"]), master_wav, out_mp4)
         export_srt(align_inputs, out_srt, mode=srt_mode)
@@ -467,10 +478,19 @@ class JobRunner:
             await db.execute(
                 """
                 UPDATE projects
-                SET dubbed_wav_path=?, exported_mp4_path=?, exported_srt_path=?, original_duck_volume=?
+                SET dubbed_wav_path=?, exported_mp4_path=?, exported_srt_path=?, last_srt_mode=?,
+                    mix_qa_json=?, original_duck_volume=?
                 WHERE id=?
                 """,
-                (str(master_wav), str(out_mp4), str(out_srt), original_duck_volume, project_id),
+                (
+                    str(master_wav),
+                    str(out_mp4),
+                    str(out_srt),
+                    srt_mode,
+                    json.dumps(mix_qa, ensure_ascii=False),
+                    original_duck_volume,
+                    project_id,
+                ),
             )
             await db.commit()
 
@@ -479,6 +499,7 @@ class JobRunner:
             "exported_mp4_path": str(out_mp4),
             "exported_srt_path": str(out_srt),
             "timing_updates": timing_updates,
+            "mix_qa": mix_qa,
         }
 
 

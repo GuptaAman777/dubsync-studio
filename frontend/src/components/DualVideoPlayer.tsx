@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Headphones, Pause, Play, Subtitles, Volume2, VolumeX } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { Project, Segment } from "../types";
 
 type TrackMode = "original" | "dubbed" | "both";
@@ -32,6 +33,7 @@ export function DualVideoPlayer({
   onTimeUpdateMs,
   activeSegment,
 }: DualVideoPlayerProps) {
+  const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
   const dubAudioRef = useRef<HTMLAudioElement>(null);
   const graphRef = useRef<AudioGraph | null>(null);
@@ -43,6 +45,8 @@ export function DualVideoPlayer({
   const [playing, setPlaying] = useState(false);
   const [showSubs, setShowSubs] = useState(true);
   const [curMs, setCurMs] = useState(0);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const wasPlayingBeforeReloadRef = useRef(false);
 
   const uniqueModels = Array.from(
     new Set(
@@ -62,9 +66,22 @@ export function DualVideoPlayer({
 
   // Use pure dub-only stem when available so zero original audio leaks in Dubbed / Side-by-Side
   const dubTrackBase = project.dub_only_audio_url || project.dubbed_audio_url;
+  const dubVersion = project.segments.map((s) => s.beta_cache_key || "").join("_");
   const dubTrackSrc = dubTrackBase
-    ? `${dubTrackBase}?v=${project.segments.map((s) => s.beta_cache_key).join("")}`
+    ? `${dubTrackBase}?${new URLSearchParams({ v: dubVersion.slice(0, 96) }).toString()}`
     : null;
+
+  // Preserve playback time & play/pause state across single-line re-dub updates
+  useEffect(() => {
+    const a = dubAudioRef.current;
+    const v = videoRef.current;
+    if (!a || !v || !dubTrackSrc) return;
+    wasPlayingBeforeReloadRef.current = !v.paused;
+    a.currentTime = v.currentTime;
+    if (wasPlayingBeforeReloadRef.current) {
+      a.play().catch(() => {});
+    }
+  }, [dubTrackSrc]);
 
   // Lazily create Web Audio stereo panning graph only when needed (L/R split)
   const ensureAudioGraph = useCallback((): AudioGraph | null => {
@@ -176,17 +193,24 @@ export function DualVideoPlayer({
     const v = videoRef.current;
     const a = dubAudioRef.current;
     if (!v) return;
+    setMediaError(null);
     if (v.paused) {
       onPlaybackStart();
       if (graphRef.current?.ctx.state === "suspended") {
         await graphRef.current.ctx.resume().catch(() => {});
       }
-      if (a) {
-        a.currentTime = v.currentTime;
-        a.play().catch(() => {});
+      try {
+        await v.play();
+        if (a) {
+          a.currentTime = v.currentTime;
+          a.play().catch(() => {});
+        }
+        setPlaying(true);
+      } catch {
+        a?.pause();
+        setPlaying(false);
+        setMediaError("Could not start playback. Click Play again or reload the clip.");
       }
-      await v.play().catch(() => {});
-      setPlaying(true);
     } else {
       v.pause();
       a?.pause();
@@ -230,57 +254,61 @@ export function DualVideoPlayer({
   };
 
   return (
-    <div className="pixel-card overflow-hidden">
+    <div className="pixel-card w-full min-w-0 max-w-full overflow-hidden">
       {/* Audio Track Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-3.5 py-2.5">
-        <div className="flex items-center gap-1 rounded-full border border-[#2A2D55] bg-[#0E0F26] p-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-2.5 py-2 sm:px-3.5 sm:py-2.5">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-[8px] border border-[#2A2D55] bg-[#0E0F26] p-1 sm:rounded-full">
           <button
             type="button"
+            aria-pressed={trackMode === "original"}
             onClick={() => setTrackMode("original")}
-            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+            className={`rounded-full px-2 py-1 text-[10.5px] font-semibold transition sm:px-3 sm:text-xs ${
               trackMode === "original"
                 ? "bg-[#8196F8] text-[#131313]"
                 : "text-[#A6A9C8] hover:text-[#F1F1F7]"
             }`}
           >
-            Original Audio
+            {t("player.original")}
           </button>
           <button
             type="button"
+            aria-pressed={trackMode === "dubbed"}
             onClick={() => setTrackMode("dubbed")}
             title={dubModelTitle}
-            className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+            className={`max-w-full truncate rounded-full px-2 py-1 text-[10.5px] font-bold transition sm:px-3 sm:text-xs ${
               trackMode === "dubbed"
                 ? "bg-[#E96C2F] text-[#131313]"
                 : "text-[#A6A9C8] hover:text-[#F1F1F7]"
             }`}
           >
-            Dubbed ({dubModelLabel})
+            {t("player.dubbed", { model: dubModelLabel })}
           </button>
           <button
             type="button"
+            aria-pressed={trackMode === "both"}
             onClick={() => setTrackMode("both")}
-            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+            className={`rounded-full px-2 py-1 text-[10.5px] font-semibold transition sm:px-3 sm:text-xs ${
               trackMode === "both"
                 ? "bg-[#F1F1F7] text-[#131313]"
                 : "text-[#A6A9C8] hover:text-[#F1F1F7]"
             }`}
           >
-            Side-by-Side
+            {t("player.sideBySide")}
           </button>
         </div>
 
         <button
           type="button"
+          aria-pressed={showSubs}
           onClick={() => setShowSubs((s) => !s)}
-          className={`flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-semibold transition ${
+          className={`flex shrink-0 items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ${
             showSubs
               ? "border-[#FFB053] bg-[#3A2A12] text-[#FFB053]"
               : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:text-[#F1F1F7]"
           }`}
         >
           <Subtitles className="h-3.5 w-3.5" />
-          Live Subs
+          {t("player.liveSubs")}
         </button>
       </div>
 
@@ -311,9 +339,21 @@ export function DualVideoPlayer({
             dubAudioRef.current?.pause();
             setPlaying(false);
           }}
+          onError={() => setMediaError("Video stream failed to load.")}
         />
         {dubTrackSrc && (
-          <audio ref={dubAudioRef} src={dubTrackSrc} crossOrigin="anonymous" preload="auto" />
+          <audio
+            ref={dubAudioRef}
+            src={dubTrackSrc}
+            crossOrigin="anonymous"
+            preload="auto"
+            onError={() => setMediaError("Dubbed audio track failed to load.")}
+          />
+        )}
+        {mediaError && (
+          <div className="absolute inset-x-3 top-3 rounded-[4px] border-2 border-[#FF8A80] bg-[#2D1622]/95 px-3 py-1.5 text-center text-xs text-[#FF8A80]">
+            {mediaError}
+          </div>
         )}
 
         {/* Live Subtitle Overlay */}
@@ -331,15 +371,17 @@ export function DualVideoPlayer({
         <button
           type="button"
           onClick={togglePlay}
+          aria-label={playing ? "Pause video" : "Play video"}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#F1F1F7] bg-[#22255A] text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#E96C2F] hover:text-[#131313]"
         >
           {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
         </button>
 
-        <span className="font-pixel w-12 text-[11px] text-[#A6A9C8]">{fmtTime(curMs)}</span>
+        <span className="font-pixel w-12 tabular-nums text-[11px] text-[#A6A9C8]">{fmtTime(curMs)}</span>
 
         <input
           type="range"
+          aria-label="Seek timeline"
           min={0}
           max={Math.max(1000, project.duration_ms)}
           value={curMs}
@@ -349,11 +391,12 @@ export function DualVideoPlayer({
             if (videoRef.current) videoRef.current.currentTime = sec;
             if (dubAudioRef.current) dubAudioRef.current.currentTime = sec;
             setCurMs(ms);
+            onTimeUpdateMs(ms);
           }}
           className="studio-range flex-1"
         />
 
-        <span className="font-pixel w-12 text-right text-[11px] text-[#A6A9C8]">
+        <span className="font-pixel w-12 text-right tabular-nums text-[11px] text-[#A6A9C8]">
           {fmtTime(project.duration_ms)}
         </span>
 
@@ -376,7 +419,7 @@ export function DualVideoPlayer({
                 <span className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-semibold text-[#8196F8]">
                     {origVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                    Original Audio
+                    {t("player.origVol")}
                   </span>
                   <span className="font-mono font-bold tabular-nums text-[#F1F1F7]">
                     {Math.round(origVol * 100)}%
@@ -398,7 +441,7 @@ export function DualVideoPlayer({
                 <span className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-semibold text-[#E96C2F]">
                     {dubVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                    Dubbed (Pure Voice)
+                    {t("player.dubVol")}
                   </span>
                   <span className="font-mono font-bold tabular-nums text-[#F1F1F7]">
                     {Math.round(dubVol * 100)}%
@@ -420,13 +463,13 @@ export function DualVideoPlayer({
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#2A2D55] pt-2.5">
               <span className="flex items-center gap-1.5 font-pixel text-[9px] uppercase text-[#FFB053]">
                 <Headphones className="h-3.5 w-3.5" />
-                Stereo L/R Split
+                {t("player.stereoSplit")}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
-                  { id: "center" as const, label: "Center Mix" },
-                  { id: "orig_l_dub_r" as const, label: "Orig L · Dub R" },
-                  { id: "dub_l_orig_r" as const, label: "Dub L · Orig R" },
+                  { id: "center" as const, label: t("player.centerMix") },
+                  { id: "orig_l_dub_r" as const, label: t("player.origLDubR") },
+                  { id: "dub_l_orig_r" as const, label: t("player.dubLOrigR") },
                 ].map((opt) => (
                   <button
                     key={opt.id}

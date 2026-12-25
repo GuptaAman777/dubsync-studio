@@ -91,9 +91,18 @@ async def test_multiuser_isolation_and_encrypted_byok(
         proj_a = r_up.json()
         pid = proj_a["id"]
 
-        r_dub = await client_a.post(f"/api/projects/{pid}/dub-sync", json={})
+        r_dub_blocked = await client_a.post(f"/api/projects/{pid}/dub-sync", json={})
+        assert r_dub_blocked.status_code == 403
+        r_dub = await client_a.post(f"/api/projects/{pid}/dub", json={})
         assert r_dub.status_code == 200
-        proj_a = r_dub.json()
+        import asyncio
+        proj_a = None
+        for _ in range(40):
+            proj_a = (await client_a.get(f"/api/projects/{pid}")).json()
+            if proj_a["status"] in ("completed", "error"):
+                break
+            await asyncio.sleep(0.1)
+        assert proj_a is not None and proj_a["status"] == "completed"
         seg0 = proj_a["segments"][0]
         audio_ck = seg0["beta_cache_key"]
 
@@ -236,7 +245,7 @@ async def test_p0_security_fk_cascade_and_redirect_guards(
 
     from backend.adapters.sarvam_content_studio import (
         _is_same_origin,
-        _safe_get_export,
+        _safe_stream_download,
         _validate_https_url,
     )
     from backend.db.database import open_db
@@ -260,14 +269,16 @@ async def test_p0_security_fk_cascade_and_redirect_guards(
             )
         return httpx.Response(200, content=b"OK")
 
+    dl_dest = tmp_path / "signed.wav"
     async with httpx.AsyncClient(transport=httpx.MockTransport(_mock_handler)) as client:
-        r = await _safe_get_export(
+        written = await _safe_stream_download(
             client,
             "https://api.sarvam.ai/dubbing/export",
+            dl_dest,
             base_url="https://api.sarvam.ai",
             api_key="sk_secret_test_key",
         )
-        assert r.status_code == 200 and r.content == b"OK"
+        assert written == 2 and dl_dest.read_bytes() == b"OK"
     assert seen_headers == [
         ("https://api.sarvam.ai/dubbing/export", "sk_secret_test_key"),
         ("https://cdn.example.com/signed.wav", None),
@@ -309,7 +320,15 @@ async def test_p0_security_fk_cascade_and_redirect_guards(
             pid = (
                 await owner.post("/api/projects/upload", files={"file": ("fk.mp4", f, "video/mp4")})
             ).json()["id"]
-        dub = (await owner.post(f"/api/projects/{pid}/dub-sync", json={})).json()
+        import asyncio
+        assert (await owner.post(f"/api/projects/{pid}/dub-sync", json={})).status_code == 403
+        assert (await owner.post(f"/api/projects/{pid}/dub", json={})).status_code == 200
+        dub = {}
+        for _ in range(40):
+            dub = (await owner.get(f"/api/projects/{pid}")).json()
+            if dub.get("status") in ("completed", "error"):
+                break
+            await asyncio.sleep(0.1)
         assert dub["status"] == "completed"
         seg_id = dub["segments"][0]["id"]
         cache_key = dub["segments"][0]["beta_cache_key"]
@@ -369,7 +388,6 @@ async def test_shared_key_demo_mode_and_session_end_wipe(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="https://testserver") as a, \
                AsyncClient(transport=transport, base_url="https://testserver") as b:
-        # 1. Live shared key active without exposing key/hint; cookie is session-scoped (no Max-Age/Expires)
         ra = await a.get("/api/health")
         assert ra.status_code == 200
         body = ra.json()
@@ -390,7 +408,6 @@ async def test_shared_key_demo_mode_and_session_end_wipe(
         assert host_secret not in rs.text
         assert "XYZ9" not in rs.text
 
-        # 2. Editing unrelated setting preserves LIVE mode and clamps max_live_api_calls on host key
         r_upd = await a.put(
             "/api/settings",
             json={"tts_max_concurrency": 5, "max_live_api_calls": 200},
@@ -400,13 +417,11 @@ async def test_shared_key_demo_mode_and_session_end_wipe(
         assert r_upd.json()["max_live_api_calls"] == 80
         assert r_upd.json()["tts_max_concurrency"] == 5
 
-        # 3. Clearing API key without a personal BYOK key leaves host key intact
         r_clear = await a.put("/api/settings", json={"clear_api_key": True})
         assert r_clear.status_code == 200
         assert r_clear.json()["using_shared_key"] is True
         assert r_clear.json()["has_api_key"] is True
 
-        # 4. Reload cancels pending end-of-session wipe and preserves LIVE mode even with no prior settings row
         with open(clip, "rb") as f:
             pid_b = (
                 await b.post("/api/projects/upload", files={"file": ("b.mp4", f, "video/mp4")})
@@ -418,7 +433,6 @@ async def test_shared_key_demo_mode_and_session_end_wipe(
 
         r_end_b = await b.post("/api/session/end")
         assert r_end_b.status_code == 200 and r_end_b.json()["ending"] is True
-        # Simulate reload: /api/health arrives before grace period expires
         rb_reload = await b.get("/api/health")
         assert rb_reload.json()["dry_run"] is False
         assert rb_reload.json()["has_api_key"] is True
@@ -427,7 +441,6 @@ async def test_shared_key_demo_mode_and_session_end_wipe(
         assert stats_none["deleted_sessions"] == 0
         assert (await b.get(f"/api/projects/{pid_b}")).status_code == 200
 
-        # 5. Actual tab close wipes ONLY User B's data after grace period; keeps User A and server key
         assert (await b.post("/api/session/end")).json()["ending"] is True
         await asyncio.sleep(1.1)
         stats_wiped = await cleanup_ended_sessions(get_settings())

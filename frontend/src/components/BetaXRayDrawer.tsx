@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Bug, Check, FileDown, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { BugTicket, Segment, TelemetrySummary } from "../types";
 import { PixelSelect } from "./PixelSelect";
 
@@ -22,8 +23,18 @@ export function BetaXRayDrawer({
   segments,
   onExportFeedback,
 }: BetaXRayDrawerProps) {
+  const { t } = useI18n();
   const [selectedSegId, setSelectedSegId] = useState<string>("");
   const [exported, setExported] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -42,16 +53,24 @@ export function BetaXRayDrawer({
   };
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l-2 border-[#F1F1F7] bg-[#0E0F26] shadow-[-5px_0_0_rgba(19,19,19,0.65)]">
+    <aside
+      role="dialog"
+      aria-label={t("xray.title", { model: activeTtsModel })}
+      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l-2 border-[#F1F1F7] bg-[#0E0F26] shadow-[-5px_0_0_rgba(19,19,19,0.65)]"
+    >
       <div className="flex items-center justify-between border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-4 py-3">
         <div>
           <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
-            SPECIAL TRACK · TELEMETRY
+            {t("xray.kicker")}
           </div>
-          <h3 className="text-sm font-bold text-[#F1F1F7]">Beta X-Ray · {activeTtsModel} QA</h3>
+          <h3 className="text-sm font-bold text-[#F1F1F7]">
+            {t("xray.title", { model: activeTtsModel })}
+          </h3>
         </div>
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close Beta X-Ray drawer"
           className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-1 text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
         >
           <X className="h-4 w-4" />
@@ -82,20 +101,20 @@ export function BetaXRayDrawer({
         {telemetry?.ledger && (
           <div className="rounded-[6px] border-2 border-[#E96C2F] bg-[#211B3F] p-3 shadow-[3px_3px_0_#E96C2F]">
             <div className="font-pixel mb-2 text-[10px] uppercase text-[#FFB053]">
-              Credit Protection Ledger
+              {t("xray.ledger")}
             </div>
             <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
               <div className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-2">
                 <div className="font-pixel text-base text-[#E96C2F]">{telemetry.ledger.live_calls}</div>
-                <div className="text-[#A6A9C8]">Live Calls</div>
+                <div className="text-[#A6A9C8]">{t("xray.liveCalls")}</div>
               </div>
               <div className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-2">
                 <div className="font-pixel text-base text-[#6FD39C]">{telemetry.ledger.cache_hits}</div>
-                <div className="text-[#A6A9C8]">Cache Hits</div>
+                <div className="text-[#A6A9C8]">{t("xray.cacheHits")}</div>
               </div>
               <div className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-2">
                 <div className="font-pixel text-base text-[#8196F8]">{telemetry.ledger.mock_calls}</div>
-                <div className="text-[#A6A9C8]">Mock Calls</div>
+                <div className="text-[#A6A9C8]">{t("xray.mockCalls")}</div>
               </div>
             </div>
           </div>
@@ -105,7 +124,7 @@ export function BetaXRayDrawer({
         {activeSeg && (
           <div className="space-y-2 rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#F1F1F7]">Inspector</span>
+              <span className="text-xs font-semibold text-[#F1F1F7]">{t("xray.inspector")}</span>
               <PixelSelect
                 ariaLabel="Inspector Segment"
                 value={activeSeg.id}
@@ -121,13 +140,13 @@ export function BetaXRayDrawer({
               />
             </div>
             <div className="font-pixel text-[9px] uppercase text-[#E96C2F]">
-              Sanitized Repro cURL
+              {t("xray.curl")}
             </div>
             <pre className="max-h-40 overflow-auto rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-2 font-mono text-[10px] text-[#F1F1F7]">
               {activeSeg.qa_metrics.repro_curl || "No request captured yet."}
             </pre>
             <div className="font-pixel text-[9px] uppercase text-[#8196F8]">
-              Raw QA &amp; Warnings
+              {t("xray.rawQa")}
             </div>
             <pre className="max-h-40 overflow-auto rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-2 font-mono text-[10px] text-[#F1F1F7]">
               {JSON.stringify(
@@ -151,11 +170,11 @@ export function BetaXRayDrawer({
         <div className="space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F1F1F7]">
             <Bug className="h-3.5 w-3.5 text-[#FFB053]" />
-            Logged Quirks ({bugs.length})
+            {t("xray.logged", { count: bugs.length })}
           </div>
           {bugs.length === 0 ? (
             <div className="rounded-[6px] border border-[#2A2D55] bg-[#22255A] p-3 text-xs text-[#A6A9C8]">
-              No quirks flagged yet. Use <strong className="text-[#F1F1F7]">Flag</strong> on any segment card to log P0–P3 issues.
+              {t("xray.noBugs")}
             </div>
           ) : (
             bugs.map((b) => (
@@ -179,7 +198,7 @@ export function BetaXRayDrawer({
           className="pixel-btn-pri flex w-full items-center justify-center gap-2 py-2.5 text-xs"
         >
           {exported ? <Check className="h-4 w-4" /> : <FileDown className="h-4 w-4" />}
-          {exported ? "FEEDBACK.md Generated!" : "Export FEEDBACK.md (1-Click)"}
+          {exported ? t("xray.exportedBtn") : t("xray.exportBtn")}
         </button>
         {(telemetry?.clipping_alerts ?? 0) > 0 && (
           <div className="mt-2 flex items-center justify-center gap-1 text-[10px] text-[#FFB053]">

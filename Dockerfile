@@ -2,11 +2,11 @@
 FROM node:22-slim AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
-RUN npm install
+RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: FastAPI + FFmpeg runtime
+# Stage 2: FastAPI + FFmpeg runtime (non-root)
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -14,18 +14,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    useradd -m -u 10001 dubsync
 
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY backend/ ./backend/
-COPY docs/ ./docs/
-COPY README.md FEEDBACK.md ./
-COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+COPY --chown=dubsync:dubsync backend/ ./backend/
+COPY --chown=dubsync:dubsync docs/ ./docs/
+COPY --chown=dubsync:dubsync README.md ./
+COPY --from=frontend-builder --chown=dubsync:dubsync /app/frontend/dist ./frontend/dist
 
-RUN mkdir -p /app/data/uploads /app/data/cache/audio /app/data/exports
+RUN mkdir -p /app/data/uploads /app/data/cache/audio /app/data/exports && \
+    chown -R dubsync:dubsync /app/data
 
+USER dubsync
 EXPOSE 8000
 CMD ["sh", "-c", "exec uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

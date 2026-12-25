@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 
 export type PixelBadgeTone = "lang" | "pro" | "flash" | "v3" | "cross";
@@ -37,10 +38,13 @@ interface PixelSelectProps {
   size?: "sm" | "md";
   accent?: "default" | "coral";
   searchable?: boolean;
+  searchPlaceholder?: string;
   align?: "left" | "right";
   menuMinWidth?: number;
+  disabled?: boolean;
   headerBanner?: React.ReactNode;
   footer?: React.ReactNode;
+  framed?: boolean;
   className?: string;
 }
 
@@ -53,18 +57,30 @@ export function PixelSelect({
   size = "md",
   accent = "default",
   searchable = false,
+  searchPlaceholder = "Filter options...",
   align = "left",
   menuMinWidth,
+  disabled = false,
   headerBanner,
   footer,
+  framed = false,
   className = "",
 }: PixelSelectProps) {
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxH: number;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
 
   const selected = useMemo(
@@ -97,11 +113,32 @@ export function PixelSelect({
     }, 110);
   };
 
+  const computeMenuPos = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const pad = 8;
+    const desiredW = Math.min(Math.max(rect.width, menuMinWidth ?? 200), vw - pad * 2);
+    let left = align === "right" ? rect.right - desiredW : rect.left;
+    left = Math.max(pad, Math.min(left, vw - desiredW - pad));
+    const spaceBelow = vh - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    const estH = 300;
+    const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const maxH = Math.max(140, Math.min(estH, openUp ? spaceAbove - 8 : spaceBelow - 8));
+    const top = openUp ? Math.max(pad, rect.top - Math.min(estH, maxH) - 6) : rect.bottom + 6;
+    setMenuPos({ top, left, width: desiredW, maxH });
+  };
+
   const openMenu = () => {
+    if (disabled) return;
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    computeMenuPos();
     setClosing(false);
     setOpen(true);
-    const idx = Math.max(0, options.findIndex((o) => o.value === value));
+    const idx = Math.max(0, options.findIndex((o) => o.value === value && !o.disabled));
     setActiveIdx(idx);
     if (searchable) {
       window.setTimeout(() => searchRef.current?.focus(), 30);
@@ -122,27 +159,57 @@ export function PixelSelect({
   useEffect(() => {
     if (!open) return;
     const onDocDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        (!rootRef.current || !rootRef.current.contains(target)) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         closeMenu();
       }
     };
     const onDocKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeMenu();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu();
+      }
     };
+    const onViewportChange = () => computeMenuPos();
     document.addEventListener("mousedown", onDocDown);
-    document.addEventListener("keydown", onDocKey);
+    document.addEventListener("keydown", onDocKey, true);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
     return () => {
       document.removeEventListener("mousedown", onDocDown);
-      document.removeEventListener("keydown", onDocKey);
+      document.removeEventListener("keydown", onDocKey, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
     };
-  }, [open, closing]);
+  }, [open, closing, align, menuMinWidth]);
 
   const handleSelect = (val: string) => {
     onChange(val);
     closeMenu();
   };
 
+  const findNextEnabled = (start: number, step: 1 | -1) => {
+    if (!filtered.length) return 0;
+    let i = start;
+    for (let tried = 0; tried < filtered.length; tried++) {
+      i = (i + step + filtered.length) % filtered.length;
+      if (!filtered[i]?.disabled) return i;
+    }
+    return start;
+  };
+
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const el = listRef.current.querySelector<HTMLElement>(`[data-opt-idx="${activeIdx}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx, open]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (disabled) return;
     if (!open) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -150,12 +217,14 @@ export function PixelSelect({
       }
       return;
     }
-    if (e.key === "ArrowDown") {
+    if (e.key === "Tab") {
+      closeMenu();
+    } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIdx((i) => (filtered.length ? (i + 1) % filtered.length : 0));
+      setActiveIdx((i) => findNextEnabled(i, 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIdx((i) => (filtered.length ? (i - 1 + filtered.length) % filtered.length : 0));
+      setActiveIdx((i) => findNextEnabled(i, -1));
     } else if (e.key === "Enter") {
       e.preventDefault();
       const item = filtered[activeIdx];
@@ -167,19 +236,23 @@ export function PixelSelect({
   const isCoral = accent === "coral";
 
   return (
-    <div ref={rootRef} className={`relative ${className}`}>
+    <div ref={rootRef} className={`relative ${open ? "z-[80]" : ""} ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
+        disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open && !closing}
         onClick={toggle}
         onKeyDown={handleKeyDown}
-        className={`group flex w-full items-center justify-between gap-2 rounded-[6px] border-2 bg-[#0E0F26] text-left transition-all duration-150 ${
+        className={`group flex w-full items-center justify-between gap-2 rounded-[6px] border-2 bg-[#0E0F26] text-left transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-55 ${
           isSm ? "px-2.5 py-1 text-[11px]" : "px-3 py-2 text-xs"
         } ${
           open && !closing
             ? "border-[#F1F1F7] bg-[#181A3A] shadow-[3px_3px_0_#E96C2F]"
+            : framed
+            ? "border-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] hover:bg-[#181A3A]"
             : "border-[#2A2D55] hover:border-[#F1F1F7] hover:bg-[#141634] hover:shadow-[2px_2px_0_#F1F1F7]"
         }`}
       >
@@ -225,16 +298,24 @@ export function PixelSelect({
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          style={menuMinWidth ? { minWidth: `${menuMinWidth}px` } : undefined}
-          className={`absolute z-50 mt-2 overflow-hidden rounded-[6px] border-2 border-[#F1F1F7] bg-[#181A3A] shadow-[4px_4px_0_#F1F1F7] ${
-            align === "right" ? "right-0" : "left-0"
-          } ${menuMinWidth ? "" : "w-full min-w-[200px]"} ${
-            closing ? "pixel-drop-out" : "pixel-drop-in"
-          }`}
-        >
+      {open &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={{
+              position: "fixed",
+              top: `${menuPos.top}px`,
+              left: `${menuPos.left}px`,
+              width: `${menuPos.width}px`,
+              maxHeight: `${menuPos.maxH}px`,
+              zIndex: 9999,
+            }}
+            className={`flex flex-col overflow-hidden rounded-[6px] border-2 border-[#F1F1F7] bg-[#181A3A] shadow-[4px_4px_0_#F1F1F7] ${
+              closing ? "pixel-drop-out" : "pixel-drop-in"
+            }`}
+          >
           {searchable && (
             <div className="flex items-center gap-2 border-b-2 border-[#2A2D55] bg-[#0E0F26] px-2.5 py-2 transition-colors focus-within:border-[#E96C2F]">
               <Search className="h-3.5 w-3.5 shrink-0 text-[#A6A9C8]" />
@@ -246,7 +327,7 @@ export function PixelSelect({
                   setActiveIdx(0);
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder="Filter voices..."
+                placeholder={searchPlaceholder}
                 className="w-full bg-transparent text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/60 outline-none focus:outline-none focus-visible:outline-none"
               />
             </div>
@@ -258,7 +339,7 @@ export function PixelSelect({
             </div>
           )}
 
-          <div className="max-h-72 overflow-y-auto p-1.5">
+          <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {filtered.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-[#A6A9C8]">
                 No matches found
@@ -283,6 +364,7 @@ export function PixelSelect({
                     <button
                       type="button"
                       role="option"
+                      data-opt-idx={idx}
                       aria-selected={isSelected}
                       aria-disabled={opt.disabled || undefined}
                       disabled={opt.disabled}
@@ -354,8 +436,9 @@ export function PixelSelect({
               {footer}
             </div>
           )}
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

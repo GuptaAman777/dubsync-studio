@@ -17,7 +17,7 @@ from backend.adapters.sarvam_prism import SarvamPrismAdapter
 from backend.adapters.sarvam_stt import SarvamSTTAdapter
 from backend.adapters.sarvam_translate import SarvamTranslateAdapter
 from backend.adapters.sarvam_tts import SarvamTTSAdapter
-from backend.analysis.prosody import extract_prosody_for_segments
+from backend.analysis.prosody import classify_emotions_local_dsp, extract_prosody_for_segments
 from backend.config import Settings, get_settings
 from backend.core.cache import RequestCache
 
@@ -88,7 +88,9 @@ class SegmentPipeline:
         *,
         translated_by_id: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
-        """System-1 calibrated emotion & sound-cue classification via Sarvam Prism."""
+        """Calibrated emotion & sound-cue classification via Sarvam Prism or zero-credit Local DSP."""
+        if self.settings.sarvam_emotion_engine == "local_dsp":
+            return classify_emotions_local_dsp(segments)
         return await self.prism.classify_segments(segments, translated_by_id=translated_by_id)
 
     async def localize_segments(

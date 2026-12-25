@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -138,7 +139,9 @@ class RequestCache:
         audio_path_str: Optional[str] = None
         if audio_bytes is not None:
             out_path = self.audio_file_path(scoped, audio_ext)
-            out_path.write_bytes(audio_bytes)
+            tmp_path = out_path.with_suffix(f".{os.getpid()}.{id(audio_bytes)}.tmp")
+            tmp_path.write_bytes(audio_bytes)
+            os.replace(tmp_path, out_path)
             audio_path_str = str(out_path)
 
         sanitized_curl = sanitize_secret(repro_curl or "", self._secret)
@@ -201,7 +204,8 @@ class RequestCache:
     async def count_live_calls(self) -> int:
         async with open_db(self.db_path) as db:
             cur = await db.execute(
-                "SELECT COUNT(*) FROM credit_ledger WHERE owner_id = ? AND cache_hit = 0 AND is_mock = 0",
+                "SELECT COUNT(*) FROM credit_ledger "
+                "WHERE owner_id = ? AND cache_hit = 0 AND is_mock = 0 AND COALESCE(status, 'ok') != 'cancelled'",
                 (self.owner_id,),
             )
             row = await cur.fetchone()
@@ -215,15 +219,78 @@ class RequestCache:
                 "Increase MAX_LIVE_API_CALLS in Settings or switch back to DRY_RUN=true."
             )
 
+    async def reserve_live_slot(self, *, product: str, model: str) -> int:
+        """
+        Atomically check MAX_LIVE_API_CALLS and insert a 'pending' ledger row inside
+        BEGIN IMMEDIATE so concurrent requests can never overshoot the budget (TOCTOU-safe).
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        async with open_db(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                cur = await db.execute(
+                    "SELECT COUNT(*) FROM credit_ledger "
+                    "WHERE owner_id = ? AND cache_hit = 0 AND is_mock = 0 AND COALESCE(status, 'ok') != 'cancelled'",
+                    (self.owner_id,),
+                )
+                row = await cur.fetchone()
+                used = int(row[0]) if row else 0
+                if used >= self.max_live_calls:
+                    await db.execute("ROLLBACK")
+                    raise LiveBudgetExceededError(
+                        f"Live Sarvam API call ceiling reached ({used}/{self.max_live_calls}). "
+                        "Increase MAX_LIVE_API_CALLS in Settings or switch back to DRY_RUN=true."
+                    )
+                ins = await db.execute(
+                    "INSERT INTO credit_ledger (owner_id, product, model, cache_hit, is_mock, status, created_at) "
+                    "VALUES (?, ?, ?, 0, 0, 'pending', ?)",
+                    (self.owner_id, product, model, now),
+                )
+                slot_id = int(ins.lastrowid or 0)
+                await db.execute("COMMIT")
+                return slot_id
+            except Exception:
+                try:
+                    await db.execute("ROLLBACK")
+                except Exception:
+                    pass
+                raise
+
+    async def finalize_live_slot(self, slot_id: int, *, status: str = "ok") -> None:
+        if not slot_id:
+            return
+        safe_status = status if status in ("ok", "failed", "unknown_timeout", "cancelled") else "failed"
+        async with open_db(self.db_path) as db:
+            await db.execute(
+                "UPDATE credit_ledger SET status = ? WHERE id = ?",
+                (safe_status, slot_id),
+            )
+            await db.commit()
+
+    async def reconcile_ledger(self) -> int:
+        """Mark stranded 'pending' live rows as 'unknown_timeout' (e.g., on server startup)."""
+        async with open_db(self.db_path) as db:
+            cur = await db.execute(
+                "UPDATE credit_ledger SET status = 'unknown_timeout' WHERE status = 'pending'"
+            )
+            await db.commit()
+            return int(cur.rowcount or 0)
+
     async def record_ledger(
-        self, *, product: str, model: str, cache_hit: bool, is_mock: bool
+        self,
+        *,
+        product: str,
+        model: str,
+        cache_hit: bool,
+        is_mock: bool,
+        status: str = "ok",
     ) -> None:
         now = datetime.now(timezone.utc).isoformat()
         async with open_db(self.db_path) as db:
             await db.execute(
-                "INSERT INTO credit_ledger (owner_id, product, model, cache_hit, is_mock, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (self.owner_id, product, model, 1 if cache_hit else 0, 1 if is_mock else 0, now),
+                "INSERT INTO credit_ledger (owner_id, product, model, cache_hit, is_mock, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (self.owner_id, product, model, 1 if cache_hit else 0, 1 if is_mock else 0, status, now),
             )
             await db.commit()
 
@@ -235,7 +302,8 @@ class RequestCache:
                     COUNT(*) AS total_events,
                     SUM(CASE WHEN cache_hit = 1 THEN 1 ELSE 0 END) AS cache_hits,
                     SUM(CASE WHEN cache_hit = 0 AND is_mock = 1 THEN 1 ELSE 0 END) AS mock_calls,
-                    SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 THEN 1 ELSE 0 END) AS live_calls
+                    SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 AND COALESCE(status, 'ok') != 'cancelled' THEN 1 ELSE 0 END) AS live_calls,
+                    SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 AND status = 'failed' THEN 1 ELSE 0 END) AS live_failed
                 FROM credit_ledger
                 WHERE owner_id = ?
                 """,
@@ -247,7 +315,7 @@ class RequestCache:
                 SELECT product, model,
                        SUM(CASE WHEN cache_hit = 1 THEN 1 ELSE 0 END) AS cache_hits,
                        SUM(CASE WHEN cache_hit = 0 AND is_mock = 1 THEN 1 ELSE 0 END) AS mock_calls,
-                       SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 THEN 1 ELSE 0 END) AS live_calls
+                       SUM(CASE WHEN cache_hit = 0 AND is_mock = 0 AND COALESCE(status, 'ok') != 'cancelled' THEN 1 ELSE 0 END) AS live_calls
                 FROM credit_ledger
                 WHERE owner_id = ?
                 GROUP BY product, model
@@ -270,6 +338,7 @@ class RequestCache:
             "cache_hits": int(row[1] or 0),
             "mock_calls": int(row[2] or 0),
             "live_calls": int(row[3] or 0),
+            "live_failed": int(row[4] or 0),
             "max_live_calls": self.max_live_calls,
             "live_remaining": max(0, self.max_live_calls - int(row[3] or 0)),
             "breakdown": breakdown,

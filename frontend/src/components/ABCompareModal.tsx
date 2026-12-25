@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { GitCompare, Loader2, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ConfigCatalog, Segment, SpeakerOption, VoiceModel } from "../types";
+import { Modal } from "./Modal";
 import { PixelSelect } from "./PixelSelect";
 
 type GenderFilter = "all" | "Male" | "Female";
@@ -38,6 +40,7 @@ export function ABCompareModal({
   onClose,
   onRunCompare,
 }: ABCompareModalProps) {
+  const { t } = useI18n();
   const initialModel =
     segment.baseline_qa_metrics?.model || defaultBaselineModel || "bulbul:v4-flash";
   const initialLang =
@@ -51,14 +54,6 @@ export function ABCompareModal({
   );
   const [running, setRunning] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const allSpeakers = catalog?.speakers ?? [];
   const languages = catalog?.languages ?? [{ code: "hi-IN", name: "Hindi" }];
@@ -169,16 +164,8 @@ export function ABCompareModal({
   const supportsTags = selectedModel === "bulbul:v4-pro";
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="A/B Compare Settings"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0E0F26]/85 p-4 backdrop-blur-sm step-backdrop-in"
-    >
-      <div className="pixel-modal step-scale-in w-full max-w-lg overflow-visible">
+    <Modal ariaLabel="A/B Compare Settings" onClose={onClose} maxWidthClass="max-w-lg" allowOverflowVisible>
+      <div className="overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between rounded-t-[6px] border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -187,9 +174,9 @@ export function ABCompareModal({
             </div>
             <div>
               <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
-                A/B COMPARE · 1 LINE
+                {t("ab.kicker")}
               </div>
-              <h3 className="text-sm font-bold text-[#FBFAFA]">Choose Model, Language &amp; Voice</h3>
+              <h3 className="text-sm font-bold text-[#FBFAFA]">{t("ab.title")}</h3>
             </div>
           </div>
           <button
@@ -219,7 +206,7 @@ export function ABCompareModal({
 
           {/* Step 1: Model */}
           <div className="space-y-1">
-            <span className="font-pixel text-[9px] uppercase text-[#FFB053]">1 · Model</span>
+            <span className="font-pixel text-[9px] uppercase text-[#FFB053]">{t("ab.step1")}</span>
             <div className="grid grid-cols-3 gap-2">
               {ALL_MODELS.map((m) => {
                 const active = selectedModel === m;
@@ -249,7 +236,7 @@ export function ABCompareModal({
 
           {/* Step 2: Language (dynamically scoped to selected model) */}
           <div className="space-y-1">
-            <span className="font-pixel text-[9px] uppercase text-[#FFB053]">2 · Language</span>
+            <span className="font-pixel text-[9px] uppercase text-[#FFB053]">{t("ab.step2")}</span>
             <PixelSelect
               ariaLabel="Compare Language"
               value={selectedLang}
@@ -261,18 +248,18 @@ export function ABCompareModal({
           {/* Step 3: Gender Filter + Voice Name */}
           <div className="space-y-2">
             <span className="font-pixel text-[9px] uppercase text-[#FFB053]">
-              3 · Gender &amp; Voice
+              {t("ab.step3")}
             </span>
             <div
               role="group"
-              aria-label="Filter compare voices by gender"
+              aria-label={t("config.voiceGender")}
               className="grid grid-cols-3 gap-2"
             >
               {(
                 [
-                  { id: "all", label: "All Voices" },
-                  { id: "Male", label: "Male" },
-                  { id: "Female", label: "Female" },
+                  { id: "all", label: t("config.allVoices") },
+                  { id: "Male", label: t("config.male") },
+                  { id: "Female", label: t("config.female") },
                 ] as const
               ).map((g) => (
                 <button
@@ -315,7 +302,7 @@ export function ABCompareModal({
             onClick={onClose}
             className="pixel-btn-sec px-4 py-1.5 text-xs"
           >
-            Cancel
+            {t("ab.cancel")}
           </button>
           <button
             type="button"
@@ -324,10 +311,10 @@ export function ABCompareModal({
             className="pixel-btn-pri flex items-center gap-1.5 px-4 py-1.5 text-xs disabled:opacity-50"
           >
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <GitCompare className="h-3.5 w-3.5" />}
-            Generate Compare
+            {t("ab.generate")}
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

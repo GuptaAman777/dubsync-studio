@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import json
+import logging
 from typing import Any, Dict, List, Optional
 
-from backend.adapters.base import post_json_raw
+from backend.adapters.base import build_sanitized_json_curl, post_json_raw
 from backend.adapters.mock_provider import mock_prism_decisions
-from backend.config import PRO_EMOTION_TAGS, PRO_SOUND_TAGS, Settings, get_settings
+from backend.config import PRO_EMOTION_TAGS, PRO_SOUND_TAGS, Settings, get_settings, sanitize_secret
 from backend.core.cache import LiveBudgetExceededError, RequestCache, compute_cache_key
+
+logger = logging.getLogger("dubsync.prism")
 
 PRISM_EMOTION_CRITERIA: Dict[str, str] = {
     "none": "Neutral, matter-of-fact, informative, or plain conversational line with no strong emotion",
@@ -36,6 +38,15 @@ PRISM_INTENSITY_LEVELS: List[str] = ["calm", "mild", "normal", "energetic", "int
 EMOTION_MIN_PROB = 0.35
 SOUND_MIN_PROB = 0.55
 MAX_SEGMENTS_PER_PRISM_CALL = 12
+
+
+def _safe_prob(val: Any, default: float = 0.0) -> float:
+    if val is None:
+        return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
 
 
 def intensity_to_pace_loudness(score: float) -> tuple[float, float]:
@@ -93,21 +104,27 @@ class SarvamPrismAdapter:
 
             emo_probs = emo_ans.get("probabilities") or {}
             emo_choice = str(emo_ans.get("choice") or "none")
-            emo_top_prob = float(emo_probs.get(emo_choice, emo_ans.get("confidence") or 0.0))
-            emo_conf = round(max(0.0, min(1.0, float(emo_probs.get(emo_choice, 0.0) if emo_probs else (emo_ans.get("confidence") or 0.0)))), 3)
+            emo_top_prob = _safe_prob(
+                emo_probs.get(emo_choice) if isinstance(emo_probs, dict) else None,
+                _safe_prob(emo_ans.get("confidence"), 0.0),
+            )
+            emo_conf = round(max(0.0, min(1.0, emo_top_prob)), 3)
             applied_emotion = (
                 emo_choice if emo_choice in PRO_EMOTION_TAGS and emo_top_prob >= EMOTION_MIN_PROB else None
             )
 
             snd_probs = snd_ans.get("probabilities") or {}
             snd_choice = str(snd_ans.get("choice") or "none")
-            snd_top_prob = float(snd_probs.get(snd_choice, snd_ans.get("confidence") or 0.0))
+            snd_top_prob = _safe_prob(
+                snd_probs.get(snd_choice) if isinstance(snd_probs, dict) else None,
+                _safe_prob(snd_ans.get("confidence"), 0.0),
+            )
             applied_sounds = (
                 [snd_choice] if snd_choice in PRO_SOUND_TAGS and snd_top_prob >= SOUND_MIN_PROB else []
             )
 
-            intensity_score = round(float(int_ans.get("score") if int_ans.get("score") is not None else 2.0), 3)
-            intensity_conf = round(float(int_ans.get("confidence") or 0.0), 3)
+            intensity_score = round(_safe_prob(int_ans.get("score"), 2.0), 3)
+            intensity_conf = round(_safe_prob(int_ans.get("confidence"), 0.0), 3)
             pace, loudness = intensity_to_pace_loudness(intensity_score)
 
             out[str(seg["id"])] = {
@@ -116,7 +133,7 @@ class SarvamPrismAdapter:
                 "emotion_tag": applied_emotion,
                 "emotion_confidence": emo_conf,
                 "emotion_probabilities": {
-                    k: round(float(v), 3) for k, v in (emo_probs.items() if isinstance(emo_probs, dict) else [])
+                    k: round(_safe_prob(v), 3) for k, v in (emo_probs.items() if isinstance(emo_probs, dict) else [])
                 },
                 "sound_choice": snd_choice,
                 "sound_tags": applied_sounds,
@@ -183,12 +200,8 @@ class SarvamPrismAdapter:
 
                 if self.settings.dry_run:
                     body = mock_prism_decisions(ordinal_state, model=model)
-                    sanitized_curl = (
-                        f"curl -X POST {endpoint} \\\n"
-                        f"  --max-time {int(self.settings.sarvam_prism_timeout_sec)} \\\n"
-                        f'  -H "api-subscription-key: $SARVAM_API_KEY" \\\n'
-                        f'  -H "Content-Type: application/json" \\\n'
-                        f"  -d '{json.dumps(payload, ensure_ascii=False)}'"
+                    sanitized_curl = build_sanitized_json_curl(
+                        endpoint, payload, timeout_sec=self.settings.sarvam_prism_timeout_sec
                     )
                     await self.cache.put(
                         cache_key=cache_key,
@@ -211,19 +224,24 @@ class SarvamPrismAdapter:
                     scores_by_id.update(self._parse_answers(body.get("answers") or {}, chunk, model))
                     continue
 
-                await self.cache.enforce_live_budget()
-                raw = await post_json_raw(
-                    endpoint,
-                    payload,
-                    api_key=self.settings.sarvam_api_key,
-                    timeout_sec=self.settings.sarvam_prism_timeout_sec,
-                )
+                slot_id = await self.cache.reserve_live_slot(product="prism", model=model)
+                try:
+                    raw = await post_json_raw(
+                        endpoint,
+                        payload,
+                        api_key=self.settings.sarvam_api_key,
+                        timeout_sec=self.settings.sarvam_prism_timeout_sec,
+                    )
+                except Exception as exc:
+                    await self.cache.finalize_live_slot(slot_id, status="failed")
+                    raise RuntimeError(sanitize_secret(str(exc), self.settings.sarvam_api_key)) from exc
                 body = raw.json()
-                await self.cache.record_ledger(
-                    product="prism", model=model, cache_hit=False, is_mock=False
-                )
                 if raw.status_code >= 400:
-                    raise RuntimeError(f"Sarvam Prism HTTP {raw.status_code}: {body}")
+                    await self.cache.finalize_live_slot(slot_id, status="failed")
+                    raise RuntimeError(
+                        f"Sarvam Prism HTTP {raw.status_code}: {sanitize_secret(str(body), self.settings.sarvam_api_key)}"
+                    )
+                await self.cache.finalize_live_slot(slot_id, status="ok")
 
                 stored = {
                     "request_id": body.get("request_id") or raw.headers.get("x-request-id"),
@@ -250,12 +268,14 @@ class SarvamPrismAdapter:
         except LiveBudgetExceededError:
             raise
         except Exception as exc:
+            err = sanitize_secret(str(exc), self.settings.sarvam_api_key)
+            logger.warning("Prism fallback triggered: %s", err[:240])
             return {
                 "scores_by_id": scores_by_id,
                 "model": model,
                 "skipped": False,
                 "fallback": True,
-                "error": str(exc)[:300],
+                "error": err[:300],
             }
 
         return {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from functools import lru_cache
 from pathlib import Path
@@ -108,6 +109,7 @@ SPEAKER_CATALOG: List[Dict[str, Any]] = [
     {"id": "kavitha_te_narration", "label": "Kavitha (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Female"},
     {"id": "tarun_te_narration", "label": "Tarun (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Male"},
     {"id": "suchitra_kn_narration", "label": "Suchitra (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Female"},
+# Gender unverified in Sarvam docs for harpreet_pa_narration — omitted intentionally (never guess)
     {"id": "harpreet_pa_narration", "label": "Harpreet (Punjabi Narration)", "lang": "pa-IN", "use_case": "Narration", "models": ["pro", "flash"]},
 ]
 
@@ -334,10 +336,13 @@ DEFAULT_SPEAKER_BY_LANG: Dict[str, str] = {
 PRO_MAX_CHARS = 500
 BASELINE_MAX_CHARS = 2500
 SAARAS_REST_MAX_SEC = 28.0  # Safety margin under Sarvam's 30s REST limit
+DICT_ID_RE = re.compile(r"^p_[0-9a-f]{8}$")
+PRO_STREAM_SAMPLE_RATES = frozenset({8000, 16000, 22050, 24000})
+PRO_REST_SAMPLE_RATES = frozenset({8000, 16000, 22050, 24000, 32000, 44100, 48000})
 
 # Verified Sarvam Translate (POST /translate) & Sarvam Prism (POST /v2/systemone) options
 ALL_TRANSLATE_MODELS: Tuple[str, ...] = ("mayura:v1", "sarvam-translate:v1", "sarvam-105b")
-ALL_EMOTION_ENGINES: Tuple[str, ...] = ("sarvam-prism", "sarvam-105b")
+ALL_EMOTION_ENGINES: Tuple[str, ...] = ("sarvam-prism", "local_dsp", "sarvam-105b")
 MAYURA_SUPPORTED_LANGUAGES = frozenset(SUPPORTED_LANGUAGES.keys())  # 11 languages
 MAYURA_MAX_CHARS = 1000
 SARVAM_TRANSLATE_MAX_CHARS = 2000

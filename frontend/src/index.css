@@ -10,7 +10,7 @@
   --soft: #22255a;
   --ink: #f1f1f7;
   --ink-dark: #131313;
-  --mute: #a6a9c8;
+  --mute: #b4b7d6;
   --line: #2a2d55;
   --ind: #3133a3;
   --ind2: #8196f8;
@@ -31,9 +31,15 @@
 
   button:focus-visible,
   a:focus-visible,
-  select:focus-visible {
+  select:focus-visible,
+  [role="button"]:focus-visible {
     outline: 2px solid var(--ind2);
     outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) var(--bg);
   }
 
   input:focus,
@@ -208,8 +214,8 @@
 }
 @keyframes step-scale-in {
   0% {
-    opacity: 0;
-    transform: translateY(14px) scale(0.88);
+    opacity: 1;
+    transform: translateY(8px) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -234,7 +240,7 @@
   animation: step-backdrop-out 180ms ease-in forwards;
 }
 .step-scale-in {
-  animation: step-scale-in 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: step-scale-in 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   transform-origin: center center;
 }
 .step-scale-out {
@@ -272,4 +278,13 @@
   cursor: pointer;
   border: 2px solid var(--ink-dark);
   box-shadow: 1px 1px 0 var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any, Dict, List, Optional
 
@@ -17,9 +18,12 @@ from backend.config import (
     SUPPORTED_LANGUAGES,
     Settings,
     get_settings,
+    sanitize_secret,
     supports_emotion_tags,
 )
 from backend.core.cache import RequestCache, compute_cache_key
+
+logger = logging.getLogger("dubsync.llm")
 
 
 _INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
@@ -41,40 +45,224 @@ def _looks_untranslated(source_text: str, dub_text: str, source_language: str, t
     return False
 
 
+_NEXT_KEY_RE = re.compile(r'\s*"[A-Za-z_][A-Za-z0-9_]*"\s*:')
+
+
+def _repair_llm_json(text: str) -> str:
+    """
+    Repair common single-line / Indic LLM JSON glitches without external deps:
+    - Unescaped straight double quotes inside string values (`"वह बोला "अरे" चलो"`)
+    - Literal unescaped newlines/tabs/carriage returns inside string literals
+    - Missing commas between object properties (`"a": "x" "b": "y"`) or objects (`}{`)
+    - Trailing commas before `}` or `]`
+    """
+    out: List[str] = []
+    n = len(text)
+    i = 0
+    in_string = False
+    is_key = False
+    escaped = False
+    # Track enclosing container ('{' or '[') and last structural token
+    containers: List[str] = []
+    last_tok = ""
+
+    while i < n:
+        ch = text[i]
+        if in_string:
+            if escaped:
+                out.append(ch)
+                escaped = False
+            elif ch == "\\":
+                out.append(ch)
+                escaped = True
+            elif ch == "\n":
+                out.append("\\n")
+            elif ch == "\r":
+                out.append("\\r")
+            elif ch == "\t":
+                out.append("\\t")
+            elif ch == '"':
+                j = i + 1
+                while j < n and text[j] in " \t\r\n":
+                    j += 1
+                nxt = text[j] if j < n else ""
+                if is_key:
+                    if nxt == ":":
+                        in_string = False
+                        out.append('"')
+                        last_tok = "STR"
+                    else:
+                        out.append('\\"')
+                else:
+                    if nxt in (",", "}", "]", ""):
+                        in_string = False
+                        out.append('"')
+                        last_tok = "STR"
+                    elif (
+                        nxt == '"'
+                        and containers
+                        and containers[-1] == "{"
+                        and _NEXT_KEY_RE.match(text[i + 1 : min(n, i + 80)])
+                    ):
+                        # Closing quote of a value where the LLM forgot the comma before the next key
+                        in_string = False
+                        out.append('",')
+                        last_tok = ","
+                    else:
+                        # Unescaped quote inside text content
+                        out.append('\\"')
+            else:
+                out.append(ch)
+        else:
+            if ch == '"':
+                in_string = True
+                is_key = bool(containers and containers[-1] == "{" and last_tok in ("{", ","))
+                if last_tok in ("}", "]", "STR") and containers:
+                    out.append(",")
+                out.append('"')
+            elif ch == "{":
+                if last_tok in ("}", "]", "STR") and containers and containers[-1] == "[":
+                    out.append(",")
+                containers.append("{")
+                out.append("{")
+                last_tok = "{"
+            elif ch == "[":
+                if last_tok in ("}", "]", "STR") and containers and containers[-1] == "[":
+                    out.append(",")
+                containers.append("[")
+                out.append("[")
+                last_tok = "["
+            elif ch == "}":
+                if containers and containers[-1] == "{":
+                    containers.pop()
+                out.append("}")
+                last_tok = "}"
+            elif ch == "]":
+                if containers and containers[-1] == "[":
+                    containers.pop()
+                out.append("]")
+                last_tok = "]"
+            elif ch in (",", ":"):
+                out.append(ch)
+                last_tok = ch
+            else:
+                out.append(ch)
+                if ch not in " \t\r\n":
+                    last_tok = "LIT"
+        i += 1
+
+    repaired = "".join(out)
+    # Remove trailing commas before closing brackets/braces
+    repaired = re.sub(r",\s*([}\]])", r"\1", repaired)
+    return repaired
+
+
+def _salvage_segment_objects(text: str) -> List[Dict[str, Any]]:
+    """Last-resort recovery for truncated LLM JSON: pull complete segment objects."""
+    decoder = json.JSONDecoder(strict=False)
+    salvaged: List[Dict[str, Any]] = []
+    pos = 0
+    while True:
+        idx = text.find("{", pos)
+        if idx == -1:
+            break
+        try:
+            obj, end_idx = decoder.raw_decode(text, idx)
+        except json.JSONDecodeError:
+            pos = idx + 1
+            continue
+        if isinstance(obj, dict) and "dub_text" in obj and "id" in obj:
+            salvaged.append(obj)
+            pos = end_idx
+        else:
+            pos = idx + 1
+    return salvaged
+
+
 def _extract_json_object(raw_text: Optional[str]) -> Dict[str, Any]:
-    """Robustly parse JSON from LLM content (handles optional markdown code fences)."""
+    """Robustly parse JSON from LLM content (fences, unescaped quotes, missing commas, truncation)."""
     if not raw_text or not isinstance(raw_text, str) or not raw_text.strip():
         raise ValueError("Sarvam LLM returned empty content; cannot parse localization JSON.")
     cleaned = raw_text.strip()
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
     if fence:
         cleaned = fence.group(1).strip()
+
+    # 1. Happy path: strict JSON
     try:
         parsed = json.loads(cleaned)
         return parsed if isinstance(parsed, dict) else {"segments": parsed}
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as orig_err:
+        # 2. Slice outermost {...}
         start = cleaned.find("{")
         end = cleaned.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            return json.loads(cleaned[start : end + 1])
-        raise
+        candidate = cleaned[start : end + 1] if (start != -1 and end != -1 and end > start) else cleaned
+
+        for attempt_text in (candidate, _repair_llm_json(candidate)):
+            try:
+                parsed = json.loads(attempt_text, strict=False)
+                if attempt_text is not candidate:
+                    logger.warning("Repaired malformed LLM JSON (%s).", orig_err)
+                return parsed if isinstance(parsed, dict) else {"segments": parsed}
+            except json.JSONDecodeError:
+                continue
+
+        # 3. Last-resort salvage of complete segment dicts from truncated/broken output
+        repaired_text = _repair_llm_json(candidate)
+        salvaged = _salvage_segment_objects(candidate) or _salvage_segment_objects(repaired_text)
+        if salvaged:
+            logger.warning(
+                "Salvaged %d complete segment objects from broken LLM JSON (%s).",
+                len(salvaged),
+                orig_err,
+            )
+            return {"segments": salvaged}
+
+        # Include a concise sanitized snippet around the failure position for debugging
+        pos = getattr(orig_err, "pos", 0) or 0
+        lo = max(0, pos - 60)
+        hi = min(len(candidate), pos + 60)
+        snippet = candidate[lo:hi].replace("\n", "\\n")
+        logger.error("Unrecoverable LLM JSON (%s) around char %d: ...%s...", orig_err, pos, snippet)
+        raise orig_err
+
+
+def _safe_float(val: Any, default: float) -> float:
+    if val is None or val == "":
+        return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
 
 
 def _sanitize_pro_params(raw: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        raw = {}
     emotion = raw.get("emotion_tag")
     if emotion not in PRO_EMOTION_TAGS:
         emotion = None
-    sounds = [s for s in (raw.get("sound_tags") or []) if s in PRO_SOUND_TAGS][:2]
-    pace = float(raw.get("pace", 1.0) or 1.0)
-    pitch = float(raw.get("pitch", 0.0) or 0.0)
-    loudness = float(raw.get("loudness", 1.0) or 1.0)
+    raw_sounds = raw.get("sound_tags")
+    if isinstance(raw_sounds, str):
+        raw_sounds = [raw_sounds]
+    elif not isinstance(raw_sounds, list):
+        raw_sounds = []
+    sounds = [s for s in raw_sounds if isinstance(s, str) and s in PRO_SOUND_TAGS][:2]
+    pace = _safe_float(raw.get("pace"), 1.0)
+    pitch = _safe_float(raw.get("pitch"), 0.0)
+    loudness = _safe_float(raw.get("loudness"), 1.0)
+    sr_raw = raw.get("speech_sample_rate")
+    try:
+        sr = int(sr_raw) if sr_raw else 22050
+    except (TypeError, ValueError):
+        sr = 22050
     return {
         "emotion_tag": emotion,
         "sound_tags": sounds,
         "pace": round(max(0.5, min(2.0, pace)), 2),
         "pitch": round(max(-0.5, min(0.5, pitch)), 2),
         "loudness": round(max(0.1, min(2.5, loudness)), 2),
-        "speech_sample_rate": int(raw.get("speech_sample_rate") or 22050),
+        "speech_sample_rate": sr,
         "output_audio_codec": "wav",
         "dict_id": raw.get("dict_id") or None,
     }
@@ -112,7 +300,7 @@ class SarvamLLMAdapter:
         for idx, s in enumerate(segments):
             dur_ms = max(400, int(s["end_ms"]) - int(s["start_ms"]))
             dur_sec = dur_ms / 1000.0
-            max_words = max(2, int(round(dur_sec * (2.4 if is_english_target else 2.2))))
+            max_words = max(2, int(round(dur_sec * (2.1 if is_english_target else 1.85))))
             row_obj: Dict[str, Any] = {
                 "id": f"seg_{idx:03d}",
                 "duration_ms": dur_ms,
@@ -186,7 +374,7 @@ class SarvamLLMAdapter:
             "8. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
             "9. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
             f"10. Use speaker_id `{default_speaker_id}`.\n"
-            "Return STRICT JSON ONLY with schema:\n"
+            "Return STRICT VALID RFC 8259 JSON ONLY (escape any double quote inside strings as \\\", never omit commas between fields/objects) with schema:\n"
             '{"segments": [{"id": "seg_000", "dub_text": "...", "emotion_label": "...", '
             f'"speaker_id": "{default_speaker_id}", '
             '"pro_params": {"emotion_tag": null, "sound_tags": [], "pace": 1.0, "pitch": 0.0, "loudness": 1.0}}]}'
@@ -203,7 +391,12 @@ class SarvamLLMAdapter:
     ) -> Dict[str, Any]:
         ord_to_id = {f"seg_{idx:03d}": str(s["id"]) for idx, s in enumerate(segments)}
         remapped = []
-        for idx, item in enumerate(body.get("segments") or []):
+        raw_items = body.get("segments")
+        if not isinstance(raw_items, list):
+            raw_items = []
+        for idx, item in enumerate(raw_items):
+            if not isinstance(item, dict):
+                continue
             raw_id = str(item.get("id") or f"seg_{idx:03d}")
             caller_id = ord_to_id.get(raw_id)
             if caller_id is None and idx < len(segments):
@@ -290,12 +483,27 @@ class SarvamLLMAdapter:
                 "is_mock": True,
             }
 
-        await self.cache.enforce_live_budget()
-        raw, parsed = await self._call_llm_json(endpoint, req_payload, model)
+        try:
+            raw, parsed = await self._call_llm_json(endpoint, req_payload, model)
+        except (json.JSONDecodeError, ValueError) as parse_exc:
+            if translated_drafts:
+                logger.warning(
+                    "Sarvam LLM JSON failed (%s); falling back cleanly to already-paid translated drafts.",
+                    parse_exc,
+                )
+                return self._fallback_from_drafts(
+                    segments=segments,
+                    ordinal_segs=ordinal_segs,
+                    translated_drafts=translated_drafts,
+                    default_speaker_id=default_speaker_id,
+                    model=model,
+                    reason=str(parse_exc),
+                )
+            raise
 
         # Sanity guard: if LLM echoed source script / untranslated text, retry once strictly.
         src_by_ord = {f"seg_{idx:03d}": str(s.get("source_text") or "") for idx, s in enumerate(ordinal_segs)}
-        parsed_segs = parsed.get("segments") or []
+        parsed_segs = [x for x in (parsed.get("segments") or []) if isinstance(x, dict)]
         bad_count = sum(
             1
             for idx, item in enumerate(parsed_segs)
@@ -318,13 +526,15 @@ class SarvamLLMAdapter:
                 **req_payload,
                 "messages": [*messages, {"role": "user", "content": retry_note}],
             }
-            await self.cache.enforce_live_budget()
+            logger.warning("LLM echoed %d/%d untranslated lines for %s; retrying once.", bad_count, len(parsed_segs), target_language)
             raw, parsed = await self._call_llm_json(endpoint, retry_payload, model)
 
         body = raw.json()
         use_tags = supports_emotion_tags(tts_model)
         normalized_segs = []
-        for item in parsed.get("segments") or []:
+        for idx, item in enumerate(parsed.get("segments") or []):
+            if not isinstance(item, dict):
+                continue
             spk = item.get("speaker_id") or default_speaker_id
             if spk not in ALL_KNOWN_SPEAKERS:
                 spk = default_speaker_id
@@ -334,7 +544,7 @@ class SarvamLLMAdapter:
                 pro_p["sound_tags"] = []
             normalized_segs.append(
                 {
-                    "id": item.get("id"),
+                    "id": item.get("id") or f"seg_{idx:03d}",
                     "dub_text": strip_pro_tags(str(item.get("dub_text") or "")),
                     "emotion_label": str(item.get("emotion_label") or "neutral"),
                     "speaker_id": spk,
@@ -369,30 +579,106 @@ class SarvamLLMAdapter:
             "is_mock": False,
         }
 
+    def _fallback_from_drafts(
+        self,
+        *,
+        segments: List[Dict[str, Any]],
+        ordinal_segs: List[Dict[str, Any]],
+        translated_drafts: Dict[str, str],
+        default_speaker_id: str,
+        model: str,
+        reason: str,
+    ) -> Dict[str, Any]:
+        """Keep a paid dub run alive using verified Mayura / Sarvam Translate drafts."""
+        fallback_segs = []
+        for idx, s in enumerate(ordinal_segs):
+            orig_id = str(s.get("_orig_id") or "")
+            draft = translated_drafts.get(orig_id) or translated_drafts.get(f"seg_{idx:03d}") or s.get("source_text") or ""
+            fallback_segs.append(
+                {
+                    "id": f"seg_{idx:03d}",
+                    "dub_text": strip_pro_tags(str(draft)),
+                    "emotion_label": "neutral",
+                    "speaker_id": default_speaker_id,
+                    "pro_params": _sanitize_pro_params({}),
+                }
+            )
+        stored = {
+            "request_id": None,
+            "model": model,
+            "segments": fallback_segs,
+            "llm_fallback_used": True,
+            "llm_fallback_reason": reason,
+        }
+        return {
+            **self._remap_to_caller_ids(stored, segments),
+            "cache_hit": False,
+            "is_mock": False,
+        }
+
     async def _call_llm_json(
         self, endpoint: str, req_payload: Dict[str, Any], model: str
     ) -> tuple[Any, Dict[str, Any]]:
-        raw = await post_json_raw(
-            endpoint,
-            req_payload,
-            api_key=self.settings.sarvam_api_key,
-            timeout_sec=self.settings.sarvam_llm_timeout_sec,
-        )
-        body = raw.json()
-        await self.cache.record_ledger(product="llm", model=model, cache_hit=False, is_mock=False)
-        if raw.status_code >= 400:
-            raise RuntimeError(
-                f"Sarvam-105B localization failed (HTTP {raw.status_code}): {body}"
-            )
-        choice = (body.get("choices") or [{}])[0] or {}
-        message = choice.get("message") or {}
-        content = message.get("content")
-        if not content or not isinstance(content, str) or not content.strip():
-            finish_reason = choice.get("finish_reason")
-            has_reasoning = bool(message.get("reasoning_content"))
-            usage = body.get("usage")
-            raise RuntimeError(
-                f"Sarvam LLM ({model}) returned empty message.content "
-                f"(finish_reason={finish_reason}, has_reasoning_content={has_reasoning}, usage={usage})."
-            )
-        return raw, _extract_json_object(content)
+        last_err: Optional[Exception] = None
+        payload = req_payload
+        for attempt in range(2):
+            slot_id = await self.cache.reserve_live_slot(product="llm", model=model)
+            try:
+                raw = await post_json_raw(
+                    endpoint,
+                    payload,
+                    api_key=self.settings.sarvam_api_key,
+                    timeout_sec=self.settings.sarvam_llm_timeout_sec,
+                )
+            except Exception as exc:
+                await self.cache.finalize_live_slot(slot_id, status="failed")
+                raise RuntimeError(sanitize_secret(str(exc), self.settings.sarvam_api_key)) from exc
+            try:
+                body = raw.json()
+            except Exception as exc:
+                await self.cache.finalize_live_slot(slot_id, status="failed")
+                raise RuntimeError(
+                    f"Sarvam LLM ({model}) returned non-JSON HTTP {raw.status_code} response."
+                ) from exc
+            if raw.status_code >= 400:
+                await self.cache.finalize_live_slot(slot_id, status="failed")
+                raise RuntimeError(
+                    f"Sarvam-105B localization failed (HTTP {raw.status_code}): {sanitize_secret(str(body), self.settings.sarvam_api_key)}"
+                )
+            await self.cache.finalize_live_slot(slot_id, status="ok")
+            choice = (body.get("choices") or [{}])[0] or {}
+            message = choice.get("message") or {}
+            content = message.get("content")
+            if not content or not isinstance(content, str) or not content.strip():
+                finish_reason = choice.get("finish_reason")
+                has_reasoning = bool(message.get("reasoning_content"))
+                usage = body.get("usage")
+                last_err = ValueError(
+                    f"Sarvam LLM ({model}) returned empty message.content "
+                    f"(finish_reason={finish_reason}, has_reasoning_content={has_reasoning}, usage={usage})."
+                )
+            else:
+                try:
+                    return raw, _extract_json_object(content)
+                except (json.JSONDecodeError, ValueError) as exc:
+                    last_err = exc
+            if attempt == 0:
+                logger.warning("LLM JSON parse failed on attempt 1 (%s); retrying once with strict JSON reminder.", last_err)
+                payload = {
+                    **req_payload,
+                    "temperature": 0.1,
+                    "messages": [
+                        *req_payload["messages"],
+                        {
+                            "role": "user",
+                            "content": (
+                                "CRITICAL: Your previous reply was invalid JSON "
+                                f"({last_err}). Re-send the exact JSON object as strictly valid RFC 8259 JSON ONLY. "
+                                'Escape every inner quote as \\" (or use single quotes), put a comma between every field and object, '
+                                "and output zero markdown or extra commentary."
+                            ),
+                        },
+                    ],
+                }
+        assert last_err is not None
+        raise last_err

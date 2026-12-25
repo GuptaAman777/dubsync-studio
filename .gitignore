@@ -30,3 +30,4 @@ data/*.db-wal
 # OS / editor
 .DS_Store
 Thumbs.db
+docs/demo_v2_master/

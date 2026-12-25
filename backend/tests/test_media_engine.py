@@ -49,7 +49,7 @@ async def test_ffmpeg_extract_align_srt_and_mux(tmp_path: Path) -> None:
     assert stt_wav.exists() and stt_wav.stat().st_size > 1000
     assert orig_wav.exists() and orig_wav.stat().st_size > 1000
 
-    # Create two mock TTS segments; make the first intentionally too long to trigger overflow (>1.25x)
+    # Create two mock TTS segments; make the first intentionally too long to trigger overflow (>1.48x rubberband cap)
     seg1_wav = tmp_path / "seg1.wav"
     seg2_wav = tmp_path / "seg2.wav"
     seg1_wav.write_bytes(
@@ -75,18 +75,19 @@ async def test_ffmpeg_extract_align_srt_and_mux(tmp_path: Path) -> None:
     ]
 
     master_wav = tmp_path / "dubbed_master.wav"
-    _, timing = await build_master_dubbed_wav(
+    _, timing, mix_qa = await build_master_dubbed_wav(
         segments=segments,
         video_duration_ms=meta["duration_ms"],
         out_wav_path=master_wav,
         original_wav_path=orig_wav,
         original_duck_volume=0.1,
     )
+    assert mix_qa["overlap_count"] == 0
     assert master_wav.exists()
     master_dur = await get_audio_duration_ms(master_wav)
     assert abs(master_dur - meta["duration_ms"]) < 250
     t_map = {t["id"]: t for t in timing}
-    assert t_map["s1"]["speed_factor_applied"] == 1.25
+    assert t_map["s1"]["speed_factor_applied"] == 1.48
     assert t_map["s1"]["timing_overflow_warning"] is True
     assert t_map["s2"]["timing_overflow_warning"] is False
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
-import { ApiError, api } from "./api/client";
+import { ApiError, api, type UploadProgress } from "./api/client";
+import { useI18n } from "./i18n";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
 import { ContentStudioCard, type ContentStudioRunOptions } from "./components/ContentStudioCard";
 import { DualVideoPlayer } from "./components/DualVideoPlayer";
@@ -71,6 +72,7 @@ function readInitialTabs(): TabItem[] {
 }
 
 export default function App() {
+  const { t } = useI18n();
   const [catalog, setCatalog] = useState<ConfigCatalog | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySummary | null>(null);
@@ -104,6 +106,7 @@ export default function App() {
   const [ttsModel, setTtsModel] = useState("bulbul:v4-pro");
 
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [seekMs, setSeekMs] = useState<number | null>(null);
@@ -116,7 +119,15 @@ export default function App() {
   const [xrayOpen, setXrayOpen] = useState(false);
   const [flagSegment, setFlagSegment] = useState<Segment | null>(null);
   const [warnDismissed, setWarnDismissed] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    body: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
   const deletedIdsRef = useRef<Set<string>>(new Set());
+  const metaReqIdRef = useRef(0);
+  const lastSyncedProjIdRef = useRef<string | null>(null);
   const projectsRef = useRef<Record<string, Project>>({});
   projectsRef.current = projectsById;
 
@@ -211,6 +222,7 @@ export default function App() {
   }, [health?.public_demo_mode]);
 
   const refreshMeta = useCallback(async () => {
+    const reqId = ++metaReqIdRef.current;
     try {
       const [h, t, b, list] = await Promise.all([
         api.health(),
@@ -218,11 +230,11 @@ export default function App() {
         api.listBugs(),
         api.listProjects(),
       ]);
+      if (reqId !== metaReqIdRef.current) return;
       setHealth(h);
       setTelemetry(t);
       setBugs(b);
       setSavedProjects(list);
-      // Prune tabs pointing to deleted/expired projects
       const validIds = new Set(list.map((p) => p.id));
       setTabs((prev) => {
         const cleaned = prev.filter(
@@ -262,19 +274,28 @@ export default function App() {
   // Lazy-load full project details whenever switching to a project tab
   useEffect(() => {
     if (!activeProjectId) return;
-    if (projectsById[activeProjectId]) return;
+    if (projectsRef.current[activeProjectId]) return;
+    let cancelled = false;
     api
       .getProject(activeProjectId)
       .then((proj) => {
-        setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
+        if (!cancelled) setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       })
       .catch((e) => {
+        if (cancelled) return;
         setError(e instanceof Error ? e.message : "Failed to load project");
         setTabs((prev) =>
-          prev.map((t) => (t.id === activeTabId ? { ...t, kind: "home", projectId: undefined } : t))
+          prev.map((tab) =>
+            tab.projectId === activeProjectId
+              ? { ...tab, kind: "home", projectId: undefined, customTitle: undefined }
+              : tab
+          )
         );
       });
-  }, [activeProjectId, projectsById, activeTabId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProjectId]);
 
   // Poll processing job progress across open tabs (main pipeline + opt-in Content Studio)
   const processingIdsKey = useMemo(
@@ -531,9 +552,42 @@ export default function App() {
     }
   };
 
-  // Sync DubConfigBar selections when switching between project tabs
+  // Global playback keyboard shortcuts (Space play/pause, J/L ±5s when not typing)
   useEffect(() => {
-    if (!project) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (settingsOpen || exportOpen || flagSegment || confirmState) return;
+      if (e.key === "j" || e.key === "J") {
+        if (project?.status === "completed") {
+          setSeekMs(Math.max(0, playheadMs - 5000));
+        }
+      } else if (e.key === "l" || e.key === "L") {
+        if (project?.status === "completed") {
+          setSeekMs(Math.min(project.duration_ms, playheadMs + 5000));
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen, exportOpen, flagSegment, confirmState, project?.status, project?.duration_ms, playheadMs]);
+
+  // Sync DubConfigBar selections ONLY when switching project tabs (never wipe unsaved edits on catalog reload!)
+  useEffect(() => {
+    if (!project) {
+      lastSyncedProjIdRef.current = null;
+      return;
+    }
+    if (lastSyncedProjIdRef.current === project.id) return;
+    lastSyncedProjIdRef.current = project.id;
     setTargetLang(project.target_language || "hi-IN");
     setDubStyle(project.localization_style || "hinglish_creator");
     const avail = catalog?.speakers ?? [];
@@ -543,7 +597,7 @@ export default function App() {
     }
     if (
       project.default_speaker_id &&
-      avail.some((sp) => sp.id === project.default_speaker_id)
+      (avail.length === 0 || avail.some((sp) => sp.id === project.default_speaker_id))
     ) {
       setSpeakerId(project.default_speaker_id);
     } else if (matching.length > 0) {
@@ -551,14 +605,7 @@ export default function App() {
     } else if (project.default_speaker_id) {
       setSpeakerId(project.default_speaker_id);
     }
-  }, [
-    project?.id,
-    project?.target_language,
-    project?.localization_style,
-    project?.default_speaker_id,
-    project?.default_tts_model,
-    catalog,
-  ]);
+  }, [project?.id, catalog]);
 
   const hasConfigChanged = Boolean(
     project &&
@@ -574,13 +621,26 @@ export default function App() {
     const targetTabId = activeTabObj?.id;
     setError(null);
     setUploading(true);
+    setUploadProgress({
+      fileName: file.name,
+      loaded: 0,
+      total: Math.max(1, file.size),
+      pct: 0,
+      bytesPerSec: 0,
+      etaSec: null,
+      finalizing: false,
+    });
     try {
-      const proj = await api.uploadVideo(file, {
-        target_language: targetLang,
-        localization_style: dubStyle,
-        default_speaker_id: speakerId,
-        default_tts_model: ttsModel,
-      });
+      const proj = await api.uploadVideo(
+        file,
+        {
+          target_language: targetLang,
+          localization_style: dubStyle,
+          default_speaker_id: speakerId,
+          default_tts_model: ttsModel,
+        },
+        (progress) => setUploadProgress(progress)
+      );
       setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       setTabs((prev) => {
         if (targetTabId && prev.some((t) => t.id === targetTabId)) {
@@ -597,7 +657,16 @@ export default function App() {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
+  };
+
+  const handleTrim = async (startMs: number, endMs: number) => {
+    if (!project) return;
+    setError(null);
+    const updated = await api.trimProject(project.id, startMs, endMs);
+    setProjectsById((prev) => ({ ...prev, [updated.id]: updated }));
+    await refreshMeta();
   };
 
   const handleStartDub = async () => {
@@ -611,23 +680,34 @@ export default function App() {
         default_speaker_id: speakerId,
         default_tts_model: ttsModel,
       });
-      setProjectsById((prev) => ({
-        ...prev,
-        [project.id]: {
-          ...project,
-          target_language: targetLang,
-          localization_style: dubStyle,
-          default_speaker_id: speakerId,
-          default_tts_model: ttsModel,
-          status: "processing",
-          progress_step: "Starting pipeline...",
-          progress_pct: 5,
-          error_message: null,
-        },
-      }));
+      setProjectsById((prev) => {
+        const cur = prev[project.id] ?? project;
+        return {
+          ...prev,
+          [project.id]: {
+            ...cur,
+            target_language: targetLang,
+            localization_style: dubStyle,
+            default_speaker_id: speakerId,
+            default_tts_model: ttsModel,
+            status: "processing",
+            progress_step: "Starting pipeline...",
+            progress_pct: 5,
+            error_message: null,
+          },
+        };
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to start Auto-Dub");
     }
+  };
+
+  const handleSyncContentStudio = async () => {
+    if (!project) return;
+    setError(null);
+    const res = await api.syncContentStudio(project.id);
+    setProjectsById((prev) => ({ ...prev, [res.project.id]: res.project }));
+    await refreshMeta();
   };
 
   const handleStartContentStudio = async (opts: ContentStudioRunOptions) => {
@@ -651,6 +731,7 @@ export default function App() {
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to start Content Studio dub");
+      throw e;
     }
   };
 
@@ -677,11 +758,20 @@ export default function App() {
     }
   };
 
-  const handleRebuildExport = async (duckVolume: number, srtMode: "dub" | "bilingual") => {
+  const handleRebuildExport = async (
+    duckVolume: number,
+    srtMode: "dub" | "bilingual",
+    mastering?: {
+      eq_match_strength: number;
+      vocal_suppress_bed: boolean;
+      dynamic_ducking: boolean;
+    }
+  ) => {
     if (!project) return;
     const updated = await api.exportProject(project.id, {
       original_duck_volume: duckVolume,
       srt_mode: srtMode,
+      ...(mastering ?? {}),
     });
     setProjectsById((prev) => ({ ...prev, [updated.id]: updated }));
     await refreshMeta();
@@ -708,7 +798,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0E0F26] text-[#F1F1F7]">
+    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#0E0F26] text-[#F1F1F7]">
       <TopBar
         health={health}
         activeTtsModel={activeTtsModel}
@@ -734,15 +824,14 @@ export default function App() {
           onRenameTab={handleRenameTab}
         />
 
-        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 py-5 sm:px-5">
+        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 py-4 sm:px-5 sm:py-5">
         {health?.public_demo_mode && !warnDismissed && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border-2 border-[#FFB053]/70 bg-[#3A2A12]/80 px-4 py-2.5 text-xs text-[#FFB053]">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                <strong>Heads up — temporary session:</strong> All uploaded videos, cache, and
-                progress are wiped automatically after you close this tab/browser. Export your{" "}
-                <code>.mp4</code> / <code>.wav</code> / <code>.srt</code> before leaving!
+                <strong>{t("app.tempWarningTitle")}</strong>{" "}
+                {t("app.tempWarningBody")}
               </span>
             </div>
             <button
@@ -757,8 +846,19 @@ export default function App() {
         )}
 
         {error && (
-          <div className="mb-4 rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-4 py-3 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]">
-            {error}
+          <div
+            role="alert"
+            className="mb-4 flex items-start justify-between gap-3 rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-4 py-3 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label={t("common.dismiss")}
+              className="shrink-0 rounded-[3px] p-0.5 text-[#FF8A80] hover:bg-[#0E0F26]/50"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 
@@ -800,13 +900,21 @@ export default function App() {
             llmModel={activeLlmModel}
             ttsModel={ttsModel}
             uploading={uploading}
+            uploadProgress={uploadProgress}
             onUpload={handleUpload}
             onStartDub={handleStartDub}
             onOpenProject={handleOpenProject}
-            onDeleteProject={handleDeleteProject}
+            onDeleteProject={(id) =>
+              setConfirmState({
+                title: "Delete video?",
+                body: "This removes the uploaded clip, cached audio, and exports permanently.",
+                confirmLabel: t("app.deleteVideo"),
+                onConfirm: () => handleDeleteProject(id),
+              })
+            }
           />
         ) : !project ? (
-          <div className="py-16 text-center text-sm text-[#A6A9C8]">Loading project...</div>
+          <div className="py-16 text-center text-sm text-[#A6A9C8]">{t("app.loadingProject")}</div>
         ) : project.status !== "completed" ? (
           <UploadDropzone
             project={project}
@@ -818,14 +926,16 @@ export default function App() {
             llmModel={activeLlmModel}
             ttsModel={project.status === "processing" ? project.default_tts_model || ttsModel : ttsModel}
             uploading={uploading}
+            uploadProgress={uploadProgress}
             onUpload={handleUpload}
+            onTrim={project.status === "uploaded" ? handleTrim : undefined}
             onStartDub={handleStartDub}
           />
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-            <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+          <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-6">
+            <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
               <DualVideoPlayer
-                key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.default_tts_model ?? ""}_${project.segments[0]?.beta_cache_key ?? ""}`}
+                key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.default_tts_model ?? ""}`}
                 project={project}
                 seekMs={seekMs}
                 pauseSignal={videoPauseSignal}
@@ -839,22 +949,31 @@ export default function App() {
                   onClick={handleNewHomeTab}
                   className="pixel-btn-sec px-4 py-1.5 text-xs"
                 >
-                  + Upload another video
+                  {t("app.uploadAnother")}
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDeleteProject(project.id)}
+                  onClick={() =>
+                    setConfirmState({
+                      title: `Delete "${project.title}"?`,
+                      body: "This removes the uploaded clip, dubbed stems, and exports permanently.",
+                      confirmLabel: t("app.deleteVideo"),
+                      onConfirm: () => handleDeleteProject(project.id),
+                    })
+                  }
                   className="flex items-center gap-1.5 rounded-full border-2 border-[#2A2D55] bg-[#181A3A] px-3.5 py-1.5 text-xs font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Delete video
+                  {t("app.deleteVideo")}
                 </button>
               </div>
               <ContentStudioCard
                 key={project.id}
                 project={project}
                 catalog={catalog}
+                pauseSignal={previewPauseSignal}
                 onStart={handleStartContentStudio}
+                onSync={handleSyncContentStudio}
                 onVideoPlay={stopAllAudio}
               />
             </div>
@@ -928,6 +1047,46 @@ export default function App() {
         segments={project?.segments ?? []}
         onExportFeedback={handleExportFeedback}
       />
+
+      {confirmState && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={confirmState.title}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setConfirmState(null);
+          }}
+          className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm"
+        >
+          <div className="pixel-modal step-scale-in w-full max-w-sm space-y-4 p-5">
+            <div>
+              <div className="font-pixel text-[9px] uppercase text-[#FF8A80]">Confirm Action</div>
+              <h3 className="mt-1 text-base font-bold text-[#F1F1F7]">{confirmState.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-[#A6A9C8]">{confirmState.body}</p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmState(null)}
+                className="pixel-btn-sec px-4 py-1.5 text-xs"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = confirmState.onConfirm;
+                  setConfirmState(null);
+                  await fn();
+                }}
+                className="rounded-full border-2 border-[#FF8A80] bg-[#FF8A80] px-4 py-1.5 text-xs font-bold text-[#131313] shadow-[2px_2px_0_#F1F1F7] transition hover:brightness-105"
+              >
+                {confirmState.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Footer models={health?.models} />
     </div>

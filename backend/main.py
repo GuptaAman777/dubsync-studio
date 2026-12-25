@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -52,7 +53,7 @@ from backend.core.cleanup import (
     wipe_owner_session,
 )
 from backend.core.job_runner import JobRunner, new_project_id
-from backend.core.media_engine import MediaEngineError, probe_video
+from backend.core.media_engine import MediaEngineError, probe_video, trim_video_lossless
 from backend.core.security import (
     attach_session_cookie,
     decrypt_secret,
@@ -71,6 +72,7 @@ from backend.db.models import (
     ExportRequest,
     RedubRequest,
     SegmentUpdateRequest,
+    TrimVideoRequest,
 )
 from backend.export.feedback_exporter import (
     compute_beta_telemetry,
@@ -79,6 +81,44 @@ from backend.export.feedback_exporter import (
 )
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
+_FFMPEG_SEM = asyncio.Semaphore(3)
+logger = logging.getLogger("dubsync.api")
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+
+
+async def _recover_stranded_jobs(db_path: Path) -> None:
+    """On startup, recover stranded processing flags and pending live ledger rows."""
+    cache = RequestCache(db_path=db_path)
+    reconciled = await cache.reconcile_ledger()
+    async with open_db(db_path) as db:
+        cur_p = await db.execute(
+            """
+            UPDATE projects
+            SET status='error', progress_step='Interrupted', progress_pct=0,
+                error_message='Server restarted during processing. Click Re-Dub to resume.'
+            WHERE status='processing'
+            """
+        )
+        cur_cs = await db.execute(
+            """
+            UPDATE projects
+            SET cs_status='error', cs_progress_step='Interrupted', cs_progress_pct=0,
+                cs_error_message='Server restarted while polling Content Studio. Click Sync Status to recover outputs (0 extra credits).'
+            WHERE cs_status='processing'
+            """
+        )
+        await db.commit()
+    if reconciled or (cur_p.rowcount or 0) or (cur_cs.rowcount or 0):
+        logger.info(
+            "Startup recovery: reconciled=%d ledger rows, %d dub jobs, %d Content Studio jobs.",
+            reconciled,
+            cur_p.rowcount or 0,
+            cur_cs.rowcount or 0,
+        )
 
 
 @asynccontextmanager
@@ -87,6 +127,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings.ensure_dirs()
     check_ffmpeg_binaries()
     await init_db(settings.db_path)
+    await _recover_stranded_jobs(settings.db_path)
     cleanup_task: Optional[asyncio.Task[None]] = None
     if settings.public_demo_mode:
         await cleanup_expired_data(settings)
@@ -173,22 +214,47 @@ async def _get_runner(owner_id: str = "legacy") -> JobRunner:
 
 
 def _range_stream_file(path: Path, request: Request, media_type: Optional[str] = None) -> Response:
-    """Serve video/audio with HTTP 206 Range support for smooth scrubbing in HTML5 players."""
+    """Serve video/audio with strict RFC 9110 HTTP 206 / 416 Range support."""
     if not path.exists():
         raise HTTPException(status_code=404, detail="Media file not found")
     file_size = path.stat().st_size
     content_type = media_type or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     range_header = request.headers.get("range")
 
-    if not range_header or not range_header.startswith("bytes="):
+    if not range_header or not range_header.strip().lower().startswith("bytes="):
         return FileResponse(path, media_type=content_type, headers={"Accept-Ranges": "bytes"})
 
-    spec = range_header.replace("bytes=", "").split(",")[0].strip()
+    if file_size == 0:
+        return Response(status_code=416, headers={"Content-Range": "bytes */0", "Accept-Ranges": "bytes"})
+
+    spec = range_header.strip()[6:].split(",")[0].strip()
+    if "-" not in spec:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"})
+
     start_str, _, end_str = spec.partition("-")
-    start = int(start_str) if start_str else 0
-    end = int(end_str) if end_str else file_size - 1
-    start = max(0, min(start, file_size - 1))
-    end = max(start, min(end, file_size - 1))
+    start_str, end_str = start_str.strip(), end_str.strip()
+    try:
+        if not start_str and end_str:
+            # Suffix range: last N bytes
+            suffix_len = int(end_str)
+            if suffix_len <= 0:
+                raise ValueError("Invalid suffix length")
+            start = max(0, file_size - suffix_len)
+            end = file_size - 1
+        elif start_str and not end_str:
+            start = int(start_str)
+            end = file_size - 1
+        elif start_str and end_str:
+            start = int(start_str)
+            end = int(end_str)
+        else:
+            raise ValueError("Empty range bounds")
+    except ValueError:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"})
+
+    if start < 0 or start >= file_size or end < start:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"})
+    end = min(end, file_size - 1)
     chunk_len = end - start + 1
 
     def iter_bytes() -> Any:
@@ -302,6 +368,7 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
         "dub_only_audio_url": f"/api/projects/{project_id}/media/dub_only_audio" if proj.get("dubbed_wav_path") else None,
         "exported_mp4_url": f"/api/projects/{project_id}/export/mp4" if proj.get("exported_mp4_path") else None,
         "exported_srt_url": f"/api/projects/{project_id}/export/srt" if proj.get("exported_srt_path") else None,
+        "mix_qa": json.loads(proj.get("mix_qa_json") or "{}"),
         "cs_job_id": proj.get("cs_job_id"),
         "cs_status": proj.get("cs_status") or "",
         "cs_mode": proj.get("cs_mode") or "audio",
@@ -437,7 +504,8 @@ async def upload_project(
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     try:
-        meta = await probe_video(video_path)
+        async with _FFMPEG_SEM:
+            meta = await probe_video(video_path)
     except MediaEngineError as exc:
         video_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc))
@@ -502,6 +570,79 @@ async def upload_project(
     return await _serialize_project(project_id, owner_id)
 
 
+@app.post("/api/projects/{project_id}/trim")
+async def trim_project_video(
+    project_id: str,
+    body: TrimVideoRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    """Trim uploaded clip locally (0 credits) before running Auto-Dub."""
+    owner_id = _owner_id(request)
+    settings = get_settings()
+    async with open_db(settings.db_path) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT * FROM projects WHERE id = ? AND owner_id = ?",
+            (project_id, owner_id),
+        )
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Project not found")
+    proj = dict(row)
+    if proj.get("status") == "processing":
+        raise HTTPException(status_code=409, detail="Cannot trim while dubbing is in progress.")
+    src_path = Path(proj["original_video_path"])
+    if not src_path.exists():
+        raise HTTPException(status_code=404, detail="Original video file not found.")
+
+    dur_ms = int(proj.get("duration_ms") or 0)
+    clamped_start = max(0, min(body.start_ms, max(0, dur_ms - 300)))
+    clamped_end = min(dur_ms, body.end_ms) if dur_ms > 0 else body.end_ms
+    if clamped_end <= clamped_start + 300:
+        raise HTTPException(status_code=400, detail="Trim selection must be at least 0.3 seconds long.")
+
+    trimmed_path = settings.uploads_dir / f"{project_id}_trim_{uuid.uuid4().hex[:6]}.mp4"
+    try:
+        async with _FFMPEG_SEM:
+            await trim_video_lossless(src_path, trimmed_path, clamped_start, clamped_end)
+            meta = await probe_video(trimmed_path)
+    except MediaEngineError as exc:
+        trimmed_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    async with open_db(settings.db_path) as db:
+        await db.execute("DELETE FROM segments WHERE project_id = ?", (project_id,))
+        await db.execute(
+            """
+            UPDATE projects
+            SET original_video_path=?, duration_ms=?, width=?, height=?, fps=?, audio_sample_rate=?,
+                stt_wav_path=NULL, original_wav_path=NULL, dubbed_wav_path=NULL,
+                exported_mp4_path=NULL, exported_srt_path=NULL,
+                status='uploaded', progress_step='Trimmed', progress_pct=0, error_message=NULL
+            WHERE id=? AND owner_id=?
+            """,
+            (
+                str(trimmed_path),
+                meta["duration_ms"],
+                meta["width"],
+                meta["height"],
+                meta["fps"],
+                meta["audio_sample_rate"],
+                project_id,
+                owner_id,
+            ),
+        )
+        await db.commit()
+
+    # Best-effort remove previous upload only if it differs and lives inside uploads_dir
+    try:
+        if src_path.resolve() != trimmed_path.resolve() and src_path.resolve().is_relative_to(settings.uploads_dir.resolve()):
+            src_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return await _serialize_project(project_id, owner_id)
+
+
 @app.post("/api/projects/{project_id}/dub")
 async def start_auto_dub(
     project_id: str,
@@ -530,7 +671,9 @@ async def run_auto_dub_sync(
     body: AutoDubRequest,
     request: Request,
 ) -> Dict[str, Any]:
-    """Synchronous variant used by automated tests and quick smoke checks."""
+    """Synchronous variant used by automated tests and quick smoke checks (disabled in public demo)."""
+    if get_settings().public_demo_mode:
+        raise HTTPException(status_code=403, detail="Synchronous dubbing endpoint is disabled on the public demo.")
     owner_id = _owner_id(request)
     await _serialize_project(project_id, owner_id)  # Verify ownership
     runner = await _get_runner(owner_id)
@@ -571,13 +714,12 @@ async def start_content_studio_dub(
     await _serialize_project(project_id, owner_id)  # verify ownership
     runner = await _get_runner(owner_id)
     adapter = SarvamContentStudioAdapter(runner.cache, runner.settings)
-    await adapter._set_cs_progress(
-        project_id,
-        status="processing",
-        mode=body.input_mode,
-        step=f"Queued Content Studio {body.input_mode} dub...",
-        pct=5,
-    )
+    claimed = await adapter.claim_processing_slot(project_id, body.input_mode)
+    if not claimed:
+        raise HTTPException(
+            status_code=409,
+            detail="A Content Studio job is already running for this video.",
+        )
     background_tasks.add_task(
         adapter.run_dub_job,
         project_id,
@@ -590,6 +732,24 @@ async def start_content_studio_dub(
         register=body.translation_style,
     )
     return {"project_id": project_id, "cs_status": "processing", "cs_mode": body.input_mode}
+
+
+@app.post("/api/projects/{project_id}/content-studio/sync")
+async def sync_content_studio_job(project_id: str, request: Request) -> Dict[str, Any]:
+    """Poll existing Content Studio job_id and download completed exports (0 extra credits)."""
+    owner_id = _owner_id(request)
+    await _serialize_project(project_id, owner_id)  # verify ownership
+    runner = await _get_runner(owner_id)
+    adapter = SarvamContentStudioAdapter(runner.cache, runner.settings)
+    try:
+        sync_res = await adapter.sync_existing_job(project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=sanitize_secret(str(exc), runner.settings.sarvam_api_key))
+    return {"sync": sync_res, "project": await _serialize_project(project_id, owner_id)}
 
 
 @app.get("/api/projects/{project_id}")
@@ -724,7 +884,7 @@ async def redub_segment(
         await runner.rebuild_and_export(
             project_id,
             original_duck_volume=float(proj.get("original_duck_volume") or 0.08),
-            srt_mode="dub",
+            srt_mode=str(proj.get("last_srt_mode") or "dub"),
         )
     return {
         "redub": {
@@ -752,6 +912,9 @@ async def rebuild_export(
             project_id,
             original_duck_volume=body.original_duck_volume,
             srt_mode=body.srt_mode,
+            eq_match_strength=body.eq_match_strength,
+            vocal_suppress_bed=body.vocal_suppress_bed,
+            dynamic_ducking=body.dynamic_ducking,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
@@ -878,6 +1041,12 @@ async def list_bugs(request: Request) -> List[Dict[str, Any]]:
         rows = [dict(r) for r in await cur.fetchall()]
     for r in rows:
         r["qa_snapshot"] = json.loads(r.pop("qa_snapshot_json") or "{}")
+        raw_audio_path = r.pop("audio_path", None)
+        if raw_audio_path:
+            cache_key = Path(raw_audio_path).stem
+            r["audio_url"] = f"/api/audio/{cache_key}"
+        else:
+            r["audio_url"] = None
     return rows
 
 
@@ -957,7 +1126,7 @@ async def create_bug_ticket(body: BugTicketRequest, request: Request) -> Dict[st
         "title": body.title,
         "notes": safe_notes,
         "repro_curl": repro_curl,
-        "audio_path": audio_path,
+        "audio_url": f"/api/audio/{Path(audio_path).stem}" if audio_path else None,
         "qa_snapshot": qa_snapshot,
         "created_at": now,
     }
@@ -1000,7 +1169,7 @@ class SettingsUpdateRequest(BaseModel):
     sarvam_api_key: Optional[str] = None
     clear_api_key: bool = False
     dry_run: Optional[bool] = None
-    max_live_api_calls: Optional[int] = Field(default=None, ge=1, le=500)
+    max_live_api_calls: Optional[int] = Field(default=None, ge=0, le=500)
     sarvam_stt_model: Optional[str] = None
     sarvam_translate_model: Optional[str] = None
     sarvam_emotion_engine: Optional[str] = None
@@ -1031,14 +1200,6 @@ def _dir_size_bytes(path: Path) -> int:
             except OSError:
                 pass
     return total
-
-
-def _mask_api_key(key: str) -> str:
-    if not key or "your_sarvam" in key:
-        return ""
-    if len(key) <= 6:
-        return "••••••"
-    return f"••••••{key[-4:]}"
 
 
 def _validate_env_value(key: str, value: str) -> str:
@@ -1137,7 +1298,7 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "options": {
             "stt_models": ["saaras:v4", "saaras:v3"],
             "translate_models": ["mayura:v1", "sarvam-translate:v1", "sarvam-105b"],
-            "emotion_engines": ["sarvam-prism", "sarvam-105b"],
+            "emotion_engines": ["sarvam-prism", "local_dsp", "sarvam-105b"],
             "llm_models": ["sarvam-105b", "sarvam-105b-conversations"],
             "tts_beta_models": ["bulbul:v4-pro"],
             "tts_baseline_models": ["bulbul:v4-flash", "bulbul:v3"],
@@ -1159,7 +1320,7 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         raise HTTPException(status_code=400, detail="Unsupported STT model.")
     if body.sarvam_translate_model is not None and body.sarvam_translate_model not in ("mayura:v1", "sarvam-translate:v1", "sarvam-105b"):
         raise HTTPException(status_code=400, detail="Unsupported translation model.")
-    if body.sarvam_emotion_engine is not None and body.sarvam_emotion_engine not in ("sarvam-prism", "sarvam-105b"):
+    if body.sarvam_emotion_engine is not None and body.sarvam_emotion_engine not in ("sarvam-prism", "local_dsp", "sarvam-105b"):
         raise HTTPException(status_code=400, detail="Unsupported emotion engine.")
     if body.sarvam_llm_model is not None and body.sarvam_llm_model not in ("sarvam-105b", "sarvam-105b-conversations"):
         raise HTTPException(status_code=400, detail="Unsupported LLM model.")
@@ -1203,11 +1364,12 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
     updates: Dict[str, str] = {}
     if body.clear_api_key:
         updates["SARVAM_API_KEY"] = ""
+        updates["DRY_RUN"] = "true"
     elif body.sarvam_api_key is not None and body.sarvam_api_key.strip():
         updates["SARVAM_API_KEY"] = _validate_env_value(
             "SARVAM_API_KEY", body.sarvam_api_key.strip()
         )
-    if body.dry_run is not None:
+    if body.dry_run is not None and not body.clear_api_key:
         updates["DRY_RUN"] = "true" if body.dry_run else "false"
     if body.max_live_api_calls is not None:
         updates["MAX_LIVE_API_CALLS"] = str(int(body.max_live_api_calls))
@@ -1226,11 +1388,11 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
     if enabled_csv is not None:
         updates["ENABLED_TTS_MODELS"] = enabled_csv
     if body.sarvam_tts_timeout_sec is not None:
-        updates["SARVAM_TTS_TIMEOUT_SEC"] = str(int(body.sarvam_tts_timeout_sec))
+        updates["SARVAM_TTS_TIMEOUT_SEC"] = str(float(body.sarvam_tts_timeout_sec))
     if body.sarvam_stt_timeout_sec is not None:
-        updates["SARVAM_STT_TIMEOUT_SEC"] = str(int(body.sarvam_stt_timeout_sec))
+        updates["SARVAM_STT_TIMEOUT_SEC"] = str(float(body.sarvam_stt_timeout_sec))
     if body.sarvam_llm_timeout_sec is not None:
-        updates["SARVAM_LLM_TIMEOUT_SEC"] = str(int(body.sarvam_llm_timeout_sec))
+        updates["SARVAM_LLM_TIMEOUT_SEC"] = str(float(body.sarvam_llm_timeout_sec))
     if body.tts_max_concurrency is not None:
         updates["TTS_MAX_CONCURRENCY"] = str(int(body.tts_max_concurrency))
     if body.enable_pro_streaming is not None:
@@ -1269,7 +1431,7 @@ if _FRONTEND_DIST.is_dir():
         if (
             full_path
             and candidate.is_file()
-            and str(candidate).startswith(str(_FRONTEND_DIST.resolve()))
+            and candidate.is_relative_to(_FRONTEND_DIST.resolve())
         ):
             return FileResponse(candidate)
         return FileResponse(_FRONTEND_DIST / "index.html")

@@ -171,6 +171,23 @@ export interface DubbingCostEstimate {
   note: string;
 }
 
+export interface MixQA {
+  overlap_count?: number;
+  max_overlap_ms?: number;
+  total_trimmed_ms?: number;
+  total_pause_compressed_ms?: number;
+  total_hard_faded_ms?: number;
+  overflow_segments?: number;
+  master_rms_dbfs?: number;
+  master_peak_dbfs?: number;
+  rms_diff_vs_orig_db?: number | null;
+  spectral_rmse_vs_orig_db?: number | null;
+  loudness_gain_db?: number;
+  eq_match_strength?: number;
+  vocal_suppress_bed?: boolean;
+  dynamic_ducking?: boolean;
+}
+
 export interface Project {
   id: string;
   title: string;
@@ -196,6 +213,7 @@ export interface Project {
   dub_only_audio_url?: string | null;
   exported_mp4_url: string | null;
   exported_srt_url: string | null;
+  mix_qa?: MixQA;
   cs_job_id?: string | null;
   cs_status?: "" | "processing" | "completed" | "error";
   cs_mode?: "audio" | "video";
@@ -216,6 +234,7 @@ export interface LedgerSummary {
   cache_hits: number;
   mock_calls: number;
   live_calls: number;
+  live_failed?: number;
   max_live_calls: number;
   live_remaining: number;
   breakdown: Array<{
@@ -275,7 +294,8 @@ export interface BugTicket {
   title: string;
   notes: string;
   repro_curl: string | null;
-  audio_path: string | null;
+  audio_url?: string | null;
+  audio_path?: string | null;
   qa_snapshot: Record<string, unknown>;
   created_at: string;
 }

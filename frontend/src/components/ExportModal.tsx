@@ -1,42 +1,66 @@
 import { useState } from "react";
 import { Download, FileAudio, FileText, Film, Loader2, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { Project } from "../types";
+import { Modal } from "./Modal";
 
 interface ExportModalProps {
   project: Project;
   onClose: () => void;
-  onRebuild: (duckVolume: number, srtMode: "dub" | "bilingual") => Promise<void>;
+  onRebuild: (
+    duckVolume: number,
+    srtMode: "dub" | "bilingual",
+    mastering?: {
+      eq_match_strength: number;
+      vocal_suppress_bed: boolean;
+      dynamic_ducking: boolean;
+    }
+  ) => Promise<void>;
 }
 
 export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
+  const { t } = useI18n();
   const [duckVolume, setDuckVolume] = useState(project.original_duck_volume ?? 0.08);
   const [srtMode, setSrtMode] = useState<"dub" | "bilingual">("dub");
+  const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.9);
+  const [vocalSuppress, setVocalSuppress] = useState(project.mix_qa?.vocal_suppress_bed ?? true);
+  const [dynamicDuck, setDynamicDuck] = useState(project.mix_qa?.dynamic_ducking ?? true);
   const [building, setBuilding] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
   const handleRebuild = async () => {
     setBuilding(true);
+    setErr(null);
     try {
-      await onRebuild(duckVolume, srtMode);
+      await onRebuild(duckVolume, srtMode, {
+        eq_match_strength: eqMatch,
+        vocal_suppress_bed: vocalSuppress,
+        dynamic_ducking: dynamicDuck,
+      });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to rebuild export.");
     } finally {
       setBuilding(false);
     }
   };
 
+  const mixQa = project.mix_qa;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/80 p-4 backdrop-blur-sm">
-      <div className="pixel-modal w-full max-w-lg p-6">
+    <Modal ariaLabel={t("export.title")} onClose={onClose} maxWidthClass="max-w-lg">
+      <div className="overflow-y-auto p-6">
         <div className="mb-5 flex items-center justify-between border-b border-[#2A2D55] pb-3">
           <div>
             <div className="font-pixel text-[10px] uppercase text-[#E96C2F]">
-              LOSSLESS MASTER OUTPUT
+              {t("export.kicker")}
             </div>
-            <h3 className="text-lg font-bold text-[#F1F1F7]">Export Studio</h3>
-            <p className="text-xs text-[#A6A9C8]">
-              Re-mixing &amp; exporting uses local FFmpeg (0 Sarvam credits)
-            </p>
+            <h3 className="text-lg font-bold text-[#F1F1F7]">{t("export.title")}</h3>
+            <p className="text-xs text-[#A6A9C8]">{t("export.subtitle")}</p>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close export dialog"
             className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
           >
             <X className="h-4 w-4" />
@@ -44,13 +68,20 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
         </div>
 
         <div className="space-y-5">
+          {err && (
+            <div role="alert" className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-3 py-2 text-xs text-[#FF8A80]">
+              {err}
+            </div>
+          )}
+
           <div>
             <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#F1F1F7]">Original Ambient / BGM Ducking</span>
-              <span className="font-pixel text-sm text-[#E96C2F]">{Math.round(duckVolume * 100)}%</span>
+              <span className="font-semibold text-[#F1F1F7]">{t("export.ducking")}</span>
+              <span className="font-pixel text-sm tabular-nums text-[#E96C2F]">{Math.round(duckVolume * 100)}%</span>
             </div>
             <input
               type="range"
+              aria-label={t("export.ducking")}
               min={0}
               max={0.25}
               step={0.01}
@@ -59,16 +90,18 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
               className="studio-range w-full"
             />
             <div className="mt-1.5 flex justify-between text-[10px] text-[#A6A9C8]">
-              <span>0% (Full replace)</span>
-              <span>8% (Subtle bed)</span>
-              <span>25% (Ambient mix)</span>
+              <span>{t("export.duck0")}</span>
+              <span>{t("export.duck8")}</span>
+              <span>{t("export.duck25")}</span>
             </div>
           </div>
 
           <div>
-            <div className="mb-2 text-xs font-semibold text-[#F1F1F7]">Subtitle Track (.SRT) Mode</div>
+            <div className="mb-2 text-xs font-semibold text-[#F1F1F7]">{t("export.srtMode")}</div>
             <div className="grid grid-cols-2 gap-2.5">
               <button
+                type="button"
+                aria-pressed={srtMode === "dub"}
                 onClick={() => setSrtMode("dub")}
                 className={`rounded-[6px] border-2 px-3 py-2 text-xs font-semibold transition ${
                   srtMode === "dub"
@@ -76,9 +109,11 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                     : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7]"
                 }`}
               >
-                Localized Only
+                {t("export.srtDub")}
               </button>
               <button
+                type="button"
+                aria-pressed={srtMode === "bilingual"}
                 onClick={() => setSrtMode("bilingual")}
                 className={`rounded-[6px] border-2 px-3 py-2 text-xs font-semibold transition ${
                   srtMode === "bilingual"
@@ -86,48 +121,140 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                     : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7]"
                 }`}
               >
-                Bilingual (Dub + Orig)
+                {t("export.srtBilingual")}
+              </button>
+            </div>
+          </div>
+
+          {mixQa && (mixQa.overlap_count !== undefined || mixQa.spectral_rmse_vs_orig_db != null) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-[#6FD39C]/50 bg-[#13262B] px-3 py-2 text-[10px]">
+              <span className="font-pixel rounded-[3px] border border-[#6FD39C] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] text-[#6FD39C]">
+                {mixQa.overlap_count ?? 0} OVERLAPS
+              </span>
+              {mixQa.spectral_rmse_vs_orig_db != null && (
+                <span className="font-mono text-[#F1F1F7]">
+                  Mic Match: <strong className="text-[#6FD39C]">{mixQa.spectral_rmse_vs_orig_db.toFixed(2)} dB</strong>
+                </span>
+              )}
+              {mixQa.master_peak_dbfs != null && (
+                <span className="font-mono text-[#A6A9C8]">
+                  Peak: {mixQa.master_peak_dbfs.toFixed(1)} dB
+                </span>
+              )}
+              {((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0 && (
+                <span className="font-mono text-[#FFB053]">
+                  Reclaimed {(((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) / 1000).toFixed(1)}s silence
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Acoustic Mastering (0 credits) */}
+          <div className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-3.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-pixel text-[9px] uppercase text-[#8196F8]">
+                Acoustic Match (0 credits)
+              </span>
+              <span className="font-mono text-xs font-bold tabular-nums text-[#6FD39C]">
+                {Math.round(eqMatch * 100)}%
+              </span>
+            </div>
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[#A6A9C8]">
+                <span>Mic &amp; Room Tone Match (FIR EQ)</span>
+                <span className="font-mono text-[#F1F1F7]">{eqMatch === 0 ? "Off" : `${Math.round(eqMatch * 100)}%`}</span>
+              </div>
+              <input
+                type="range"
+                aria-label="Mic and Room Tone Match"
+                min={0}
+                max={1}
+                step={0.05}
+                value={eqMatch}
+                onChange={(e) => setEqMatch(Number(e.target.value))}
+                className="studio-range w-full"
+              />
+            </label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                aria-pressed={vocalSuppress}
+                onClick={() => setVocalSuppress((v) => !v)}
+                className={`rounded-[6px] border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
+                  vocalSuppress
+                    ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
+                    : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8]"
+                }`}
+              >
+                {vocalSuppress ? "✓ " : ""}Cut Original Ghost Voice
+              </button>
+              <button
+                type="button"
+                aria-pressed={dynamicDuck}
+                onClick={() => setDynamicDuck((v) => !v)}
+                className={`rounded-[6px] border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
+                  dynamicDuck
+                    ? "border-[#8196F8] bg-[#1B224D] text-[#A8B8FF]"
+                    : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8]"
+                }`}
+              >
+                {dynamicDuck ? "✓ " : ""}Dynamic Speech Ducking
               </button>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={handleRebuild}
             disabled={building}
             className="pixel-btn-pri flex w-full items-center justify-center gap-2 py-2.5 text-sm disabled:opacity-50"
           >
             {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
-            Rebuild &amp; Mix Master Outputs (-c:v copy)
+            {t("export.rebuild")}
           </button>
 
           <div className="grid gap-2.5 border-t border-[#2A2D55] pt-4 sm:grid-cols-3">
-            <a
-              href={project.exported_mp4_url || "#"}
-              download
-              className="flex flex-col items-center gap-1.5 rounded-[6px] border-2 border-[#F1F1F7] bg-[#22255A] p-3 text-center text-xs font-semibold text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#3133A3]"
-            >
-              <Download className="h-4 w-4 text-[#E96C2F]" />
-              Dubbed .MP4
-            </a>
+            {project.exported_mp4_url ? (
+              <a
+                href={project.exported_mp4_url}
+                download
+                className="flex flex-col items-center gap-1.5 rounded-[6px] border-2 border-[#F1F1F7] bg-[#22255A] p-3 text-center text-xs font-semibold text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#3133A3]"
+              >
+                <Download className="h-4 w-4 text-[#E96C2F]" />
+                {t("export.mp4")}
+              </a>
+            ) : (
+              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-3 text-center text-xs font-semibold text-[#A6A9C8]/50">
+                <Download className="h-4 w-4" />
+                {t("export.mp4")}
+              </span>
+            )}
             <a
               href={`/api/projects/${project.id}/export/wav`}
               download
               className="flex flex-col items-center gap-1.5 rounded-[6px] border-2 border-[#F1F1F7] bg-[#22255A] p-3 text-center text-xs font-semibold text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#3133A3]"
             >
               <FileAudio className="h-4 w-4 text-[#8196F8]" />
-              Stem .WAV
+              {t("export.wav")}
             </a>
-            <a
-              href={project.exported_srt_url || "#"}
-              download
-              className="flex flex-col items-center gap-1.5 rounded-[6px] border-2 border-[#F1F1F7] bg-[#22255A] p-3 text-center text-xs font-semibold text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#3133A3]"
-            >
-              <FileText className="h-4 w-4 text-[#6FD39C]" />
-              Subtitles .SRT
-            </a>
+            {project.exported_srt_url ? (
+              <a
+                href={project.exported_srt_url}
+                download
+                className="flex flex-col items-center gap-1.5 rounded-[6px] border-2 border-[#F1F1F7] bg-[#22255A] p-3 text-center text-xs font-semibold text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#3133A3]"
+              >
+                <FileText className="h-4 w-4 text-[#6FD39C]" />
+                {t("export.srt")}
+              </a>
+            ) : (
+              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-3 text-center text-xs font-semibold text-[#A6A9C8]/50">
+                <FileText className="h-4 w-4" />
+                {t("export.srt")}
+              </span>
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

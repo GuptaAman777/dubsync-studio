@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from backend.config import DICT_ID_RE, PRO_EMOTION_TAGS, PRO_REST_SAMPLE_RATES, PRO_SOUND_TAGS
 
 
 class ProsodyHint(BaseModel):
@@ -32,6 +34,48 @@ class ProParams(BaseModel):
     speech_sample_rate: int = 22050
     output_audio_codec: str = "wav"
     dict_id: Optional[str] = None
+
+    @field_validator("emotion_tag")
+    @classmethod
+    def _val_emotion(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return None
+        if v not in PRO_EMOTION_TAGS:
+            raise ValueError(f"Unsupported emotion_tag '{v}'. Allowed: {', '.join(PRO_EMOTION_TAGS)}")
+        return v
+
+    @field_validator("sound_tags")
+    @classmethod
+    def _val_sounds(cls, v: List[str]) -> List[str]:
+        cleaned = [s for s in v if s]
+        invalid = [s for s in cleaned if s not in PRO_SOUND_TAGS]
+        if invalid:
+            raise ValueError(f"Unsupported sound_tags: {invalid}. Allowed: {', '.join(PRO_SOUND_TAGS)}")
+        return cleaned[:2]
+
+    @field_validator("speech_sample_rate")
+    @classmethod
+    def _val_sr(cls, v: int) -> int:
+        if v not in PRO_REST_SAMPLE_RATES:
+            raise ValueError(f"Unsupported speech_sample_rate {v}. Allowed: {sorted(PRO_REST_SAMPLE_RATES)}")
+        return v
+
+    @field_validator("dict_id")
+    @classmethod
+    def _val_dict_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return None
+        if not DICT_ID_RE.match(v):
+            raise ValueError("dict_id must match format ^p_[0-9a-f]{8}$")
+        return v
+
+    @field_validator("output_audio_codec")
+    @classmethod
+    def _val_codec(cls, v: str) -> str:
+        low = (v or "wav").lower()
+        if low not in ("wav", "mp3", "aac", "flac", "linear16", "opus", "mulaw", "alaw"):
+            raise ValueError(f"Unsupported output_audio_codec '{v}'")
+        return low
 
 
 class AudioQAMetrics(BaseModel):
@@ -142,6 +186,20 @@ class RedubRequest(BaseModel):
 class ExportRequest(BaseModel):
     original_duck_volume: float = Field(default=0.08, ge=0.0, le=0.5)
     srt_mode: Literal["dub", "bilingual"] = "dub"
+    eq_match_strength: float = Field(default=0.90, ge=0.0, le=1.0)
+    vocal_suppress_bed: bool = True
+    dynamic_ducking: bool = True
+
+
+class TrimVideoRequest(BaseModel):
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _val_range(self) -> "TrimVideoRequest":
+        if self.end_ms <= self.start_ms + 300:
+            raise ValueError("end_ms must be at least 300ms after start_ms.")
+        return self
 
 
 class BugTicketRequest(BaseModel):
@@ -162,6 +220,7 @@ class BugTicketResponse(BaseModel):
     title: str
     notes: str
     repro_curl: Optional[str]
-    audio_path: Optional[str]
+    audio_url: Optional[str] = None
+    audio_path: Optional[str] = None
     qa_snapshot: Dict[str, Any]
     created_at: str

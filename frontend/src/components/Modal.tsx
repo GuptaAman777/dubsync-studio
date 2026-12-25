@@ -1,0 +1,90 @@
+import React, { useEffect, useRef } from "react";
+
+interface ModalProps {
+  ariaLabel: string;
+  onClose: () => void;
+  maxWidthClass?: string;
+  children: React.ReactNode;
+  allowOverflowVisible?: boolean;
+}
+
+// Simple global stack so pressing Escape closes ONLY the topmost open modal.
+const modalStack: symbol[] = [];
+
+export function Modal({
+  ariaLabel,
+  onClose,
+  maxWidthClass = "max-w-lg",
+  children,
+  allowOverflowVisible = false,
+}: ModalProps) {
+  const tokenRef = useRef<symbol>(Symbol("modal"));
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const token = tokenRef.current;
+    modalStack.push(token);
+    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const prevOverflow = document.body.style.overflow;
+    if (modalStack.length === 1) {
+      document.body.style.overflow = "hidden";
+    }
+
+    const focusTimer = window.setTimeout(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      if (!container.contains(document.activeElement)) {
+        const target = container.querySelector<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        target?.focus();
+      }
+    }, 10);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        if (modalStack[modalStack.length - 1] === token) {
+          e.stopPropagation();
+          onCloseRef.current();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("keydown", onKeyDown);
+      const idx = modalStack.lastIndexOf(token);
+      if (idx >= 0) modalStack.splice(idx, 1);
+      if (modalStack.length === 0) {
+        document.body.style.overflow = prevOverflow;
+      }
+      prevFocusRef.current?.focus();
+    };
+  }, []);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={ariaLabel}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCloseRef.current();
+      }}
+      className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0E0F26]/85 p-3 backdrop-blur-sm sm:p-4"
+    >
+      <div
+        ref={dialogRef}
+        className={`pixel-modal step-scale-in flex max-h-[90vh] w-full flex-col ${maxWidthClass} ${
+          allowOverflowVisible ? "overflow-visible" : "overflow-hidden"
+        }`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Globe2, Loader2, RefreshCw } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ConfigCatalog, SpeakerOption, VoiceModel } from "../types";
 import { PixelIcon } from "./PixelIcon";
 import { PixelSelect, type PixelSelectBadge, type PixelSelectOption } from "./PixelSelect";
@@ -103,6 +104,7 @@ export function DubConfigBar({
   progressPct = 0,
   onRedubVideo,
 }: DubConfigBarProps) {
+  const { t } = useI18n();
   const [showCrossLingual, setShowCrossLingual] = useState(false);
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
 
@@ -127,7 +129,16 @@ export function DubConfigBar({
     ]
   ).map((s) => ({
     value: s.id,
-    label: STYLE_LABELS[s.id] ?? s.id.replace(/_/g, " "),
+    label:
+      s.id === "hinglish_creator"
+        ? t("config.style.hinglish_creator")
+        : s.id === "natural_hindi"
+        ? t("config.style.natural_hindi")
+        : s.id === "formal_explainer"
+        ? t("config.style.formal_explainer")
+        : s.id === "regional_colloquial"
+        ? t("config.style.regional_colloquial")
+        : STYLE_LABELS[s.id] ?? s.id.replace(/_/g, " "),
     hint: s.description,
   }));
 
@@ -228,9 +239,8 @@ export function DubConfigBar({
       <div className="flex items-start gap-1.5">
         <Globe2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFB053]" />
         <span>
-          No native <strong>{targetLang}</strong> v4 persona yet — pick any <strong>PRO</strong> or{" "}
-          <strong>FLASH</strong> voice with <code>language_code={targetLang}</code>
-          {v3List.length > 0 ? " (or a Classic v3 multilingual voice)." : "."}
+          {t("config.noNativeV4", { lang: targetLang })}
+          {v3List.length > 0 ? t("config.orClassicV3") : "."}
         </span>
       </div>
     ) : undefined;
@@ -252,7 +262,7 @@ export function DubConfigBar({
       >
         <span className="flex items-center gap-1.5">
           <Globe2 className="h-3.5 w-3.5" />
-          Show cross-lingual v4 voices
+          {t("config.showCross")}
         </span>
         <span className="font-pixel text-[8px] uppercase">
           {showCrossLingual ? "ON" : `+${crossCount}`}
@@ -299,9 +309,9 @@ export function DubConfigBar({
           </div>
           <div>
             <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
-              {hasConfigChanged && showRedubAction ? "SETTINGS CHANGED" : "DUB SETTINGS"}
+              {hasConfigChanged && showRedubAction ? t("config.changed") : t("config.title")}
             </div>
-            <div className="text-xs font-semibold text-[#F1F1F7]">Target &amp; Voice</div>
+            <div className="text-xs font-semibold text-[#F1F1F7]">{t("config.targetVoice")}</div>
           </div>
         </div>
 
@@ -309,11 +319,11 @@ export function DubConfigBar({
           <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
             <div className="flex h-5 items-center">
               <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-                Target Language
+                {t("config.targetLang")}
               </span>
             </div>
             <PixelSelect
-              ariaLabel="Target Language"
+              ariaLabel={t("config.targetLang")}
               value={targetLang}
               options={langOptions}
               onChange={onTargetLangChange}
@@ -323,11 +333,11 @@ export function DubConfigBar({
           <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
             <div className="flex h-5 items-center">
               <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-                Localization Style
+                {t("config.style")}
               </span>
             </div>
             <PixelSelect
-              ariaLabel="Localization Style"
+              ariaLabel={t("config.style")}
               value={dubStyle}
               options={styleOptions}
               onChange={onDubStyleChange}
@@ -338,7 +348,7 @@ export function DubConfigBar({
           <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
             <div className="flex h-5 items-center justify-between gap-2">
               <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-                Voice &amp; Model
+                {t("config.voiceModel")}
               </span>
               <span
                 title={`Active voice uses ${ttsModel}`}
@@ -348,14 +358,14 @@ export function DubConfigBar({
               </span>
             </div>
             <PixelSelect
-              ariaLabel="Voice Cast"
+              ariaLabel={t("config.voiceModel")}
               value={activeCompositeValue}
               options={speakerOptions}
               onChange={(raw) => {
                 const { modelId, speakerId: nextSpeaker } = parseOptionValue(raw);
                 onVoiceChange(nextSpeaker, modelId);
               }}
-              placeholder={catalogLoading ? "Loading voices..." : "Select voice..."}
+              placeholder={catalogLoading ? t("config.loadingVoices") : t("config.selectVoice")}
               searchable={speakerOptions.length > 4}
               align="right"
               menuMinWidth={430}
@@ -387,12 +397,12 @@ export function DubConfigBar({
               {isProcessing ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E96C2F]" />
-                  <span>Re-Dubbing… {progressPct}%</span>
+                  <span>{t("config.redubbing", { pct: progressPct })}</span>
                 </>
               ) : (
                 <>
                   <RefreshCw className={`h-3.5 w-3.5 ${hasConfigChanged ? "animate-spin" : ""}`} style={hasConfigChanged ? { animationDuration: "3s" } : undefined} />
-                  <span>{hasConfigChanged ? "Re-Dub Video" : "Re-Dub"}</span>
+                  <span>{hasConfigChanged ? t("config.redubVideo") : t("config.redub")}</span>
                 </>
               )}
             </button>
@@ -403,17 +413,19 @@ export function DubConfigBar({
       {/* Prominent Gender selector bar matching dropdown height & readability */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#2A2D55] pt-3">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="font-pixel text-[10px] uppercase text-[#A6A9C8]">Voice Gender</span>
+          <span className="font-pixel text-[10px] uppercase text-[#A6A9C8]">
+            {t("config.voiceGender")}
+          </span>
           <div
             role="group"
-            aria-label="Filter voices by gender"
+            aria-label={t("config.voiceGender")}
             className="inline-flex overflow-hidden rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]"
           >
             {(
               [
-                { id: "all", label: "All Voices" },
-                { id: "Male", label: "Male" },
-                { id: "Female", label: "Female" },
+                { id: "all", label: t("config.allVoices") },
+                { id: "Male", label: t("config.male") },
+                { id: "Female", label: t("config.female") },
               ] as const
             ).map((g, gi) => (
               <button
@@ -435,14 +447,11 @@ export function DubConfigBar({
           </div>
         </div>
         <span className="text-xs font-medium text-[#A6A9C8]">
-          {catalogLoading ? (
-            "Loading voices..."
-          ) : (
-            <>
-              <strong className="font-mono text-[#F1F1F7]">{speakerOptions.length}</strong> matching voice
-              {speakerOptions.length === 1 ? "" : "s"}
-            </>
-          )}
+          {catalogLoading
+            ? t("config.loadingVoices")
+            : speakerOptions.length === 1
+            ? t("config.matchingVoiceOne")
+            : t("config.matchingVoices", { count: speakerOptions.length })}
         </span>
       </div>
 
@@ -450,9 +459,8 @@ export function DubConfigBar({
         <div className="mt-2.5 flex items-center gap-1.5 rounded-[4px] border border-[#FFB053]/40 bg-[#211B3F] px-3 py-1.5 text-[11px] text-[#FFB053]">
           <Globe2 className="h-3.5 w-3.5 shrink-0" />
           <span>
-            No native <strong>{targetLang}</strong> v4 persona yet — pick any <strong>PRO</strong> or{" "}
-            <strong>FLASH</strong> voice with <code>language_code={targetLang}</code>
-            {v3List.length > 0 ? " (or choose a Classic v3 multilingual voice)." : "."}
+            {t("config.noNativeV4", { lang: targetLang })}
+            {v3List.length > 0 ? t("config.orClassicV3") : "."}
           </span>
         </div>
       )}

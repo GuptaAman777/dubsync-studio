@@ -38,25 +38,38 @@ function formatErrorDetail(detail: unknown): string {
   return JSON.stringify(detail);
 }
 
+export interface UploadProgress {
+  fileName: string;
+  loaded: number;
+  total: number;
+  pct: number;
+  bytesPerSec: number;
+  etaSec: number | null;
+  finalizing: boolean;
+}
+
+function parseErrorBody(raw: string, status: number): string {
+  let msg = raw.trim() || `HTTP ${status}`;
+  if (raw.trim()) {
+    try {
+      const data = JSON.parse(raw) as { detail?: unknown };
+      if (data && typeof data === "object" && "detail" in data && data.detail !== undefined) {
+        msg = formatErrorDetail(data.detail);
+      } else {
+        msg = JSON.stringify(data);
+      }
+    } catch {
+      msg = raw.slice(0, 300).trim() || `HTTP ${status}`;
+    }
+  }
+  return msg;
+}
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
     const raw = await res.text();
-    let msg = raw.trim() || `HTTP ${res.status}`;
-    if (raw.trim()) {
-      try {
-        const data = JSON.parse(raw) as { detail?: unknown };
-        if (data && typeof data === "object" && "detail" in data && data.detail !== undefined) {
-          msg = formatErrorDetail(data.detail);
-        } else {
-          msg = JSON.stringify(data);
-        }
-      } catch {
-        // plain-text or HTML error page (e.g. 502/504)
-        msg = raw.slice(0, 300).trim() || `HTTP ${res.status}`;
-      }
-    }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, parseErrorBody(raw, res.status));
   }
   return (await res.json()) as T;
 }
@@ -79,8 +92,9 @@ export const api = {
       localization_style: string;
       default_speaker_id: string;
       default_tts_model?: string;
-    }
-  ) => {
+    },
+    onProgress?: (progress: UploadProgress) => void
+  ): Promise<Project> => {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("title", file.name.replace(/\.[^/.]+$/, ""));
@@ -90,8 +104,102 @@ export const api = {
     if (opts.default_tts_model) {
       fd.append("default_tts_model", opts.default_tts_model);
     }
-    return req<Project>("/api/projects/upload", { method: "POST", body: fd });
+    return new Promise<Project>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const startTime = performance.now();
+      let lastTime = startTime;
+      let lastLoaded = 0;
+      let smoothSpeed = 0;
+
+      onProgress?.({
+        fileName: file.name,
+        loaded: 0,
+        total: Math.max(1, file.size),
+        pct: 0,
+        bytesPerSec: 0,
+        etaSec: null,
+        finalizing: false,
+      });
+
+      xhr.open("POST", "/api/projects/upload");
+      xhr.withCredentials = true;
+
+      xhr.upload.onprogress = (e) => {
+        if (!onProgress) return;
+        const now = performance.now();
+        const total = e.lengthComputable && e.total > 0 ? e.total : Math.max(1, file.size);
+        const loaded = Math.min(e.loaded, total);
+        const dtSec = (now - lastTime) / 1000;
+        if (dtSec >= 0.12 || loaded >= total) {
+          const dBytes = Math.max(0, loaded - lastLoaded);
+          const instSpeed = dtSec > 0 ? dBytes / dtSec : 0;
+          if (instSpeed > 0) {
+            smoothSpeed = smoothSpeed > 0 ? smoothSpeed * 0.65 + instSpeed * 0.35 : instSpeed;
+          } else if (smoothSpeed === 0 && now > startTime) {
+            smoothSpeed = loaded / ((now - startTime) / 1000);
+          }
+          lastTime = now;
+          lastLoaded = loaded;
+        } else if (smoothSpeed === 0 && now > startTime && loaded > 0) {
+          smoothSpeed = loaded / ((now - startTime) / 1000);
+        }
+        const pct = Math.min(100, Math.round((loaded / total) * 100));
+        const remaining = Math.max(0, total - loaded);
+        const etaSec = smoothSpeed > 0 && remaining > 0 ? remaining / smoothSpeed : 0;
+        onProgress({
+          fileName: file.name,
+          loaded,
+          total,
+          pct,
+          bytesPerSec: smoothSpeed,
+          etaSec: remaining > 0 ? etaSec : 0,
+          finalizing: loaded >= total,
+        });
+      };
+
+      xhr.upload.onload = () => {
+        const total = Math.max(1, file.size);
+        const elapsedSec = Math.max(0.001, (performance.now() - startTime) / 1000);
+        const speed = smoothSpeed > 0 ? smoothSpeed : total / elapsedSec;
+        onProgress?.({
+          fileName: file.name,
+          loaded: total,
+          total,
+          pct: 100,
+          bytesPerSec: speed,
+          etaSec: 0,
+          finalizing: true,
+        });
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText) as Project);
+          } catch {
+            reject(new ApiError(xhr.status, "Invalid JSON response from upload endpoint."));
+          }
+        } else {
+          reject(new ApiError(xhr.status, parseErrorBody(xhr.responseText || "", xhr.status)));
+        }
+      };
+
+      xhr.onerror = () => reject(new ApiError(0, "Network error during video upload."));
+      xhr.onabort = () => reject(new ApiError(0, "Upload cancelled."));
+      xhr.send(fd);
+    });
   },
+  trimProject: (projectId: string, start_ms: number, end_ms: number) =>
+    req<Project>(`/api/projects/${projectId}/trim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ start_ms, end_ms }),
+    }),
+  syncContentStudio: (projectId: string) =>
+    req<{ sync: { status: string; job_id: string; recovered?: boolean }; project: Project }>(
+      `/api/projects/${projectId}/content-studio/sync`,
+      { method: "POST" }
+    ),
   startDub: (
     projectId: string,
     opts: {
@@ -157,7 +265,13 @@ export const api = {
     ),
   exportProject: (
     projectId: string,
-    payload: { original_duck_volume: number; srt_mode: "dub" | "bilingual" }
+    payload: {
+      original_duck_volume: number;
+      srt_mode: "dub" | "bilingual";
+      eq_match_strength?: number;
+      vocal_suppress_bed?: boolean;
+      dynamic_ducking?: boolean;
+    }
   ) =>
     req<Project>(`/api/projects/${projectId}/export`, {
       method: "POST",

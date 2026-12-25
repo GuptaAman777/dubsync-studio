@@ -174,7 +174,8 @@ async def render_feedback_markdown(
                     f"warnings=`{qa.get('warnings')}`"
                 )
             if curl_safe:
-                lines.extend(["- **Sanitized Repro cURL:**", "```bash", curl_safe, "```"])
+                safe_block = curl_safe.replace("```", "``\u200b`")
+                lines.extend(["- **Sanitized Repro cURL:**", "```bash", safe_block, "```"])
             lines.append("")
 
     return sanitize_secret("\n".join(lines).strip() + "\n", cfg.sarvam_api_key)

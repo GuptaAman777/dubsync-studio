@@ -9,4 +9,8 @@ __pycache__
 .pytest_cache
 *.pyc
 *.log
+FEEDBACK.md
 docs/screenshots
+docs/demo
+docs/demo_v2_master
+V2_CHANGELOG.md

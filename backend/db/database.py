@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS projects (
     dubbed_wav_path TEXT,
     exported_mp4_path TEXT,
     exported_srt_path TEXT,
+    last_srt_mode TEXT NOT NULL DEFAULT 'dub',
+    mix_qa_json TEXT NOT NULL DEFAULT '{}',
     duration_ms INTEGER NOT NULL DEFAULT 0,
     width INTEGER DEFAULT 0,
     height INTEGER DEFAULT 0,
@@ -128,6 +130,7 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
     model TEXT NOT NULL,
     cache_hit INTEGER NOT NULL DEFAULT 0,
     is_mock INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ok',
     created_at TEXT NOT NULL
 );
 
@@ -185,8 +188,15 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         await _ensure_column(db, "projects", "cs_video_path", "TEXT")
         await _ensure_column(db, "projects", "cs_audio_path", "TEXT")
         await _ensure_column(db, "projects", "cs_srt_path", "TEXT")
+        await _ensure_column(db, "projects", "last_srt_mode", "TEXT NOT NULL DEFAULT 'dub'")
+        await _ensure_column(db, "projects", "mix_qa_json", "TEXT NOT NULL DEFAULT '{}'")
+        await _ensure_column(db, "credit_ledger", "status", "TEXT NOT NULL DEFAULT 'ok'")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_id, created_at)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_projects_created ON projects(created_at)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_segments_beta_cache ON segments(beta_cache_key)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_segments_baseline_cache ON segments(baseline_cache_key)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner ON credit_ledger(owner_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner_budget ON credit_ledger(owner_id, cache_hit, is_mock)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_bugs_owner ON bug_tickets(owner_id, created_at)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_cache_owner ON api_cache(owner_id)")
         await db.commit()

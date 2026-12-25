@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, PanelLeft, PanelTop, Trash2, X } from "lucide-react";
 import { api } from "../api/client";
+import { useI18n } from "../i18n";
 import type { AppSettings } from "../types";
 import type { TabLayout } from "./ProjectTabBar";
 import { PixelIcon } from "./PixelIcon";
 import { PixelSelect } from "./PixelSelect";
+import { Modal } from "./Modal";
 
 interface SettingsModalProps {
   tabLayout: TabLayout;
@@ -25,6 +27,7 @@ export function SettingsModal({
   onClose,
   onSaved,
 }: SettingsModalProps) {
+  const { t } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -55,6 +58,7 @@ export function SettingsModal({
   const [maxDurationSec, setMaxDurationSec] = useState(0);
   const [sessionTtlHours, setSessionTtlHours] = useState(0);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [confirmClearKey, setConfirmClearKey] = useState(false);
 
   const hydrate = (s: AppSettings) => {
     setSettings(s);
@@ -120,6 +124,20 @@ export function SettingsModal({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (maxLiveCalls < 0 || maxLiveCalls > 500 || Number.isNaN(maxLiveCalls)) {
+      setError("Max live API calls must be between 0 and 500 (0 = hard lock).");
+      return;
+    }
+    if (
+      ttsTimeout < 10 || ttsTimeout > 300 ||
+      sttTimeout < 10 || sttTimeout > 300 ||
+      llmTimeout < 10 || llmTimeout > 300 ||
+      concurrency < 1 || concurrency > 8
+    ) {
+      setShowAdvanced(true);
+      setError("Check Advanced settings: timeouts must be 10–300s and parallelism 1–8.");
+      return;
+    }
     setSaving(true);
     try {
       const updated = await api.updateSettings({
@@ -174,15 +192,11 @@ export function SettingsModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <Modal ariaLabel={t("settings.title")} onClose={onClose} maxWidthClass="max-w-2xl" allowOverflowVisible>
       <form
         onSubmit={handleSave}
-        className="pixel-modal pixel-drop-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden"
+        noValidate
+        className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[8px]"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-4">
@@ -198,12 +212,13 @@ export function SettingsModal({
                     : "ENCRYPTED BYOK · PRIVATE SESSION"
                   : "SERVER-SIDE · .ENV (0600)"}
               </div>
-              <h3 className="text-base font-bold text-[#F1F1F7]">Studio Settings</h3>
+              <h3 className="text-base font-bold text-[#F1F1F7]">{t("settings.title")}</h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={t("settings.close")}
             className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
           >
             <X className="h-4 w-4" />
@@ -235,34 +250,32 @@ export function SettingsModal({
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#A6A9C8]">
               <Loader2 className="h-4 w-4 animate-spin text-[#E96C2F]" />
-              Loading settings...
+              {t("settings.loading")}
             </div>
           ) : !settings ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 px-6 py-10 text-center">
-              <p className="text-xs text-[#A6A9C8]">
-                Could not load current settings, so saving is disabled to prevent overwriting your saved configuration.
-              </p>
+              <p className="text-xs text-[#A6A9C8]">{t("settings.loadFail")}</p>
               <button
                 type="button"
                 onClick={loadSettings}
                 className="pixel-btn-sec px-4 py-1.5 text-xs"
               >
-                Retry Loading Settings
+                {t("settings.retryLoad")}
               </button>
             </div>
           ) : (
             <>
               {/* 1. API Key & Credit Safety */}
-              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <KeyRound className="h-4 w-4 text-[#E96C2F]" />
                     <span className="font-pixel text-[10px] uppercase text-[#E96C2F]">
-                      API Key &amp; Credit Guard
+                      {t("settings.apiGuard")}
                     </span>
                   </div>
                   <span
-                    className={`font-pixel rounded-[4px] border px-2 py-0.5 text-[9px] uppercase ${
+                    className={`font-pixel shrink-0 whitespace-nowrap rounded-[4px] border px-2 py-0.5 text-[9px] uppercase ${
                       settings?.has_api_key
                         ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
                         : "border-[#FF8A80] bg-[#2D1622] text-[#FF8A80]"
@@ -272,7 +285,7 @@ export function SettingsModal({
                       ? settings?.using_shared_key
                         ? "HOSTED KEY ACTIVE"
                         : `SET ${settings.api_key_hint}`
-                      : "KEY MISSING"}
+                      : t("settings.keyMissing")}
                   </span>
                 </div>
 
@@ -302,16 +315,39 @@ export function SettingsModal({
                     </button>
                   </div>
                   {settings?.has_api_key && !settings?.using_shared_key && (
-                    <button
-                      type="button"
-                      onClick={handleClearKey}
-                      disabled={saving}
-                      title="Clear saved API key"
-                      className="flex shrink-0 items-center gap-1 rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] px-3 text-xs font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80] disabled:opacity-40"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Clear
-                    </button>
+                    confirmClearKey ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setConfirmClearKey(false);
+                            await handleClearKey();
+                          }}
+                          disabled={saving}
+                          className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-2.5 py-1.5 text-[11px] font-bold text-[#FF8A80] transition hover:bg-[#FF8A80] hover:text-[#131313]"
+                        >
+                          {t("common.confirm")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearKey(false)}
+                          className="rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] px-2 py-1.5 text-[11px] text-[#A6A9C8] hover:text-[#F1F1F7]"
+                        >
+                          {t("common.cancel")}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearKey(true)}
+                        disabled={saving}
+                        title="Clear saved API key"
+                        className="flex shrink-0 items-center gap-1 rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] px-3 text-xs font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80] disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {t("settings.clear")}
+                      </button>
+                    )
                   )}
                 </div>
                 <p className="text-[11px] text-[#A6A9C8]">
@@ -339,10 +375,10 @@ export function SettingsModal({
                   >
                     <div>
                       <div className="text-xs font-bold text-[#F1F1F7]">
-                        {dryRun ? "DRY RUN (0 Credits)" : "LIVE API Mode"}
+                        {dryRun ? t("settings.dryTitle") : t("settings.liveTitle")}
                       </div>
                       <div className="text-[10px] text-[#A6A9C8]">
-                        {dryRun ? "Local mocks only" : "Uses real Sarvam credits"}
+                        {dryRun ? t("settings.drySub") : t("settings.liveSub")}
                       </div>
                     </div>
                     <span
@@ -357,14 +393,14 @@ export function SettingsModal({
                   {/* Max live calls */}
                   <label className="flex flex-col gap-1">
                     <span className="flex items-center justify-between text-[11px] font-medium text-[#A6A9C8]">
-                      <span>Max Live API Calls Cap</span>
+                      <span>{t("settings.maxLive")}</span>
                       <span className="font-mono text-[#FFB053]">
-                        {settings?.ledger.live_calls ?? 0} used
+                        {t("settings.used", { count: settings?.ledger.live_calls ?? 0 })}
                       </span>
                     </span>
                     <input
                       type="number"
-                      min={1}
+                      min={0}
                       max={settings?.using_shared_key ? settings.max_live_api_calls : 500}
                       disabled={Boolean(settings?.using_shared_key)}
                       value={maxLiveCalls}
@@ -376,13 +412,13 @@ export function SettingsModal({
               </section>
 
               {/* 2. Sarvam Pipeline (clean, integrated — power knobs tucked into Advanced) */}
-              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-pixel text-[10px] uppercase text-[#8196F8]">
-                    Sarvam Pipeline
+                    {t("settings.sarvamPipeline")}
                   </span>
                   <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
-                    {enabledTtsModels.length}/3 Voices
+                    {enabledTtsModels.length}/3 Models
                   </span>
                 </div>
 
@@ -495,13 +531,15 @@ export function SettingsModal({
                       align="right"
                       menuMinWidth={230}
                       options={(
-                        settings?.options.emotion_engines ?? ["sarvam-prism", "sarvam-105b"]
+                        settings?.options.emotion_engines ?? ["sarvam-prism", "local_dsp", "sarvam-105b"]
                       ).map((m) => ({
                         value: m,
-                        label: m,
+                        label: m === "local_dsp" ? "local_dsp (0 credits)" : m,
                         hint:
                           m === "sarvam-prism"
                             ? "System-1 calibrated probs (~44 ms)"
+                            : m === "local_dsp"
+                            ? "Zero-credit acoustic + lexical classifier"
                             : "LLM picks emotion tags in JSON",
                       }))}
                     />
@@ -510,13 +548,13 @@ export function SettingsModal({
               </section>
 
               {/* 3. Workspace Layout (Horizontal vs Vertical Tabs) */}
-              <section className="space-y-2.5 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 p-4">
+              <section className="space-y-2.5 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-pixel text-[10px] uppercase text-[#6FD39C]">
-                    Tab Layout
+                    {t("settings.tabLayout")}
                   </span>
                   <span className="text-[10px] text-[#A6A9C8]">
-                    Double-click any tab to rename it
+                    {t("tabs.renameHint")}
                   </span>
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2">
@@ -524,14 +562,14 @@ export function SettingsModal({
                     [
                       {
                         id: "horizontal" as const,
-                        title: "Horizontal Tabs",
-                        desc: "Classic top bar strip",
+                        title: t("settings.layoutHorizontal"),
+                        desc: t("settings.layoutHorizontalDesc"),
                         Icon: PanelTop,
                       },
                       {
                         id: "vertical" as const,
-                        title: "Vertical Sidebar",
-                        desc: "More room for long names + collapsible",
+                        title: t("settings.layoutVertical"),
+                        desc: t("settings.layoutVerticalDesc"),
                         Icon: PanelLeft,
                       },
                     ] as const
@@ -566,7 +604,7 @@ export function SettingsModal({
               </section>
 
               {/* 4. Collapsible Advanced Drawer (STT, LLM, Baseline, Streaming, Timeouts, Limits, Storage) */}
-              <section className="rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70">
+              <section className="rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]">
                 <button
                   type="button"
                   onClick={() => setShowAdvanced((v) => !v)}
@@ -575,7 +613,7 @@ export function SettingsModal({
                 >
                   <div className="min-w-0">
                     <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
-                      Advanced
+                      {t("settings.advanced")}
                     </div>
                     <div className="mt-0.5 truncate font-mono text-[10px] text-[#A6A9C8]">
                       {sttModel} · {llmModel} · base {baselineModel.replace("bulbul:", "")} ·{" "}
@@ -832,7 +870,7 @@ export function SettingsModal({
             onClick={onClose}
             className="pixel-btn-sec px-4 py-1.5 text-xs"
           >
-            Close
+            {t("settings.close")}
           </button>
           <button
             type="submit"
@@ -844,10 +882,10 @@ export function SettingsModal({
             ) : savedOk ? (
               <Check className="h-3.5 w-3.5" />
             ) : null}
-            {savedOk ? "Saved!" : "Save Settings"}
+            {savedOk ? t("settings.saved") : t("settings.save")}
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

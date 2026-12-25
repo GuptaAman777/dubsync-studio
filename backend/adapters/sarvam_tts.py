@@ -4,32 +4,40 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 import struct
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from backend.adapters.base import post_json_raw
+from backend.adapters.base import build_sanitized_json_curl, post_json_raw
 from backend.adapters.mock_provider import mock_synthesize_wav
 from backend.analysis.audio_qa import analyze_tts_audio
 from backend.config import (
     BASELINE_MAX_CHARS,
     DEFAULT_SPEAKER_BY_LANG,
+    DICT_ID_RE,
     PRO_EMOTION_TAGS,
     PRO_MAX_CHARS,
+    PRO_REST_SAMPLE_RATES,
     PRO_SOUND_TAGS,
+    PRO_STREAM_SAMPLE_RATES,
     Settings,
     get_settings,
     resolve_tts_model_for_speaker,
+    sanitize_secret,
     supports_emotion_tags,
     validate_speaker_for_model,
 )
 from backend.core.cache import RequestCache, compute_cache_key
 
+logger = logging.getLogger("dubsync.tts")
+
 _TAG_STRIP_RE = re.compile(
     r"</?(?:happy|sad|angry|fear|confused|lust|whisper|shout)\s*>"
-    r"|\[/?(?:LAUGH|CRY|SIGH|COUGH|YAWN|CHUCKLE|GASP|GROAN|WHISPER|SHOUT|LAUGHING|CRYING|SIGHING|COUGHING)\]"
-    r"|\((?:whispering|laughing|crying|sighing|coughing|shouting|angry|sad|happy)\)",
+    r"|\[/?(?:LAUGH|CRY|SIGH|COUGH|YAWN|CHUCKLE|GASP|GROAN|WHISPER|SHOUT|LAUGHING|CRYING|SIGHING|COUGHING|PAUSE|BREATH)\]"
+    r"|\((?:whispering|laughing|crying|sighing|coughing|shouting|angry|sad|happy|pause|chuckles)\)"
+    r"|\*[^*\n]{1,24}\*",
     re.IGNORECASE,
 )
 
@@ -140,6 +148,13 @@ class SarvamTTSAdapter:
             if not text_to_send:
                 raise ValueError(f"Cannot synthesize empty text on {model}.")
 
+        use_stream = bool(use_pro_tags and self.settings.enable_pro_streaming)
+        requested_sr = int(params.get("speech_sample_rate") or 22050)
+        allowed_srs = PRO_STREAM_SAMPLE_RATES if use_stream else PRO_REST_SAMPLE_RATES
+        if requested_sr not in allowed_srs:
+            logger.warning("Sample rate %d unsupported for %s; clamping to 22050.", requested_sr, "stream" if use_stream else "REST")
+            requested_sr = 22050
+
         # Build exact request payload per docs/SCHEMA_NOTES.md
         # (Explicitly excludes temperature, enable_preprocessing, enable_cached_responses — no effect on Pro!)
         payload: Dict[str, Any] = {
@@ -150,14 +165,17 @@ class SarvamTTSAdapter:
             "pace": round(max(0.5, min(2.0, float(params.get("pace", 1.0) or 1.0))), 2),
             "pitch": round(max(-0.5, min(0.5, float(params.get("pitch", 0.0) or 0.0))), 2),
             "loudness": round(max(0.1, min(2.5, float(params.get("loudness", 1.0) or 1.0))), 2),
-            "speech_sample_rate": int(params.get("speech_sample_rate") or 22050),
+            "speech_sample_rate": requested_sr,
             "output_audio_codec": "wav",
         }
-        # Only v4 models support pronunciation dictionaries (dict_id)
-        if params.get("dict_id") and model.startswith("bulbul:v4"):
-            payload["dict_id"] = str(params["dict_id"])
+        # Only v4 models support pronunciation dictionaries (dict_id must match ^p_[0-9a-f]{8}$)
+        raw_dict_id = params.get("dict_id")
+        if raw_dict_id and model.startswith("bulbul:v4"):
+            clean_dict_id = str(raw_dict_id).strip()
+            if not DICT_ID_RE.match(clean_dict_id):
+                raise ValueError(f"Invalid dict_id '{clean_dict_id}'. Expected format ^p_[0-9a-f]{{8}}$.")
+            payload["dict_id"] = clean_dict_id
 
-        use_stream = bool(use_pro_tags and self.settings.enable_pro_streaming)
         endpoint_path = "/text-to-speech/stream" if use_stream else "/text-to-speech"
         endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}{endpoint_path}"
         cache_key = compute_cache_key("tts", model, endpoint, payload)
@@ -200,12 +218,8 @@ class SarvamTTSAdapter:
             mock_total = 420.0 if use_pro_tags else 260.0
             mock_warnings: List[Any] = []
             mock_req_id = f"mock-tts-{cache_key[:8]}"
-            sanitized_curl = (
-                f"curl -X POST {endpoint} \\\n"
-                f"  --max-time {int(self.settings.sarvam_tts_timeout_sec)} \\\n"
-                f'  -H "api-subscription-key: $SARVAM_API_KEY" \\\n'
-                f'  -H "Content-Type: application/json" \\\n'
-                f"  -d '{json.dumps(payload, ensure_ascii=False)}'"
+            sanitized_curl = build_sanitized_json_curl(
+                endpoint, payload, timeout_sec=self.settings.sarvam_tts_timeout_sec
             )
             entry = await self.cache.put(
                 cache_key=cache_key,
@@ -243,21 +257,32 @@ class SarvamTTSAdapter:
             )
             return entry.cache_key, Path(entry.audio_path), qa
 
-        # LIVE CALL (strictly gated by MAX_LIVE_API_CALLS)
-        await self.cache.enforce_live_budget()
-        raw = await post_json_raw(
-            endpoint,
-            payload,
-            api_key=self.settings.sarvam_api_key,
-            timeout_sec=self.settings.sarvam_tts_timeout_sec,
-            stream_bytes=use_stream,
-        )
-        await self.cache.record_ledger(product="tts", model=model, cache_hit=False, is_mock=False)
+        # LIVE CALL (strictly gated atomically by MAX_LIVE_API_CALLS)
+        slot_id = await self.cache.reserve_live_slot(product="tts", model=model)
+        try:
+            raw = await post_json_raw(
+                endpoint,
+                payload,
+                api_key=self.settings.sarvam_api_key,
+                timeout_sec=self.settings.sarvam_tts_timeout_sec,
+                stream_bytes=use_stream,
+            )
+        except Exception as exc:
+            await self.cache.finalize_live_slot(slot_id, status="failed")
+            raise RuntimeError(sanitize_secret(str(exc), self.settings.sarvam_api_key)) from exc
 
         if use_stream:
             if raw.status_code >= 400:
+                await self.cache.finalize_live_slot(slot_id, status="failed")
+                err = sanitize_secret(raw.body_bytes.decode("utf-8", errors="replace"), self.settings.sarvam_api_key)
+                raise RuntimeError(f"Sarvam TTS stream failed (HTTP {raw.status_code}): {err}")
+            if raw.body_bytes[:4] != b"RIFF":
+                # Stream defaults to MP3 server-side on some accounts — refuse writing MP3 bytes as .wav
+                await self.cache.finalize_live_slot(slot_id, status="failed")
+                ctype = raw.headers.get("content-type", "unknown")
                 raise RuntimeError(
-                    f"Sarvam TTS stream failed (HTTP {raw.status_code}): {raw.body_bytes.decode('utf-8', errors='replace')}"
+                    f"Sarvam TTS stream returned non-WAV payload (content-type={ctype}). "
+                    "Disable HTTP Streaming in Settings to use standard WAV REST output."
                 )
             warnings_hdr = raw.headers.get("x-tts-warnings", "[]")
             try:
@@ -271,13 +296,20 @@ class SarvamTTSAdapter:
         else:
             body = raw.json()
             if raw.status_code >= 400:
+                await self.cache.finalize_live_slot(slot_id, status="failed")
                 raise RuntimeError(
-                    f"Sarvam TTS failed (HTTP {raw.status_code}): {body}"
+                    f"Sarvam TTS failed (HTTP {raw.status_code}): {sanitize_secret(str(body), self.settings.sarvam_api_key)}"
                 )
             audios = body.get("audios") or []
             if not audios:
+                await self.cache.finalize_live_slot(slot_id, status="failed")
                 raise RuntimeError(f"Sarvam TTS returned no audio data: {body}")
-            audio_bytes = repair_wav_header_sizes(base64.b64decode(audios[0]))
+            try:
+                decoded = base64.b64decode(audios[0])
+            except Exception as exc:
+                await self.cache.finalize_live_slot(slot_id, status="failed")
+                raise RuntimeError(f"Sarvam TTS returned invalid base64 audio: {exc}") from exc
+            audio_bytes = repair_wav_header_sizes(decoded)
             warnings = body.get("warnings") or []
             request_id = body.get("request_id") or raw.headers.get("x-request-id")
             stored_body = {
@@ -287,6 +319,9 @@ class SarvamTTSAdapter:
                 "extra_keys": [k for k in body.keys() if k not in ("audios", "warnings", "request_id")],
             }
             audio_ext = "wav"
+        await self.cache.finalize_live_slot(slot_id, status="ok")
+        if warnings:
+            logger.warning("TTS warnings model=%s request_id=%s warnings=%s", model, request_id, warnings)
 
         entry = await self.cache.put(
             cache_key=cache_key,

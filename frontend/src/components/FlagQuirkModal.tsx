@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { X } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { Segment } from "../types";
+import { Modal } from "./Modal";
 import { PixelIcon } from "./PixelIcon";
 import { PixelSelect } from "./PixelSelect";
 
@@ -16,46 +18,64 @@ interface FlagQuirkModalProps {
 }
 
 export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalProps) {
+  const { t } = useI18n();
   const [severity, setSeverity] = useState<"P0" | "P1" | "P2" | "P3">("P2");
   const [category, setCategory] = useState("prosody");
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const segModel = segment.tts_model || segment.qa_metrics?.model || "bulbul:v4-pro";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      setErr("Please enter a short issue title.");
+      return;
+    }
+    setErr(null);
     setSaving(true);
     try {
-      await onSubmit({ severity, category, title: title.trim(), notes: notes.trim() });
+      await onSubmit({ severity, category, title: cleanTitle, notes: notes.trim() });
       onClose();
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Failed to save bug ticket.");
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/80 p-4 backdrop-blur-sm">
-      <form onSubmit={handleSubmit} className="pixel-modal w-full max-w-md space-y-4 p-6">
+    <Modal ariaLabel={t("flag.title", { model: segModel })} onClose={onClose} maxWidthClass="max-w-md" allowOverflowVisible>
+      <form onSubmit={handleSubmit} noValidate className="space-y-4 overflow-y-auto p-6">
         <div className="flex items-center justify-between border-b border-[#2A2D55] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#FFB053]">
               <PixelIcon kind="bug" className="h-4 w-4" />
             </div>
             <div>
-              <div className="font-pixel text-[9px] uppercase text-[#FFB053]">BETA FEEDBACK</div>
-              <h3 className="text-sm font-bold text-[#F1F1F7]">Flag {segModel} Quirk</h3>
+              <div className="font-pixel text-[9px] uppercase text-[#FFB053]">{t("flag.kicker")}</div>
+              <h3 className="text-sm font-bold text-[#F1F1F7]">
+                {t("flag.title", { model: segModel })}
+              </h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close flag dialog"
             className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-1 text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {err && (
+          <div role="alert" className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-3 py-2 text-xs text-[#FF8A80]">
+            {err}
+          </div>
+        )}
 
         <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-2.5 text-[11px] text-[#A6A9C8]">
           <span className="font-pixel text-[10px] text-[#8196F8]">
@@ -66,9 +86,9 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
 
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1 text-xs font-medium text-[#A6A9C8]">
-            <span>Severity</span>
+            <span>{t("flag.severity")}</span>
             <PixelSelect
-              ariaLabel="Severity"
+              ariaLabel={t("flag.severity")}
               value={severity}
               onChange={(val) => setSeverity(val as "P0" | "P1" | "P2" | "P3")}
               options={[
@@ -80,9 +100,9 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
             />
           </div>
           <div className="space-y-1 text-xs font-medium text-[#A6A9C8]">
-            <span>Category</span>
+            <span>{t("flag.category")}</span>
             <PixelSelect
-              ariaLabel="Category"
+              ariaLabel={t("flag.category")}
               value={category}
               onChange={setCategory}
               align="right"
@@ -99,10 +119,10 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
         </div>
 
         <label className="block space-y-1 text-xs font-medium text-[#A6A9C8]">
-          Title
+          {t("flag.fieldTitle")}
           <input
-            required
             value={title}
+            maxLength={120}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. <whisper> faded halfway through sentence"
             className="pixel-select w-full px-3 py-2 text-xs text-[#F1F1F7]"
@@ -110,9 +130,10 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
         </label>
 
         <label className="block space-y-1 text-xs font-medium text-[#A6A9C8]">
-          Notes (auto-attaches sanitized cURL &amp; DSP QA snapshot)
+          {t("flag.notes")}
           <textarea
             rows={3}
+            maxLength={1000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Describe what you heard vs. expected..."
@@ -126,17 +147,17 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
             onClick={onClose}
             className="pixel-btn-sec px-4 py-1.5 text-xs"
           >
-            Cancel
+            {t("flag.cancel")}
           </button>
           <button
             type="submit"
             disabled={saving}
             className="pixel-btn-pri px-4 py-1.5 text-xs disabled:opacity-50"
           >
-            {saving ? "Logging..." : "Log Ticket"}
+            {saving ? t("flag.saving") : t("flag.submit")}
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
