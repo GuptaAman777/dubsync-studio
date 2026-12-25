@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { Pause, Play, Subtitles, Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Headphones, Pause, Play, Subtitles, Volume2, VolumeX } from "lucide-react";
 import type { Project, Segment } from "../types";
 
 type TrackMode = "original" | "dubbed" | "both";
+type PanMode = "center" | "orig_l_dub_r" | "dub_l_orig_r";
 
 interface DualVideoPlayerProps {
   project: Project;
@@ -12,6 +13,14 @@ interface DualVideoPlayerProps {
   onSeekHandled: () => void;
   onTimeUpdateMs: (ms: number) => void;
   activeSegment: Segment | null;
+}
+
+interface AudioGraph {
+  ctx: AudioContext;
+  origGain: GainNode;
+  dubGain: GainNode;
+  origPan: StereoPannerNode;
+  dubPan: StereoPannerNode;
 }
 
 export function DualVideoPlayer({
@@ -25,10 +34,59 @@ export function DualVideoPlayer({
 }: DualVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const dubAudioRef = useRef<HTMLAudioElement>(null);
+  const graphRef = useRef<AudioGraph | null>(null);
+
   const [trackMode, setTrackMode] = useState<TrackMode>("dubbed");
+  const [origVol, setOrigVol] = useState(0.35);
+  const [dubVol, setDubVol] = useState(1.0);
+  const [panMode, setPanMode] = useState<PanMode>("center");
   const [playing, setPlaying] = useState(false);
   const [showSubs, setShowSubs] = useState(true);
   const [curMs, setCurMs] = useState(0);
+
+  // Use pure dub-only stem when available so zero original audio leaks in Dubbed / Side-by-Side
+  const dubTrackBase = project.dub_only_audio_url || project.dubbed_audio_url;
+  const dubTrackSrc = dubTrackBase
+    ? `${dubTrackBase}?v=${project.segments.map((s) => s.beta_cache_key).join("")}`
+    : null;
+
+  // Lazily create Web Audio stereo panning graph only when needed (L/R split)
+  const ensureAudioGraph = useCallback((): AudioGraph | null => {
+    if (graphRef.current) return graphRef.current;
+    const v = videoRef.current;
+    const a = dubAudioRef.current;
+    if (!v || !a) return null;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const origSrc = ctx.createMediaElementSource(v);
+      const dubSrc = ctx.createMediaElementSource(a);
+      const origGain = ctx.createGain();
+      const dubGain = ctx.createGain();
+      const origPan = ctx.createStereoPanner();
+      const dubPan = ctx.createStereoPanner();
+
+      origSrc.connect(origGain).connect(origPan).connect(ctx.destination);
+      dubSrc.connect(dubGain).connect(dubPan).connect(ctx.destination);
+
+      const graph: AudioGraph = { ctx, origGain, dubGain, origPan, dubPan };
+      graphRef.current = graph;
+      return graph;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Close Web Audio context on unmount
+  useEffect(() => {
+    return () => {
+      const g = graphRef.current;
+      graphRef.current = null;
+      if (g) {
+        g.ctx.close().catch(() => {});
+      }
+    };
+  }, []);
 
   // Sync seek commands from segment clicks
   useEffect(() => {
@@ -48,26 +106,55 @@ export function DualVideoPlayer({
     setPlaying(false);
   }, [pauseSignal]);
 
-  // Apply track mute/volume state instantly
+  // Apply mute/volume/pan instantly for Original, Dubbed (pure dub only!), and Side-by-Side
   useEffect(() => {
     const v = videoRef.current;
     const a = dubAudioRef.current;
     if (!v || !a) return;
-    if (trackMode === "original") {
-      v.muted = false;
+
+    const wantOrig = trackMode === "original" ? 1.0 : trackMode === "both" ? origVol : 0.0;
+    const wantDub = trackMode === "dubbed" ? 1.0 : trackMode === "both" ? dubVol : 0.0;
+    const wantOrigPan =
+      trackMode === "both"
+        ? panMode === "orig_l_dub_r"
+          ? -1
+          : panMode === "dub_l_orig_r"
+          ? 1
+          : 0
+        : 0;
+    const wantDubPan =
+      trackMode === "both"
+        ? panMode === "orig_l_dub_r"
+          ? 1
+          : panMode === "dub_l_orig_r"
+          ? -1
+          : 0
+        : 0;
+
+    // If user activates L/R stereo split, initialize Web Audio graph on demand
+    const graph =
+      graphRef.current || (trackMode === "both" && panMode !== "center" ? ensureAudioGraph() : null);
+
+    if (graph) {
+      // Let Web Audio GainNodes handle all volume/muting cleanly while keeping elements unmuted
+      v.muted = wantOrig === 0;
+      a.muted = wantDub === 0;
       v.volume = 1.0;
-      a.muted = true;
-    } else if (trackMode === "dubbed") {
-      v.muted = true;
-      a.muted = false;
       a.volume = 1.0;
+      graph.origGain.gain.value = wantOrig;
+      graph.dubGain.gain.value = wantDub;
+      graph.origPan.pan.value = wantOrigPan;
+      graph.dubPan.pan.value = wantDubPan;
+      if (graph.ctx.state === "suspended" && playing) {
+        graph.ctx.resume().catch(() => {});
+      }
     } else {
-      v.muted = false;
-      v.volume = 0.28;
-      a.muted = false;
-      a.volume = 0.95;
+      v.muted = wantOrig === 0;
+      v.volume = wantOrig;
+      a.muted = wantDub === 0;
+      a.volume = wantDub;
     }
-  }, [trackMode]);
+  }, [trackMode, origVol, dubVol, panMode, ensureAudioGraph, playing]);
 
   const togglePlay = async () => {
     const v = videoRef.current;
@@ -75,6 +162,9 @@ export function DualVideoPlayer({
     if (!v) return;
     if (v.paused) {
       onPlaybackStart();
+      if (graphRef.current?.ctx.state === "suspended") {
+        await graphRef.current.ctx.resume().catch(() => {});
+      }
       if (a) {
         a.currentTime = v.currentTime;
         a.play().catch(() => {});
@@ -113,12 +203,23 @@ export function DualVideoPlayer({
     return `${m}:${String(rem).padStart(2, "0")}`;
   };
 
+  const handlePanClick = (mode: PanMode) => {
+    setPanMode(mode);
+    if (mode !== "center") {
+      const g = ensureAudioGraph();
+      if (g?.ctx.state === "suspended") {
+        g.ctx.resume().catch(() => {});
+      }
+    }
+  };
+
   return (
     <div className="pixel-card overflow-hidden">
       {/* Audio Track Switcher Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-3.5 py-2.5">
         <div className="flex items-center gap-1 rounded-full border border-[#2A2D55] bg-[#0E0F26] p-1">
           <button
+            type="button"
             onClick={() => setTrackMode("original")}
             className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
               trackMode === "original"
@@ -129,6 +230,7 @@ export function DualVideoPlayer({
             Original Audio
           </button>
           <button
+            type="button"
             onClick={() => setTrackMode("dubbed")}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
               trackMode === "dubbed"
@@ -139,6 +241,7 @@ export function DualVideoPlayer({
             Dubbed (bulbul:v4-pro)
           </button>
           <button
+            type="button"
             onClick={() => setTrackMode("both")}
             className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
               trackMode === "both"
@@ -151,6 +254,7 @@ export function DualVideoPlayer({
         </div>
 
         <button
+          type="button"
           onClick={() => setShowSubs((s) => !s)}
           className={`flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-semibold transition ${
             showSubs
@@ -168,10 +272,14 @@ export function DualVideoPlayer({
         <video
           ref={videoRef}
           src={project.video_url}
+          crossOrigin="anonymous"
           className="h-full w-full cursor-pointer object-contain"
           onTimeUpdate={handleTimeUpdate}
           onPlay={() => {
             onPlaybackStart();
+            if (graphRef.current?.ctx.state === "suspended") {
+              graphRef.current.ctx.resume().catch(() => {});
+            }
             if (dubAudioRef.current && videoRef.current) {
               dubAudioRef.current.currentTime = videoRef.current.currentTime;
               dubAudioRef.current.play().catch(() => {});
@@ -187,12 +295,8 @@ export function DualVideoPlayer({
             setPlaying(false);
           }}
         />
-        {project.dubbed_audio_url && (
-          <audio
-            ref={dubAudioRef}
-            src={`${project.dubbed_audio_url}?v=${project.segments.map((s) => s.beta_cache_key).join("")}`}
-            preload="auto"
-          />
+        {dubTrackSrc && (
+          <audio ref={dubAudioRef} src={dubTrackSrc} crossOrigin="anonymous" preload="auto" />
         )}
 
         {/* Live Subtitle Overlay */}
@@ -208,6 +312,7 @@ export function DualVideoPlayer({
       {/* Transport Bar */}
       <div className="flex items-center gap-3 border-t-2 border-[#2A2D55] bg-[#181A3A] px-4 py-2.5">
         <button
+          type="button"
           onClick={togglePlay}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#F1F1F7] bg-[#22255A] text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#E96C2F] hover:text-[#131313]"
         >
@@ -240,8 +345,89 @@ export function DualVideoPlayer({
         ) : trackMode === "dubbed" ? (
           <Volume2 className="h-4 w-4 shrink-0 text-[#E96C2F]" />
         ) : (
-          <VolumeX className="h-4 w-4 shrink-0 text-[#A6A9C8]" />
+          <Headphones className="h-4 w-4 shrink-0 text-[#FFB053]" />
         )}
+      </div>
+
+      {/* Animated Side-by-Side Audio Mixer & L/R Stereo Split */}
+      <div className="accordion-grid" data-open={trackMode === "both" ? "true" : "false"}>
+        <div className="accordion-inner">
+          <div className="space-y-3 border-t-2 border-[#2A2D55] bg-[#131533] px-4 py-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {/* Original Volume */}
+              <label className="flex flex-col gap-1.5 text-[11px]">
+                <span className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-semibold text-[#8196F8]">
+                    {origVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                    Original Audio
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-[#F1F1F7]">
+                    {Math.round(origVol * 100)}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={origVol}
+                  onChange={(e) => setOrigVol(Number(e.target.value))}
+                  className="studio-range w-full"
+                />
+              </label>
+
+              {/* Dubbed Volume */}
+              <label className="flex flex-col gap-1.5 text-[11px]">
+                <span className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-semibold text-[#E96C2F]">
+                    {dubVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                    Dubbed (Pure Voice)
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-[#F1F1F7]">
+                    {Math.round(dubVol * 100)}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={dubVol}
+                  onChange={(e) => setDubVol(Number(e.target.value))}
+                  className="studio-range w-full"
+                />
+              </label>
+            </div>
+
+            {/* L / R Stereo Split Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#2A2D55] pt-2.5">
+              <span className="flex items-center gap-1.5 font-pixel text-[9px] uppercase text-[#FFB053]">
+                <Headphones className="h-3.5 w-3.5" />
+                Stereo L/R Split
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "center" as const, label: "Center Mix" },
+                  { id: "orig_l_dub_r" as const, label: "Orig L · Dub R" },
+                  { id: "dub_l_orig_r" as const, label: "Dub L · Orig R" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handlePanClick(opt.id)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      panMode === opt.id
+                        ? "border-[#131313] bg-[#FFB053] text-[#131313]"
+                        : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

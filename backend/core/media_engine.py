@@ -253,6 +253,7 @@ async def build_master_dubbed_wav(
     original_wav_path: Optional[Path] = None,
     original_duck_volume: float = 0.08,
     master_sample_rate: int = 44100,
+    dub_only_wav_path: Optional[Path] = None,
 ) -> Tuple[Path, List[Dict[str, Any]]]:
     """
     Place all dubbed segment WAVs onto a master timeline with anti-overlap atempo
@@ -325,6 +326,9 @@ async def build_master_dubbed_wav(
 
     voice_canvas = np.clip(voice_canvas, -0.99, 0.99)
     stereo = np.stack([voice_canvas, voice_canvas], axis=1)
+
+    if dub_only_wav_path is not None:
+        _write_wav_stereo_int16(dub_only_wav_path, stereo, master_sample_rate)
 
     duck = max(0.0, min(0.5, float(original_duck_volume)))
     if duck > 0.001 and original_wav_path and Path(original_wav_path).exists():

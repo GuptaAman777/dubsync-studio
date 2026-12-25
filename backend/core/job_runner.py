@@ -301,6 +301,7 @@ class JobRunner:
             align_inputs.append({**s, "audio_path": audio_path})
 
         master_wav = self.settings.exports_dir / f"{project_id}_dubbed_master.wav"
+        dub_only_wav = self.settings.exports_dir / f"{project_id}_dub_only.wav"
         out_mp4 = self.settings.exports_dir / f"{project_id}_dubbed.mp4"
         out_srt = self.settings.exports_dir / f"{project_id}_{srt_mode}.srt"
 
@@ -311,6 +312,7 @@ class JobRunner:
             original_wav_path=Path(proj["original_wav_path"]) if proj.get("original_wav_path") else None,
             original_duck_volume=original_duck_volume,
             master_sample_rate=44100,
+            dub_only_wav_path=dub_only_wav,
         )
         await mux_video_with_audio(Path(proj["original_video_path"]), master_wav, out_mp4)
         export_srt(align_inputs, out_srt, mode=srt_mode)

@@ -244,6 +244,7 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
         "video_url": f"/api/projects/{project_id}/media/video",
         "original_audio_url": f"/api/projects/{project_id}/media/original_audio" if proj.get("original_wav_path") else None,
         "dubbed_audio_url": f"/api/projects/{project_id}/media/dubbed_audio" if proj.get("dubbed_wav_path") else None,
+        "dub_only_audio_url": f"/api/projects/{project_id}/media/dub_only_audio" if proj.get("dubbed_wav_path") else None,
         "exported_mp4_url": f"/api/projects/{project_id}/export/mp4" if proj.get("exported_mp4_path") else None,
         "exported_srt_url": f"/api/projects/{project_id}/export/srt" if proj.get("exported_srt_path") else None,
         "segments": segments,
@@ -608,6 +609,15 @@ async def stream_project_media(project_id: str, kind: str, request: Request) -> 
         "original_audio": ("original_wav_path", "audio/wav"),
         "dubbed_audio": ("dubbed_wav_path", "audio/wav"),
     }
+    if kind == "dub_only_audio":
+        dub_only_p = settings.exports_dir / f"{project_id}_dub_only.wav"
+        if dub_only_p.exists():
+            return _range_stream_file(dub_only_p, request, media_type="audio/wav")
+        # Fallback for projects created before pure dub stem existed
+        fallback = row["dubbed_wav_path"]
+        if not fallback:
+            raise HTTPException(status_code=404, detail="dub_only_audio not generated yet")
+        return _range_stream_file(Path(fallback), request, media_type="audio/wav")
     if kind not in col_map:
         raise HTTPException(status_code=400, detail="Invalid media kind")
     col, mime = col_map[kind]

@@ -136,6 +136,7 @@ export interface Project {
   video_url: string;
   original_audio_url: string | null;
   dubbed_audio_url: string | null;
+  dub_only_audio_url?: string | null;
   exported_mp4_url: string | null;
   exported_srt_url: string | null;
   segments: Segment[];
