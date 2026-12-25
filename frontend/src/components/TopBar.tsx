@@ -24,12 +24,17 @@ export function TopBar({
   const ledger = health?.ledger;
   const isDry = health?.dry_run ?? true;
   const displayModel = activeTtsModel || health?.models?.tts_beta || "bulbul:v4-pro";
-  const modelBadgeCls =
-    displayModel === "bulbul:v4-pro"
-      ? "bg-[#E96C2F] text-[#131313]"
-      : displayModel === "bulbul:v4-flash"
-      ? "bg-[#8196F8] text-[#131313]"
-      : "bg-[#6FD39C] text-[#131313]";
+  const stackTooltip = [
+    health?.models?.stt || "saaras:v4",
+    health?.models?.translate && health.models.translate !== "sarvam-105b"
+      ? health.models.translate
+      : null,
+    health?.models?.emotion === "sarvam-prism" ? health.models.prism || "sarvam-prism" : null,
+    health?.models?.llm || "sarvam-105b",
+    displayModel,
+  ]
+    .filter(Boolean)
+    .join(" → ");
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/15 bg-[#1B1C4B]/95 backdrop-blur-md">
@@ -39,14 +44,15 @@ export function TopBar({
           <div className="flex h-9 w-9 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#E96C2F] shadow-[2px_2px_0_#F1F1F7]">
             <PixelIcon kind="wave" className="h-5 w-5" />
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <h1 className="whitespace-nowrap text-[16px] font-bold tracking-[-0.02em] text-[#FBFAFA]">
               DubSync Studio
             </h1>
             <span
-              className={`font-pixel whitespace-nowrap rounded-[4px] border-[1.5px] border-[#131313] px-1.5 py-0.5 text-[9px] uppercase leading-tight ${modelBadgeCls}`}
+              title={`Active stack: ${stackTooltip}`}
+              className="font-pixel whitespace-nowrap rounded-[4px] border border-[#FFB053]/60 bg-[#3A2A12]/80 px-1.5 py-0.5 text-[8.5px] uppercase leading-tight text-[#FFB053]"
             >
-              {displayModel}
+              BETA
             </span>
           </div>
         </div>
