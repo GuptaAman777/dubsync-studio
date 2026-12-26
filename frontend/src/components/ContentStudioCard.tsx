@@ -31,9 +31,9 @@ interface ContentStudioCardProps {
   onVideoPlay?: () => void;
 }
 
-const FALLBACK_LANGUAGES = [
+const FALLBACK_TARGET_LANGUAGES = [
   { code: "hi-IN", name: "Hindi" },
-  { code: "en-IN", name: "English" },
+  { code: "en-IN", name: "English (India)" },
   { code: "bn-IN", name: "Bengali" },
   { code: "ta-IN", name: "Tamil" },
   { code: "te-IN", name: "Telugu" },
@@ -43,6 +43,22 @@ const FALLBACK_LANGUAGES = [
   { code: "gu-IN", name: "Gujarati" },
   { code: "pa-IN", name: "Punjabi" },
   { code: "od-IN", name: "Odia" },
+  { code: "as-IN", name: "Assamese" },
+];
+
+const FALLBACK_SOURCE_LANGUAGES = [
+  ...FALLBACK_TARGET_LANGUAGES,
+  { code: "brx-IN", name: "Bodo" },
+  { code: "doi-IN", name: "Dogri" },
+  { code: "ks-IN", name: "Kashmiri" },
+  { code: "kok-IN", name: "Konkani" },
+  { code: "mai-IN", name: "Maithili" },
+  { code: "mni-IN", name: "Manipuri" },
+  { code: "ne-IN", name: "Nepali" },
+  { code: "sa-IN", name: "Sanskrit" },
+  { code: "sat-IN", name: "Santali" },
+  { code: "sd-IN", name: "Sindhi" },
+  { code: "ur-IN", name: "Urdu" },
 ];
 
 const REGISTER_OPTIONS: PixelSelectOption[] = [
@@ -122,24 +138,34 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
     if (project.target_language) setTgtLang(project.target_language);
   }, [project.target_language]);
 
-  const langList = catalog?.languages?.length ? catalog.languages : FALLBACK_LANGUAGES;
+  const sourceLangList = catalog?.cs_source_languages?.length
+    ? catalog.cs_source_languages
+    : FALLBACK_SOURCE_LANGUAGES;
+  const targetLangList = catalog?.cs_target_languages?.length
+    ? catalog.cs_target_languages
+    : FALLBACK_TARGET_LANGUAGES;
 
   const sourceLangOptions = useMemo<PixelSelectOption[]>(
     () => [
       { value: "auto", label: t("cs.autoDetect"), badge: "AUTO" },
-      ...langList.map((l) => ({
+      ...sourceLangList.map((l) => ({
         value: l.code,
         label: l.name,
         badge: l.code === "od-IN" ? "OR-IN" : l.code.toUpperCase(),
-        hint: l.code === defaultSrc && defaultSrc !== "auto" ? "From pipeline" : undefined,
+        hint:
+          l.code === "od-IN"
+            ? "Auto-mapped to or-IN"
+            : l.code === defaultSrc && defaultSrc !== "auto"
+            ? "From pipeline"
+            : undefined,
       })),
     ],
-    [langList, defaultSrc, t]
+    [sourceLangList, defaultSrc, t]
   );
 
   const targetLangOptions = useMemo<PixelSelectOption[]>(
     () =>
-      langList.map((l) => ({
+      targetLangList.map((l) => ({
         value: l.code,
         label: l.name,
         badge: l.code === "od-IN" ? "OR-IN" : l.code.toUpperCase(),
@@ -150,7 +176,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
             ? "From pipeline"
             : undefined,
       })),
-    [langList, defaultTgt]
+    [targetLangList, defaultTgt]
   );
 
   const csStatus = project.cs_status || "";

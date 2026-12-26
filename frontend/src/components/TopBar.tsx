@@ -113,8 +113,7 @@ export function TopBar({
           )}
 
           {/* UI Language Selector */}
-          <div className="flex shrink-0 items-center gap-1" title={t("top.uiLang")}>
-            <Globe className="hidden h-3.5 w-3.5 text-[#8196F8] sm:block" />
+          <div className="shrink-0" title={t("top.uiLang")}>
             <PixelSelect
               size="sm"
               ariaLabel={t("top.uiLang")}
@@ -126,7 +125,8 @@ export function TopBar({
               searchPlaceholder="Search language..."
               menuMinWidth={230}
               framed
-              className="w-[82px] sm:w-[116px]"
+              leadingIcon={<Globe className="h-3.5 w-3.5 text-[#8196F8]" />}
+              className="w-[100px] sm:w-[132px]"
             />
           </div>
 

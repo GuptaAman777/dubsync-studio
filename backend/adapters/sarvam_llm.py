@@ -11,11 +11,11 @@ from backend.adapters.base import post_json_raw
 from backend.adapters.mock_provider import mock_localize_segments
 from backend.adapters.sarvam_tts import strip_pro_tags
 from backend.config import (
+    ALL_INDIC_LANGUAGES,
     ALL_KNOWN_SPEAKERS,
     LOCALIZATION_STYLES,
     PRO_EMOTION_TAGS,
     PRO_SOUND_TAGS,
-    SUPPORTED_LANGUAGES,
     Settings,
     get_settings,
     sanitize_secret,
@@ -284,9 +284,9 @@ class SarvamLLMAdapter:
         translated_drafts: Optional[Dict[str, str]] = None,
         skip_emotion_selection: bool = False,
     ) -> List[Dict[str, str]]:
-        lang_name = SUPPORTED_LANGUAGES.get(target_language, target_language)
+        lang_name = ALL_INDIC_LANGUAGES.get(target_language, target_language)
         src_name = (
-            SUPPORTED_LANGUAGES.get(source_language, source_language)
+            ALL_INDIC_LANGUAGES.get(source_language, source_language)
             if source_language and source_language != "unknown"
             else "the detected source language"
         )
@@ -515,7 +515,7 @@ class SarvamLLMAdapter:
             )
         )
         if parsed_segs and bad_count > 0 and bad_count >= max(1, len(parsed_segs) // 2):
-            lang_name = SUPPORTED_LANGUAGES.get(target_language, target_language)
+            lang_name = ALL_INDIC_LANGUAGES.get(target_language, target_language)
             retry_note = (
                 f"CRITICAL CORRECTION: Your previous output left {bad_count}/{len(parsed_segs)} segments untranslated "
                 f"in the source script. Translate EVERY `dub_text` completely into {lang_name} ({target_language})."

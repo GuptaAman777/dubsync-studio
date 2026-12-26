@@ -16,11 +16,11 @@ Every product below is wired directly into the codebase (verified against `backe
 | # | Sarvam Product | Model / Endpoint | Role in DubSync Studio |
 | --- | --- | --- | --- |
 | 1 | **Saaras** | `saaras:v4` / `saaras:v3` · `POST /speech-to-text` | Speech-to-text with word-level timestamps; auto-splits audio over `28s` on silence boundaries. |
-| 2 | **Mayura / Sarvam Translate** | `mayura:v1` / `sarvam-translate:v1` · `POST /translate` | Fast style-mapped translation draft (`11` languages on Mayura, `23` on Sarvam Translate fallback). |
+| 2 | **Mayura / Sarvam Translate** | `mayura:v1` / `sarvam-translate:v1` · `POST /translate` | Fast style-mapped translation draft (`11` languages on Mayura; auto-switches to `sarvam-translate:v1` for all `23` Indian source/target languages). |
 | 3 | **Sarvam Prism** | `sarvam-prism` · `POST /v2/systemone` | Calibrated emotion & sound-cue classification (with zero-credit `local_dsp` acoustic fallback option). |
 | 4 | **Sarvam 105B** | `sarvam-105b` · `POST /v2/chat/completions` | Duration-aware cultural localization, inline tag direction, JSON repair & retry/fallback. |
-| 5 | **Bulbul** | `bulbul:v4-pro`, `bulbul:v4-flash`, `bulbul:v3` · `POST /text-to-speech` & `/text-to-speech/stream` | Expressive TTS with 12 English emotion/sound tags on `v4-pro`, A/B compare vs `v4-flash`, and classic `v3` voices. |
-| 6 | **Content Studio** | `POST /dubbing/jobs`, `/start`, `/live-status`, `/export-status` | Opt-in 6th-product dubbing benchmark (Audio Only vs Video modes, cost estimate, and Sync Status). |
+| 5 | **Bulbul** | `bulbul:v4-pro`, `bulbul:v4-flash`, `bulbul:v3` · `POST /text-to-speech` & `/text-to-speech/stream` | Expressive TTS with 12 English emotion/sound tags on `v4-pro`, A/B compare vs `v4-flash`, and classic `v3` voices (`11` target languages). |
+| 6 | **Content Studio** | `POST /dubbing/jobs`, `/start`, `/live-status`, `/export-status` | Opt-in 6th-product dubbing benchmark (`23` source / `12` target languages incl. `as-IN`, Audio Only vs Video modes, cost estimate, and Sync Status). |
 
 > **Not used in this repo:** `Token Factory`, `Voice Agents`, `Dictate`, `Document AI`, and `Cowork`.
 
@@ -79,14 +79,16 @@ Normal AI dubbing tools have three big issues for Indian creators, podcasters, a
 - **Live Tone & Mix panel** right below the video player with debounced audio-only remix (`0` credits), `Off / 35% / 65% / 90%` FIR EQ mic-match presets, `Cut Ghost Voice`, and `Dynamic Ducking`.
 - **Audio mastering engine**: collision-free elastic scheduler (`0 OVERLAPS`), 3-pass FIR EQ mic matching, dead-air reclamation, per-segment **Loudness** control, and **Trim Clip**.
 - **Upload UX & bundled sample reel**: XHR upload progress bar with EMA speed (`KB/s` / `MB/s`) & ETA, plus 1-click **Try Sample Video** and **Download**.
-- **24 UI locales** in `frontend/src/i18n/` (`en`, `hi`, `hinglish`, `bn`, `ta`, `te`, `gu`, `kn`, `ml`, `mr`, `pa`, `or`, `as`, `ur`, `ne`, `ks`, `kok`, `mai`, `doi`, `brx`, `mni`, `sa`, `sat`, `sd`).
+- **24/24 UI locales at 100% key parity (`283/283` keys each)** in `frontend/src/i18n/` (`en`, `hi`, `hinglish`, `bn`, `ta`, `te`, `gu`, `kn`, `ml`, `mr`, `pa`, `or`, `as`, `ur`, `ne`, `ks`, `kok`, `mai`, `doi`, `brx`, `mni`, `sa`, `sat`, `sd`), with RTL support (`ur`, `ks`, `sd`), localized Checkpoint cards/modal chrome, `Open tab →`, `Try Sample Video`, and Globe icon inside the language selector.
+- **Full language routing fixes**: auto-routes all `23` non-Mayura source languages detected by `saaras:v4` to `sarvam-translate:v1`, passes full language names (`ALL_INDIC_LANGUAGES`) to `sarvam-105b`, and exposes `23` source / `12` target languages on Content Studio (`od-IN` → `or-IN`) while keeping Bulbul strictly at `11`.
+- **UI & playback fixes**: fixed Content Studio video self-pause bug (`csPauseSignal`), aligned Checkpoint progress bars (`0px` offset), removed the sidebar-to-footer gap, and matched the footer background (`#131438`) to the theme.
 - **Hosted security & session isolation**:
   - Server-side hosted key mode (`PUBLIC_DEMO_SHARED_KEY=true`) without exposing keys to the browser.
   - Per-session Fernet-encrypted BYOK override tied to signed `HttpOnly` session cookies.
   - Automatic session-end wipe (`POST /api/session/end` beacon + heartbeat grace window) leaving the server key intact.
   - Password-gated admin API call cap **Unlock / Lock** (`ADMIN_CAP_PASSWORD`, constant-time SHA-256 verification, rate limited).
 - **Resilient LLM parsing**: `_repair_llm_json` + retry/fallback in `sarvam_llm.py`, `[current_step]` error context in `job_runner.py`.
-- **Test coverage**: `36/36` backend `pytest` tests passing + clean `tsc && vite build`.
+- **Test coverage**: `37/37` backend `pytest` tests passing + clean `tsc && vite build`.
 
 ---
 

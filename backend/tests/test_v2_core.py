@@ -410,3 +410,42 @@ async def test_content_studio_sync_and_401_fast_fail_with_mock_transport(
     assert (settings.exports_dir / "pcs1_cs_dubbed.mp4").exists()
     assert (settings.exports_dir / "pcs1_cs_dubbed.srt").exists()
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_language_matrix_and_non_mayura_source_routing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.adapters.sarvam_translate import SarvamTranslateAdapter
+
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "false")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        cat = (await client.get("/api/config/catalog")).json()
+        assert len(cat["languages"]) == 11
+        assert len(cat["cs_source_languages"]) == 23
+        assert len(cat["cs_target_languages"]) == 12
+        assert any(l["code"] == "as-IN" for l in cat["cs_target_languages"])
+        assert any(l["code"] == "ur-IN" for l in cat["cs_source_languages"])
+
+    # Non-Mayura source language (e.g. Urdu detected by Saaras) must auto-route to sarvam-translate:v1
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=5, owner_id="u_lang")
+    translator = SarvamTranslateAdapter(cache, settings)
+    res = await translator.translate_segments(
+        segments=[{"id": "s1", "source_text": "آپ کیسے ہیں"}],
+        source_language="ur-IN",
+        target_language="hi-IN",
+        localization_style="natural_hindi",
+        speaker_id="rehan_hi_social",
+    )
+    assert res["model"] == "sarvam-translate:v1"
+    assert res["fallback"] is False
+    assert "s1" in res["translations"]
+    get_settings.cache_clear()

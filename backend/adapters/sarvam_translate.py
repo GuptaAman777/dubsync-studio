@@ -229,7 +229,11 @@ class SarvamTranslateAdapter:
                 "fallback": False,
             }
 
-        if model == "mayura:v1" and target_language not in MAYURA_SUPPORTED_LANGUAGES:
+        src_known = bool(source_language and source_language not in ("unknown", "auto"))
+        if model == "mayura:v1" and (
+            target_language not in MAYURA_SUPPORTED_LANGUAGES
+            or (src_known and source_language not in MAYURA_SUPPORTED_LANGUAGES)
+        ):
             model = "sarvam-translate:v1"
 
         if model == "sarvam-translate:v1" and (not source_language or source_language == "unknown"):

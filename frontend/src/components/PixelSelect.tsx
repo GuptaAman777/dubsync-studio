@@ -45,6 +45,7 @@ interface PixelSelectProps {
   headerBanner?: React.ReactNode;
   footer?: React.ReactNode;
   framed?: boolean;
+  leadingIcon?: React.ReactNode;
   className?: string;
 }
 
@@ -64,6 +65,7 @@ export function PixelSelect({
   headerBanner,
   footer,
   framed = false,
+  leadingIcon,
   className = "",
 }: PixelSelectProps) {
   const [open, setOpen] = useState(false);
@@ -257,6 +259,7 @@ export function PixelSelect({
         }`}
       >
         <span className="flex min-w-0 items-center gap-1.5">
+          {leadingIcon && <span className="shrink-0">{leadingIcon}</span>}
           <span
             className={`truncate font-semibold ${
               isCoral ? "text-[#FFB053]" : "text-[#F1F1F7]"

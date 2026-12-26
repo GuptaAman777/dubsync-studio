@@ -33,6 +33,8 @@ from backend.adapters.sarvam_tts import format_tagged_text, strip_pro_tags
 from backend.config import (
     ALL_SPEAKERS,
     ALL_TTS_MODELS,
+    CONTENT_STUDIO_SOURCE_LANGUAGES,
+    CONTENT_STUDIO_TARGET_LANGUAGES,
     DEFAULT_SPEAKER_BY_LANG,
     LOCALIZATION_STYLES,
     PRO_EMOTION_TAGS,
@@ -432,6 +434,8 @@ async def config_catalog(request: Request) -> Dict[str, Any]:
         "dry_run": eff.dry_run,
         "max_chars": PRO_MAX_CHARS,
         "languages": [{"code": k, "name": v} for k, v in SUPPORTED_LANGUAGES.items()],
+        "cs_source_languages": [{"code": k, "name": v} for k, v in CONTENT_STUDIO_SOURCE_LANGUAGES.items()],
+        "cs_target_languages": [{"code": k, "name": v} for k, v in CONTENT_STUDIO_TARGET_LANGUAGES.items()],
         "styles": [{"id": k, "description": v} for k, v in LOCALIZATION_STYLES.items()],
         "speakers": ALL_SPEAKERS,
         "enabled_tts_models": eff.enabled_tts_models_list,

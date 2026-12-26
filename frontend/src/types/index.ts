@@ -24,6 +24,8 @@ export interface ConfigCatalog {
   dry_run: boolean;
   max_chars: number;
   languages: LanguageOption[];
+  cs_source_languages?: LanguageOption[];
+  cs_target_languages?: LanguageOption[];
   styles: StyleOption[];
   speakers: SpeakerOption[];
   enabled_tts_models?: string[];

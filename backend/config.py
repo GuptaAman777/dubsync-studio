@@ -31,7 +31,7 @@ PRO_SOUND_TAGS: Tuple[str, ...] = (
     "COUGH",
 )
 
-# Exact 11 BCP-47 language codes (case-sensitive; lowercase rejected by Sarvam)
+# Exact 11 BCP-47 language codes supported by Bulbul TTS & Mayura v1 (case-sensitive; lowercase rejected by Sarvam)
 SUPPORTED_LANGUAGES: Dict[str, str] = {
     "hi-IN": "Hindi",
     "en-IN": "English (India)",
@@ -45,6 +45,30 @@ SUPPORTED_LANGUAGES: Dict[str, str] = {
     "pa-IN": "Punjabi",
     "od-IN": "Odia",
 }
+
+# All 23 scheduled Indian languages + Indian English (Saaras v4 STT, Sarvam-Translate v1, Content Studio source)
+ALL_INDIC_LANGUAGES: Dict[str, str] = {
+    **SUPPORTED_LANGUAGES,
+    "as-IN": "Assamese",
+    "brx-IN": "Bodo",
+    "doi-IN": "Dogri",
+    "ks-IN": "Kashmiri",
+    "kok-IN": "Konkani",
+    "mai-IN": "Maithili",
+    "mni-IN": "Manipuri",
+    "ne-IN": "Nepali",
+    "sa-IN": "Sanskrit",
+    "sat-IN": "Santali",
+    "sd-IN": "Sindhi",
+    "ur-IN": "Urdu",
+}
+
+# Content Studio Dubbing API supports 12 target languages (11 Bulbul + Assamese) and all 23 source languages
+CONTENT_STUDIO_TARGET_LANGUAGES: Dict[str, str] = {
+    **SUPPORTED_LANGUAGES,
+    "as-IN": "Assamese",
+}
+CONTENT_STUDIO_SOURCE_LANGUAGES: Dict[str, str] = ALL_INDIC_LANGUAGES
 
 LOCALIZATION_STYLES: Dict[str, str] = {
     "hinglish_creator": "Natural Hinglish / code-mixed creator vibe (keep English tech/brand words, Indic script for Indic words)",

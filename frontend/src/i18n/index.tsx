@@ -39,7 +39,7 @@ export interface UiLanguageOption {
 
 export const UI_LANGUAGES: UiLanguageOption[] = [
   { code: "en", short: "EN", label: "English", nativeLabel: "English", hint: "Natural Indian English", htmlLang: "en-IN" },
-  { code: "hi", short: "HI", label: "Hindi", nativeLabel: "हिन्दी (आसान)", hint: "रोज़मर्रा वाली आसान हिन्दी", htmlLang: "hi-IN" },
+  { code: "hi", short: "HI", label: "Hindi", nativeLabel: "हिन्दी", hint: "रोज़मर्रा वाली आसान हिन्दी", htmlLang: "hi-IN" },
   { code: "hinglish", short: "HG", label: "Hinglish", nativeLabel: "Hinglish", hint: "Everyday Roman Hinglish", htmlLang: "en-IN" },
   { code: "as", short: "AS", label: "Assamese", nativeLabel: "অসমীয়া", hint: "Assamese (natural)", htmlLang: "as-IN" },
   { code: "bn", short: "BN", label: "Bengali", nativeLabel: "বাংলা", hint: "Bengali (natural)", htmlLang: "bn-IN" },
