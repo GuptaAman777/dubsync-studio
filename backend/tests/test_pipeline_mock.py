@@ -913,3 +913,98 @@ def test_complete_sentence_grouping_and_full_script_prompt() -> None:
     assert "full_source_script" in user_payload
     assert "going on. But Hollywood decided that 24 frames for film." in user_payload["full_source_script"]
     assert "FULL-SCRIPT MEANING CHECK" in msgs[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_saaras_batch_stt_lifecycle_and_key_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    from backend.adapters.sarvam_stt import SarvamSTTAdapter
+
+    wav = tmp_path / "long_clip.wav"
+    wav.write_bytes(b"RIFF" + b"\x00" * 100)
+    settings = Settings(
+        DRY_RUN=False,
+        DATA_DIR=str(tmp_path / "data"),
+        SARVAM_API_KEY="sk_test_secret_key",
+        MAX_LIVE_API_CALLS=2,
+    )
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=2)
+    stt = SarvamSTTAdapter(cache, settings)
+
+    seen_calls: list[tuple[str, str, dict]] = []
+    status_polls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_calls.append((request.method, str(request.url), dict(request.headers)))
+        url = str(request.url)
+        if request.method == "POST" and url.endswith("/speech-to-text/job/v1"):
+            return httpx.Response(200, json={"job_id": "job_123", "storage_container_type": "Azure_V1"})
+        if request.method == "POST" and url.endswith("/upload-files"):
+            return httpx.Response(
+                200,
+                json={"upload_urls": {"long_clip.wav": {"file_url": "https://example.blob.core.windows.net/c/long_clip.wav?sas=1"}}},
+            )
+        if request.method == "PUT" and "blob.core.windows.net" in url:
+            assert request.headers.get("x-ms-blob-type") == "BlockBlob"
+            assert "api-subscription-key" not in {k.lower() for k in request.headers.keys()}
+            return httpx.Response(201)
+        if request.method == "POST" and url.endswith("/job_123/start"):
+            return httpx.Response(200, json={"job_state": "Running"})
+        if request.method == "GET" and url.endswith("/job_123/status"):
+            status_polls["n"] += 1
+            if status_polls["n"] == 1:
+                return httpx.Response(200, json={"job_id": "job_123", "job_state": "Running"})
+            return httpx.Response(
+                200,
+                json={
+                    "job_id": "job_123",
+                    "job_state": "Completed",
+                    "successful_files_count": 1,
+                    "job_details": [{"outputs": [{"file_name": "0.json"}]}],
+                },
+            )
+        if request.method == "POST" and url.endswith("/download-files"):
+            return httpx.Response(
+                200,
+                json={"download_urls": {"0.json": {"file_url": "https://example.blob.core.windows.net/c/0.json?sas=2"}}},
+            )
+        if request.method == "GET" and "0.json" in url:
+            assert "api-subscription-key" not in {k.lower() for k in request.headers.keys()}
+            return httpx.Response(
+                200,
+                json={
+                    "language_code": "en-IN",
+                    "transcript": "Hello world from batch.",
+                    "words": [
+                        {"text": "Hello", "start": 0.1, "end": 0.4},
+                        {"text": "world.", "start": 0.5, "end": 0.9},
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *a, **kw: real_async_client(*a, transport=httpx.MockTransport(handler), **kw),
+    )
+
+    events: list[tuple[int, int]] = []
+    async def on_prog(done: int, total: int) -> None:
+        events.append((done, total))
+
+    res = await stt.transcribe_file_batch(wav, language_code="en-IN", on_progress=on_prog, poll_interval_sec=0.01)
+    assert res["cache_hit"] is False
+    assert res["language_code"] == "en-IN"
+    assert len(res["words"]) == 2
+    assert events == [(0, 4), (1, 4), (2, 4), (3, 4), (4, 4)]
+
+    # Second call MUST hit cache (0 additional HTTP requests)
+    before = len(seen_calls)
+    res2 = await stt.transcribe_file_batch(wav, language_code="en-IN")
+    assert res2["cache_hit"] is True and len(seen_calls) == before

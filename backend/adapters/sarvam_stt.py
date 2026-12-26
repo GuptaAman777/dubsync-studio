@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
+from urllib.parse import urlparse
+
+import httpx
 
 from backend.adapters.base import post_multipart_raw
 from backend.adapters.mock_provider import mock_transcribe_words
 from backend.config import SAARAS_REST_MAX_SEC, Settings, get_settings, sanitize_secret
-from backend.core.cache import RequestCache, compute_cache_key, hash_bytes
+from backend.core.cache import LiveBudgetExceededError, RequestCache, compute_cache_key, hash_bytes
 from backend.core.media_engine import get_audio_duration_ms, split_audio_on_silence
 
 logger = logging.getLogger("dubsync.stt")
@@ -275,14 +280,215 @@ class SarvamSTTAdapter:
             logger.warning("STT returned blank transcript; skipping cache write for %s.", wav_path.name)
         return self._offset_response(body, offset_ms, cache_hit=False, is_mock=False)
 
+    async def transcribe_file_batch(
+        self,
+        wav_path: Path,
+        language_code: str = "unknown",
+        mode: str = "transcribe",
+        on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
+        *,
+        poll_interval_sec: float = 1.5,
+        timeout_sec: float = 180.0,
+    ) -> Dict[str, Any]:
+        """
+        Transcribe >30s audio in ONE full-context pass via Sarvam Saaras Batch API
+        (`/speech-to-text/job/v1`), eliminating 28s chunk-edge sentence breaks.
+        Lifecycle: init -> upload-files -> PUT blob -> start -> poll status -> download-files -> GET JSON.
+        """
+        audio_bytes = wav_path.read_bytes()
+        audio_hash = hash_bytes(audio_bytes)
+        base_url = self.settings.sarvam_base_url.rstrip("/")
+        model = self.settings.sarvam_stt_model
+        endpoint = f"{base_url}/speech-to-text/job/v1"
+        job_params: Dict[str, Any] = {
+            "model": model,
+            "mode": mode,
+            "language_code": language_code or "unknown",
+            "timestamp_granularity": "word",
+        }
+        cache_key = compute_cache_key(
+            "stt_batch", model, endpoint, {"audio_sha256": audio_hash, **job_params}
+        )
+
+        cached = await self.cache.get(cache_key)
+        if cached and (self.settings.dry_run or not cached.is_mock):
+            await self.cache.record_ledger(
+                product="stt", model=model, cache_hit=True, is_mock=cached.is_mock
+            )
+            if on_progress:
+                await on_progress(1, 1)
+            return self._offset_response(cached.response_body, 0, cache_hit=True, is_mock=cached.is_mock)
+
+        filename = wav_path.name if wav_path.suffix else f"{wav_path.name}.wav"
+        api_headers = {"api-subscription-key": self.settings.sarvam_api_key}
+        slot_id = await self.cache.reserve_live_slot(product="stt", model=model)
+        t0 = time.monotonic()
+
+        try:
+            async with httpx.AsyncClient(timeout=max(30.0, float(self.settings.sarvam_stt_timeout_sec))) as client:
+                if on_progress:
+                    await on_progress(0, 4)
+
+                # 1. Initialize batch job
+                r_init = await client.post(
+                    endpoint,
+                    json={"job_parameters": job_params},
+                    headers=api_headers,
+                )
+                if r_init.status_code >= 400:
+                    raise RuntimeError(f"STT batch init HTTP {r_init.status_code}: {r_init.text[:300]}")
+                init_body = r_init.json()
+                job_id = str(init_body.get("job_id") or "")
+                container_type = str(init_body.get("storage_container_type") or "")
+                if not job_id:
+                    raise RuntimeError(f"STT batch init returned no job_id: {init_body}")
+
+                # 2. Request pre-signed upload URL
+                r_up_links = await client.post(
+                    f"{endpoint}/upload-files",
+                    json={"job_id": job_id, "files": [filename]},
+                    headers=api_headers,
+                )
+                if r_up_links.status_code >= 400:
+                    raise RuntimeError(f"STT batch upload-files HTTP {r_up_links.status_code}: {r_up_links.text[:300]}")
+                up_info = (r_up_links.json().get("upload_urls") or {}).get(filename) or {}
+                upload_url = str(up_info.get("file_url") or "")
+                if urlparse(upload_url).scheme != "https":
+                    raise RuntimeError("STT batch upload URL missing or non-HTTPS.")
+
+                # 3. Upload raw WAV bytes directly to storage (never send API key to storage origin!)
+                put_headers = {"Content-Type": "audio/wav"}
+                if container_type.lower().startswith("azure") or "blob.core.windows.net" in upload_url.lower():
+                    put_headers["x-ms-blob-type"] = "BlockBlob"
+                r_put = await client.put(upload_url, content=audio_bytes, headers=put_headers)
+                if r_put.status_code >= 400:
+                    raise RuntimeError(f"STT batch blob PUT HTTP {r_put.status_code}: {r_put.text[:240]}")
+                if on_progress:
+                    await on_progress(1, 4)
+
+                # 4. Start processing
+                r_start = await client.post(f"{endpoint}/{job_id}/start", headers=api_headers)
+                if r_start.status_code >= 400:
+                    raise RuntimeError(f"STT batch start HTTP {r_start.status_code}: {r_start.text[:300]}")
+                if on_progress:
+                    await on_progress(2, 4)
+
+                # 5. Poll job status until Completed / Failed
+                deadline = time.monotonic() + timeout_sec
+                status_body: Dict[str, Any] = {}
+                while True:
+                    if time.monotonic() > deadline:
+                        raise RuntimeError(f"STT batch job {job_id} timed out after {int(timeout_sec)}s.")
+                    await asyncio.sleep(poll_interval_sec)
+                    r_st = await client.get(f"{endpoint}/{job_id}/status", headers=api_headers)
+                    if r_st.status_code >= 400:
+                        raise RuntimeError(f"STT batch status HTTP {r_st.status_code}: {r_st.text[:300]}")
+                    status_body = r_st.json()
+                    state = str(status_body.get("job_state") or "")
+                    if state == "Completed":
+                        break
+                    if state in ("PartiallyCompleted",):
+                        if int(status_body.get("successful_files_count") or 0) > 0:
+                            break
+                        raise RuntimeError(f"STT batch job {job_id} partially completed with 0 succeeded files.")
+                    if state == "Failed":
+                        raise RuntimeError(
+                            f"STT batch job {job_id} failed: {status_body.get('error_message') or status_body}"
+                        )
+                if on_progress:
+                    await on_progress(3, 4)
+
+                # 6. Resolve output filename and download JSON result
+                out_name = "0.json"
+                details = status_body.get("job_details") or []
+                if details and isinstance(details[0], dict):
+                    outputs = details[0].get("outputs") or []
+                    if outputs and isinstance(outputs[0], dict) and outputs[0].get("file_name"):
+                        out_name = str(outputs[0]["file_name"])
+
+                r_dl_links = await client.post(
+                    f"{endpoint}/download-files",
+                    json={"job_id": job_id, "files": [out_name]},
+                    headers=api_headers,
+                )
+                if r_dl_links.status_code >= 400:
+                    raise RuntimeError(f"STT batch download-files HTTP {r_dl_links.status_code}: {r_dl_links.text[:300]}")
+                dl_info = (r_dl_links.json().get("download_urls") or {}).get(out_name) or {}
+                dl_url = str(dl_info.get("file_url") or "")
+                if urlparse(dl_url).scheme != "https":
+                    raise RuntimeError("STT batch download URL missing or non-HTTPS.")
+
+                r_res = await client.get(dl_url, follow_redirects=False)
+                if r_res.status_code >= 400:
+                    raise RuntimeError(f"STT batch result GET HTTP {r_res.status_code}")
+                body = r_res.json()
+        except Exception as exc:
+            await self.cache.finalize_live_slot(slot_id, status="failed")
+            raise RuntimeError(sanitize_secret(str(exc), self.settings.sarvam_api_key)) from exc
+
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        await self.cache.finalize_live_slot(slot_id, status="ok")
+        if str(body.get("transcript") or "").strip() or (body.get("words") or []) or (body.get("segments") or []):
+            await self.cache.put(
+                cache_key=cache_key,
+                product="stt",
+                model=model,
+                endpoint=endpoint,
+                request_json={"audio_sha256": audio_hash, **job_params},
+                response_status=200,
+                response_headers={"x-stt-mode": "batch"},
+                response_body=body,
+                ttfa_ms=elapsed_ms,
+                total_latency_ms=elapsed_ms,
+                repro_curl=f"# Batch STT job {job_id} on {endpoint}",
+                request_id=str(body.get("request_id") or job_id),
+                is_mock=False,
+            )
+        if on_progress:
+            await on_progress(4, 4)
+        return self._offset_response(body, 0, cache_hit=False, is_mock=False)
+
     async def transcribe_file(
         self,
         wav_path: Path,
         language_code: str = "unknown",
         on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
-        """Transcribe arbitrary-length WAV by chunking on silence boundaries if > 28s."""
+        """
+        Transcribe arbitrary-length WAV:
+        - >30s live clips: single-pass Sarvam Saaras Batch API (`/speech-to-text/job/v1`) so
+          there are ZERO 28s chunk-edge splits (falls back to chunked REST on error).
+        - <=30s clips (or DRY_RUN): fast REST `/speech-to-text`.
+        """
         total_ms = await get_audio_duration_ms(wav_path)
+        if total_ms > int(SAARAS_REST_MAX_SEC * 1000) and not self.settings.dry_run:
+            try:
+                batch_res = await self.transcribe_file_batch(
+                    wav_path, language_code=language_code, on_progress=on_progress
+                )
+                batch_transcript = str(batch_res.get("transcript") or "").strip()
+                batch_words = batch_res.get("words") or []
+                batch_lang = batch_res.get("language_code") or language_code
+                segments = group_words_into_segments(
+                    batch_words,
+                    fallback_transcript=batch_transcript,
+                    fallback_duration_ms=total_ms,
+                )
+                return {
+                    "language_code": batch_lang,
+                    "transcript": batch_transcript,
+                    "words": batch_words,
+                    "segments": segments,
+                    "cache_hit": bool(batch_res.get("cache_hit")),
+                }
+            except LiveBudgetExceededError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "Saaras Batch STT unavailable (%s); falling back to chunked REST.",
+                    sanitize_secret(str(exc), self.settings.sarvam_api_key)[:240],
+                )
+
         all_words: List[Dict[str, Any]] = []
         transcripts: List[str] = []
         detected_lang = language_code

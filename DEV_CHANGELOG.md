@@ -10,7 +10,14 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Complete-Sentence STT Regrouping & Full-Script Meaning Check in `sarvam-105b`
+### Saaras v4 Batch API for `> 30 s` Audio (Zero Chunk-Edge Splits)
+- **`backend/adapters/sarvam_stt.py`**:
+  - Added `transcribe_file_batch()` implementing the official `/speech-to-text/job/v1` lifecycle (`POST` init -> `upload-files` -> HTTPS `PUT` with `x-ms-blob-type: BlockBlob` on Azure -> `start` -> poll `/status` -> `download-files` -> HTTPS `GET` JSON result without leaking API key), cached under `stt_batch` in `api_cache`.
+  - Updated `transcribe_file()` to route live `> 30 s` clips through the single-pass Batch API so `saaras:v4` hears the entire video at once (eliminating 28 s chunk-edge artifacts like `for. film.` and `and then / This`), with automatic fallback to chunked REST on error.
+  - Reports live `0/4 -> 4/4` progress events to `PipelineMap`'s `Saaras STT` node.
+- **`backend/tests/test_pipeline_mock.py`**: Added mocked-HTTP unit test verifying the full 5-step Batch API flow, Azure `BlockBlob` header, API-key isolation on storage URLs, caching, and segment output.
+
+### `1ad3bb8` — Complete-Sentence STT Regrouping & Full-Script Meaning Check in `sarvam-105b`
 - **`backend/adapters/sarvam_stt.py`**:
   - Rewrote `group_words_into_segments()` so it never chops mid-clause at `7.5 s` (`pause_split_ms=500`, `target_max_ms=12500`, `max_chars=220`) and backtracks to the best comma/clause/pause boundary when a run-on exceeds limits.
   - Added `_is_dangling_token()` (never splits mid-phrase on bare numbers or function words; still splits on terminated numbers like `24.` / `144.`) and spurious chunk-edge period repair only when followed by a lowercase word (fixes `for. film.` -> `for film.` while preserving `going on. But`).
