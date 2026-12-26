@@ -10,7 +10,23 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Fresh Clean `dev` Copy — Pipeline Map Animations & New Tabs at Top Only
+### Clean Generated Voice by Default & Residue Cleanup
+- **`backend/adapters/sarvam_tts.py`**, **`backend/db/models.py`**, **`backend/core/job_runner.py`**:
+  - Upgraded TTS/master sample rate defaults from `22050 Hz` to `48000 Hz` (for 48 kHz sources) / `44100 Hz` (`24000 Hz` when streaming).
+  - Changed default `eq_match_strength` from `0.90` to `0.0` (pure generated voice unless the user turns Tone Match on).
+  - Added per-project `_REBUILD_LOCKS` around `rebuild_and_export()` to prevent overlapping WAV write races.
+- **`backend/core/audio_master.py`**:
+  - Set `DEFAULT_EQ_MATCH_STRENGTH = 0.0`.
+  - Fixed `build_rubberband_filter()` to use `:transients=smooth:detector=soft` (prevents `librubberband` `0.00 dBFS` onset impulse pops).
+- **`backend/core/media_engine.py`**:
+  - Replaced whole-clip `tanh(1.15x)/tanh(1.15)` in `_soft_peak_limit()` with a true unity-gain knee limiter (`0.00 dB` shift below `72%` of ceiling).
+  - Stopped `_normalize_segment_array()` from altering segments already within `±2.0 dB` of `-16.5 dBFS`, and bypassed FFmpeg entirely when `speed_factor <= 1.02` and `sr == master_sample_rate`.
+  - Added `-6 dB` headroom + `55 Hz` HPF + `pcm_s24le` intermediate + `soxr` 28-bit resampling when stretching, gentler `pause_compression=0.48`, atomic WAV writes, and `256k` AAC export.
+  - Deleted dead duplicate `_build_atempo_chain()`.
+- **`frontend/src/components/LiveTonePanel.tsx`**, **`frontend/src/components/ExportModal.tsx`**: Defaulted `eqMatch` to `0.0`.
+- **`frontend/src/components/UploadDropzone.tsx`**, **`frontend/src/App.tsx`**: Removed unused `sttModel`, `translateModel`, `emotionEngine`, and `llmModel` residue props left after removing the legacy linear progress grid.
+
+### `18086d3` — Fresh Clean `dev` Copy — Pipeline Map Animations & New Tabs at Top Only
 - **`frontend/src/components/PipelineMap.tsx`**: Added the animated branching SVG DAG pipeline map tailored strictly to clean `dubsync-studio`'s real stack (`FFmpeg` -> `Saaras STT` + `Prosody DSP` -> `Translate` + `Sarvam Prism` -> `Sarvam 105B` -> `Bulbul TTS` -> `Original Bed` + `Master Mix` -> `Mux MP4`), with glowing `<animateMotion>` flow beads and `LOCAL` / `API` badges (no dead MDX-Net / SER / Pedalboard nodes).
 - **`frontend/src/index.css`**: Added `pipe-edge-dash`, `pipe-screen-exit` (`750 ms` vanish), and `pipe-studio-enter` (`520 ms` reveal) keyframes/classes.
 - **`frontend/src/App.tsx`**:

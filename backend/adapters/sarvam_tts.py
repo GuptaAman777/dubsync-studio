@@ -149,11 +149,12 @@ class SarvamTTSAdapter:
                 raise ValueError(f"Cannot synthesize empty text on {model}.")
 
         use_stream = bool(use_pro_tags and self.settings.enable_pro_streaming)
-        requested_sr = int(params.get("speech_sample_rate") or 22050)
+        default_sr = 24000 if use_stream else 44100
+        requested_sr = int(params.get("speech_sample_rate") or default_sr)
         allowed_srs = PRO_STREAM_SAMPLE_RATES if use_stream else PRO_REST_SAMPLE_RATES
         if requested_sr not in allowed_srs:
-            logger.warning("Sample rate %d unsupported for %s; clamping to 22050.", requested_sr, "stream" if use_stream else "REST")
-            requested_sr = 22050
+            logger.warning("Sample rate %d unsupported for %s; clamping to %d.", requested_sr, "stream" if use_stream else "REST", default_sr)
+            requested_sr = default_sr
 
         # Build exact request payload per docs/SCHEMA_NOTES.md
         # (Explicitly excludes temperature, enable_preprocessing, enable_cached_responses — no effect on Pro!)

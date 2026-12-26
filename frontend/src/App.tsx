@@ -1064,10 +1064,6 @@ export default function App() {
             savedProjects={savedProjects}
             limits={health?.limits}
             sessionWipeOnClose={Boolean(health?.session_wipe_on_close)}
-            sttModel={activeSttModel}
-            translateModel={activeTranslateModel}
-            emotionEngine={activeEmotionEngine}
-            llmModel={activeLlmModel}
             ttsModel={ttsModel}
             uploading={uploading}
             uploadProgress={uploadProgress}
@@ -1113,10 +1109,6 @@ export default function App() {
             project={project}
             limits={health?.limits}
             sessionWipeOnClose={Boolean(health?.session_wipe_on_close)}
-            sttModel={activeSttModel}
-            translateModel={activeTranslateModel}
-            emotionEngine={activeEmotionEngine}
-            llmModel={activeLlmModel}
             ttsModel={ttsModel}
             uploading={uploading}
             uploadProgress={uploadProgress}

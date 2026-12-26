@@ -8,6 +8,7 @@ import logging
 import math
 import re
 import tempfile
+import uuid
 import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -35,6 +36,7 @@ from backend.core.audio_master import (
 logger = logging.getLogger("dubsync.media")
 
 _RUBBERBAND_AVAILABLE: Optional[bool] = None
+_SOXR_AVAILABLE: Optional[bool] = None
 
 
 async def has_rubberband_filter() -> bool:
@@ -48,6 +50,19 @@ async def has_rubberband_filter() -> bool:
     except Exception:
         _RUBBERBAND_AVAILABLE = False
     return _RUBBERBAND_AVAILABLE
+
+
+async def has_soxr_resampler() -> bool:
+    """Detect whether FFmpeg was compiled with libsoxr for transparent resampling."""
+    global _SOXR_AVAILABLE
+    if _SOXR_AVAILABLE is not None:
+        return _SOXR_AVAILABLE
+    try:
+        rc, out, _ = await _run_proc("ffmpeg", "-hide_banner", "-h", "filter=aresample", timeout_sec=10.0)
+        _SOXR_AVAILABLE = rc == 0 and "soxr" in out
+    except Exception:
+        _SOXR_AVAILABLE = False
+    return _SOXR_AVAILABLE
 
 _STDERR_TAIL_BYTES = 65536
 DEFAULT_FFMPEG_TIMEOUT_SEC = 180.0
@@ -337,17 +352,6 @@ async def split_audio_on_silence(
     return chunks
 
 
-def _build_atempo_chain(speed_ratio: float) -> str:
-    """Build valid FFmpeg atempo filter string for any speed ratio >= 0.5."""
-    ratio = max(0.5, speed_ratio)
-    parts: List[str] = []
-    while ratio > 2.0:
-        parts.append("atempo=2.0")
-        ratio /= 2.0
-    parts.append(f"atempo={ratio:.4f}")
-    return ",".join(parts)
-
-
 def _trim_edge_silence(
     samples: np.ndarray,
     sample_rate: int,
@@ -375,37 +379,52 @@ def _trim_edge_silence(
 
 
 def _soft_peak_limit(samples: np.ndarray, ceiling: float = 0.891) -> np.ndarray:
-    """Soft tanh limiter at -1 dBTP (0.891) to keep peaks clean and prevent clipping."""
+    """True unity-gain knee limiter: leaves audio strictly unchanged below 72% of ceiling."""
     if samples.size == 0:
         return samples
     peak = float(np.max(np.abs(samples)))
     if peak <= ceiling:
         return samples.astype(np.float32)
-    shaped = np.tanh((samples / ceiling) * 1.15) / math.tanh(1.15) * ceiling
-    return np.clip(shaped, -ceiling, ceiling).astype(np.float32)
+    knee = ceiling * 0.72
+    span = max(1e-6, ceiling - knee)
+    mag = np.abs(samples)
+    out_mag = np.where(
+        mag <= knee,
+        mag,
+        knee + span * np.tanh((mag - knee) / span),
+    )
+    return (np.sign(samples) * np.minimum(out_mag, ceiling)).astype(np.float32)
 
 
-def _normalize_segment_array(samples: np.ndarray, target_rms_dbfs: float = -16.0) -> np.ndarray:
-    """RMS-normalize audio to target dBFS with soft -1 dBTP peak limiting."""
+def _normalize_segment_array(samples: np.ndarray, target_rms_dbfs: float = -16.5) -> np.ndarray:
+    """Gently align outlier segments without altering already-balanced studio TTS audio."""
     if samples.size == 0:
         return samples
     rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
     if rms <= 1e-6:
         return samples
-    target_rms = 10.0 ** (target_rms_dbfs / 20.0)
-    gain = min(target_rms / rms, 8.0)
-    norm = samples * gain
-    return _soft_peak_limit(norm, ceiling=0.891)
+    cur_db = 20.0 * math.log10(rms)
+    if abs(cur_db - target_rms_dbfs) <= 2.0:
+        return _soft_peak_limit(samples, ceiling=0.841)
+    gain_db = max(-6.0, min(4.0, target_rms_dbfs - cur_db))
+    norm = samples * (10.0 ** (gain_db / 20.0))
+    return _soft_peak_limit(norm, ceiling=0.841)
 
 
 def _write_wav_stereo_int16(path: Path, stereo: np.ndarray, sample_rate: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     pcm = np.clip(stereo * 32767.0, -32768.0, 32767.0).astype(np.int16)
-    with wave.open(str(path), "wb") as wf:
-        wf.setnchannels(2)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm.tobytes())
+    tmp_path = path.with_name(f"{path.stem}.{uuid.uuid4().hex[:8]}.tmp.wav")
+    try:
+        with wave.open(str(tmp_path), "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm.tobytes())
+        tmp_path.replace(path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 async def _resample_and_tempo_wav(
@@ -413,29 +432,44 @@ async def _resample_and_tempo_wav(
     dst_wav: Path,
     target_sr: int,
     speed_factor: float,
-) -> None:
+) -> bool:
     """
     Resample and time-stretch using formant-preserving FFmpeg `rubberband` when available,
-    falling back gracefully to chained `atempo`.
+    falling back gracefully to chained `atempo`. Applies -6 dB headroom + 55 Hz sub-rumble
+    highpass into 24-bit PCM when stretching so overshoots never hard-clip at 0 dBFS.
     """
-    use_rb = speed_factor > 1.005 and await has_rubberband_filter()
-    if speed_factor > 1.005:
-        filt = build_rubberband_filter(speed_factor) if use_rb else build_atempo_chain(speed_factor)
-        args = ["ffmpeg", "-y", "-i", str(src_wav), "-filter:a", filt]
-    else:
-        args = ["ffmpeg", "-y", "-i", str(src_wav)]
-    args += ["-ac", "1", "-ar", str(target_sr), "-acodec", "pcm_s16le", str(dst_wav)]
+    use_stretch = speed_factor > 1.02
+    use_rb = use_stretch and await has_rubberband_filter()
+    use_soxr = await has_soxr_resampler()
+    resample_filt = (
+        f"aresample={target_sr}:resampler=soxr:precision=28"
+        if use_soxr
+        else f"aresample={target_sr}"
+    )
+    filters: List[str] = []
+    if use_stretch:
+        filters.append("volume=-6dB")
+        filters.append("highpass=f=55")
+        filters.append(build_rubberband_filter(speed_factor) if use_rb else build_atempo_chain(speed_factor))
+    filters.append(resample_filt)
+    codec = "pcm_s24le" if use_stretch else "pcm_s16le"
+    args = [
+        "ffmpeg", "-y", "-i", str(src_wav),
+        "-filter:a", ",".join(filters),
+        "-ac", "1", "-ar", str(target_sr), "-acodec", codec, str(dst_wav),
+    ]
     rc, _, err = await _run_proc(*args)
     if rc != 0 and use_rb:
         logger.warning("rubberband failed (%s); falling back to atempo.", err.strip()[-120:])
         args_fb = [
             "ffmpeg", "-y", "-i", str(src_wav),
-            "-filter:a", build_atempo_chain(speed_factor),
-            "-ac", "1", "-ar", str(target_sr), "-acodec", "pcm_s16le", str(dst_wav),
+            "-filter:a", f"volume=-6dB,highpass=f=55,{build_atempo_chain(speed_factor)},{resample_filt}",
+            "-ac", "1", "-ar", str(target_sr), "-acodec", codec, str(dst_wav),
         ]
         rc, _, err = await _run_proc(*args_fb)
     if rc != 0:
         raise MediaEngineError(f"FFmpeg time-stretch/resample failed: {err.strip()}")
+    return use_stretch
 
 
 async def build_master_dubbed_wav(
@@ -450,7 +484,7 @@ async def build_master_dubbed_wav(
     eq_match_strength: float = DEFAULT_EQ_MATCH_STRENGTH,
     vocal_suppress_bed: bool = True,
     dynamic_ducking: bool = True,
-    pause_compression: float = 0.72,
+    pause_compression: float = 0.48,
     min_gap_ms: int = DEFAULT_MIN_GAP_MS,
 ) -> Tuple[Path, List[Dict[str, Any]], Dict[str, Any]]:
     """
@@ -515,13 +549,13 @@ async def build_master_dubbed_wav(
             pause_comp_ms = 0
             if cur_ms > rough_slot and pause_compression > 0.0:
                 overflow_ratio = min(1.0, (cur_ms - rough_slot) / max(250.0, rough_slot * 0.35))
-                eff_aggr = max(0.45, min(0.96, pause_compression * (0.65 + 0.35 * overflow_ratio)))
+                eff_aggr = max(0.35, min(0.80, pause_compression * (0.65 + 0.35 * overflow_ratio)))
                 trimmed_mono, pause_comp_ms = compress_internal_pauses(
                     trimmed_mono,
                     raw_sr,
                     aggressiveness=eff_aggr,
-                    min_pause_ms=130 if overflow_ratio > 0.4 else 185,
-                    target_pause_ms=72 if overflow_ratio > 0.4 else 105,
+                    min_pause_ms=175 if overflow_ratio > 0.4 else 230,
+                    target_pause_ms=105 if overflow_ratio > 0.4 else 140,
                 )
 
             eff_dur_ms = int(round(trimmed_mono.size / raw_sr * 1000.0)) if trimmed_mono.size else 0
@@ -544,6 +578,7 @@ async def build_master_dubbed_wav(
                     "effective_dur_ms": eff_dur_ms,
                     "wav_path": prep_wav,
                     "sr": raw_sr,
+                    "samples": trimmed_mono,
                 }
             )
 
@@ -574,10 +609,16 @@ async def build_master_dubbed_wav(
                 )
                 continue
 
-            aligned_wav = tmp_dir / f"seg_{idx:04d}.wav"
-            await _resample_and_tempo_wav(prep_wav, aligned_wav, master_sample_rate, plan.speed_factor)
-            mono, _ = read_wav_mono_float32(aligned_wav)
-            mono = _normalize_segment_array(mono, target_rms_dbfs=-17.5)
+            # Bypass FFmpeg completely when no stretch or resampling is needed (bit-exact clean TTS!)
+            if plan.speed_factor <= 1.02 and int(entry["sr"]) == int(master_sample_rate):
+                mono = np.asarray(entry["samples"], dtype=np.float32)
+            else:
+                aligned_wav = tmp_dir / f"seg_{idx:04d}.wav"
+                had_headroom = await _resample_and_tempo_wav(prep_wav, aligned_wav, master_sample_rate, plan.speed_factor)
+                mono, _ = read_wav_mono_float32(aligned_wav)
+                if had_headroom:
+                    mono = mono * (10.0 ** (6.0 / 20.0))
+            mono = _normalize_segment_array(mono, target_rms_dbfs=-16.5)
 
             insert_idx = max(0, min(canvas_len, int(round(plan.scheduled_start_ms * master_sample_rate / 1000.0))))
             hard_end_idx = max(insert_idx, min(canvas_len, int(round(plan.scheduled_end_ms * master_sample_rate / 1000.0))))
@@ -736,7 +777,7 @@ async def mux_video_with_audio(
         "-map", "1:a:0",
         "-c:v", "copy",
         "-c:a", "aac",
-        "-b:a", "192k",
+        "-b:a", "256k",
         "-movflags", "+faststart",
         "-shortest",
         str(output_mp4_path),
@@ -754,7 +795,7 @@ async def mux_video_with_audio(
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
-        "-b:a", "192k",
+        "-b:a", "256k",
         "-movflags", "+faststart",
         "-shortest",
         str(output_mp4_path),

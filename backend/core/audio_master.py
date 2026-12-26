@@ -31,12 +31,12 @@ import numpy as np
 
 logger = logging.getLogger("dubsync.audio_master")
 
-# Default mastering targets aligned to real Sarvam Content Studio broadcast measurements
+# Default mastering targets: keep clean generated TTS voice untouched unless user enables tone match
 DEFAULT_MIN_GAP_MS = 50
 DEFAULT_MAX_SHIFT_MS = 380
 DEFAULT_MAX_SPEED_RATIO = 1.48
 DEFAULT_TARGET_PEAK_DB = -1.5
-DEFAULT_EQ_MATCH_STRENGTH = 0.90
+DEFAULT_EQ_MATCH_STRENGTH = 0.0
 DEFAULT_EQ_MAX_CUT_DB = 18.0
 DEFAULT_EQ_MAX_BOOST_DB = 6.0
 
@@ -594,9 +594,15 @@ def match_active_loudness(
 
 
 def build_rubberband_filter(speed_ratio: float) -> str:
-    """Build formant-preserving FFmpeg rubberband filter when compiled in, else atempo chain."""
+    """
+    Build formant-preserving FFmpeg rubberband filter safe for solo speech.
+    Uses `transients=smooth:detector=soft` to avoid librubberband 0 dBFS onset impulse pops.
+    """
     ratio = max(0.5, min(2.0, float(speed_ratio)))
-    return f"rubberband=tempo={ratio:.4f}:formant=preserved:pitchq=quality"
+    return (
+        f"rubberband=tempo={ratio:.4f}:formant=preserved:pitchq=quality"
+        ":transients=smooth:detector=soft"
+    )
 
 
 def build_atempo_chain(speed_ratio: float) -> str:

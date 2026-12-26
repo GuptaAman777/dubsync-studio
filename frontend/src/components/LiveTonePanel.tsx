@@ -24,7 +24,7 @@ const EQ_PRESETS = [
 ];
 
 export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
-  const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.9);
+  const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.0);
   const [duckVolume, setDuckVolume] = useState(project.original_duck_volume ?? 0.08);
   const [vocalSuppress, setVocalSuppress] = useState(project.mix_qa?.vocal_suppress_bed ?? true);
   const [dynamicDuck, setDynamicDuck] = useState(project.mix_qa?.dynamic_ducking ?? true);
@@ -38,7 +38,7 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
   // Sync local sliders when switching projects or when ExportModal updates the server mix
   useEffect(() => {
     if (isDirtyRef.current) return;
-    setEqMatch(project.mix_qa?.eq_match_strength ?? 0.9);
+    setEqMatch(project.mix_qa?.eq_match_strength ?? 0.0);
     setDuckVolume(project.original_duck_volume ?? 0.08);
     setVocalSuppress(project.mix_qa?.vocal_suppress_bed ?? true);
     setDynamicDuck(project.mix_qa?.dynamic_ducking ?? true);

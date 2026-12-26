@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -26,6 +27,9 @@ from backend.core.media_engine import (
 )
 from backend.core.segment_pipeline import SegmentPipeline
 from backend.db.database import open_db
+
+
+_REBUILD_LOCKS: Dict[str, asyncio.Lock] = {}
 
 
 class JobRunner:
@@ -205,6 +209,11 @@ class JobRunner:
                 prism_s = prism_scores_by_id.get(seg["id"]) or {}
                 emo_label = loc.get("emotion_label") or "neutral"
                 emo_conf: Optional[float] = None
+                pro_p["speech_sample_rate"] = (
+                    24000
+                    if (use_tags and self.settings.enable_pro_streaming)
+                    else (48000 if int(proj.get("audio_sample_rate") or 44100) >= 48000 else 44100)
+                )
                 if prism_s:
                     emo_conf = prism_s.get("emotion_confidence")
                     emo_choice = prism_s.get("emotion_choice") or "none"
@@ -411,12 +420,35 @@ class JobRunner:
         *,
         original_duck_volume: float = 0.08,
         srt_mode: str = "dub",
-        eq_match_strength: float = 0.90,
+        eq_match_strength: float = 0.0,
         vocal_suppress_bed: bool = True,
         dynamic_ducking: bool = True,
         skip_video_mux: bool = False,
     ) -> Dict[str, Any]:
         """Rebuild master dubbed WAV, lossless MP4 mux, and SRT purely from cached audio (0 credits!)."""
+        lock = _REBUILD_LOCKS.setdefault(project_id, asyncio.Lock())
+        async with lock:
+            return await self._rebuild_and_export_locked(
+                project_id,
+                original_duck_volume=original_duck_volume,
+                srt_mode=srt_mode,
+                eq_match_strength=eq_match_strength,
+                vocal_suppress_bed=vocal_suppress_bed,
+                dynamic_ducking=dynamic_ducking,
+                skip_video_mux=skip_video_mux,
+            )
+
+    async def _rebuild_and_export_locked(
+        self,
+        project_id: str,
+        *,
+        original_duck_volume: float = 0.08,
+        srt_mode: str = "dub",
+        eq_match_strength: float = 0.0,
+        vocal_suppress_bed: bool = True,
+        dynamic_ducking: bool = True,
+        skip_video_mux: bool = False,
+    ) -> Dict[str, Any]:
         proj = await self._get_project(project_id)
         segs = await self._get_segments(project_id)
 
@@ -455,13 +487,14 @@ class JobRunner:
         out_mp4 = self.settings.exports_dir / f"{project_id}_dubbed.mp4"
         out_srt = self.settings.exports_dir / f"{project_id}_{srt_mode}.srt"
 
+        master_sr = 48000 if int(proj.get("audio_sample_rate") or 44100) >= 48000 else 44100
         _, timing_updates, mix_qa = await build_master_dubbed_wav(
             segments=align_inputs,
             video_duration_ms=int(proj["duration_ms"]),
             out_wav_path=master_wav,
             original_wav_path=Path(proj["original_wav_path"]) if proj.get("original_wav_path") else None,
             original_duck_volume=original_duck_volume,
-            master_sample_rate=44100,
+            master_sample_rate=master_sr,
             dub_only_wav_path=dub_only_wav,
             eq_match_strength=eq_match_strength,
             vocal_suppress_bed=vocal_suppress_bed,

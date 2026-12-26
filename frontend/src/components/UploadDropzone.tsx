@@ -235,10 +235,6 @@ interface UploadDropzoneProps {
   savedProjects?: ProjectSummary[];
   limits?: { max_upload_mb: number; max_video_duration_sec: number; session_ttl_hours: number };
   sessionWipeOnClose?: boolean;
-  sttModel?: string;
-  translateModel?: string;
-  emotionEngine?: string;
-  llmModel?: string;
   ttsModel?: string;
   uploading: boolean;
   uploadProgress?: UploadProgress | null;
@@ -275,10 +271,6 @@ export function UploadDropzone({
   savedProjects = [],
   limits,
   sessionWipeOnClose = false,
-  sttModel = "saaras:v4",
-  translateModel = "mayura:v1",
-  emotionEngine = "sarvam-prism",
-  llmModel = "sarvam-105b",
   ttsModel = "bulbul:v4-pro",
   uploading,
   uploadProgress = null,

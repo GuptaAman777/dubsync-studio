@@ -31,7 +31,7 @@ class ProParams(BaseModel):
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
     pitch: float = Field(default=0.0, ge=-0.5, le=0.5)
     loudness: float = Field(default=1.0, ge=0.1, le=2.5)
-    speech_sample_rate: int = 22050
+    speech_sample_rate: int = 44100
     output_audio_codec: str = "wav"
     dict_id: Optional[str] = None
 
@@ -83,7 +83,7 @@ class AudioQAMetrics(BaseModel):
     total_latency_ms: Optional[float] = None
     duration_ms: int = 0
     rtf: Optional[float] = None
-    sample_rate: int = 22050
+    sample_rate: int = 44100
     peak_dbfs: float = -96.0
     rms_dbfs: float = -96.0
     clipping_count: int = 0
@@ -186,7 +186,7 @@ class RedubRequest(BaseModel):
 class ExportRequest(BaseModel):
     original_duck_volume: float = Field(default=0.08, ge=0.0, le=0.5)
     srt_mode: Literal["dub", "bilingual"] = "dub"
-    eq_match_strength: float = Field(default=0.90, ge=0.0, le=1.0)
+    eq_match_strength: float = Field(default=0.0, ge=0.0, le=1.0)
     vocal_suppress_bed: bool = True
     dynamic_ducking: bool = True
     skip_video_mux: bool = False

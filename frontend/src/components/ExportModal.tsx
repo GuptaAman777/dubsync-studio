@@ -22,7 +22,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
   const { t } = useI18n();
   const [duckVolume, setDuckVolume] = useState(project.original_duck_volume ?? 0.08);
   const [srtMode, setSrtMode] = useState<"dub" | "bilingual">("dub");
-  const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.9);
+  const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.0);
   const [vocalSuppress, setVocalSuppress] = useState(project.mix_qa?.vocal_suppress_bed ?? true);
   const [dynamicDuck, setDynamicDuck] = useState(project.mix_qa?.dynamic_ducking ?? true);
   const [building, setBuilding] = useState(false);
