@@ -16,17 +16,52 @@ from backend.core.media_engine import get_audio_duration_ms, split_audio_on_sile
 logger = logging.getLogger("dubsync.stt")
 
 
+# Words that should never end a sentence split (also catches spurious periods added at STT chunk edges)
+_DANGLING_WORDS = frozenset(
+    {
+        "a", "an", "the", "to", "of", "for", "from", "by", "with", "in", "on", "at",
+        "and", "or", "but", "so", "that", "which", "who", "because", "if", "when",
+        "while", "as", "than", "into", "about", "like", "is", "are", "was", "were",
+        "be", "been", "being", "will", "would", "could", "should", "can", "may",
+        "might", "have", "has", "had", "do", "does", "did", "not", "this", "these",
+        "those", "my", "your", "his", "her", "its", "our", "their", "very", "just",
+        "really", "still", "even", "only", "also", "then",
+    }
+)
+
+
+def _bare_lower(token: str) -> str:
+    return token.strip().strip(".,!?;:\"'()[]।").lower()
+
+
+def _is_dangling_token(token: str) -> bool:
+    tok = token.strip()
+    if tok.endswith((".", "!", "?", "।")):
+        return False
+    clean = _bare_lower(tok)
+    if not clean:
+        return False
+    # Avoid breaking between a bare number and its unit (e.g. "60 / times per second", "24 / frames")
+    if clean.isdigit():
+        return True
+    return clean in _DANGLING_WORDS
+
+
 def group_words_into_segments(
     words: List[Dict[str, Any]],
     fallback_transcript: str = "",
     fallback_duration_ms: int = 4000,
-    pause_split_ms: int = 350,
-    target_max_ms: int = 7500,
+    pause_split_ms: int = 500,
+    target_max_ms: int = 12500,
     min_seg_ms: int = 1200,
+    max_chars: int = 220,
 ) -> List[Dict[str, Any]]:
     """
-    Group word-level timestamps [{text, start, end}] into natural 2-8s dubbing segments,
-    splitting cleanly on punctuation or pauses > 350ms.
+    Group word-level timestamps [{text, start, end}] into COMPLETE, natural dubbing sentences:
+    - Never chops mid-clause at 7.5s (waits for sentence end up to `target_max_ms` / `max_chars`).
+    - Ignores spurious STT chunk-boundary periods on dangling function words (e.g. "for." -> "for film.").
+    - When a run-on sentence exceeds `target_max_ms` or `max_chars`, backtracks to the best
+      natural comma/clause/pause boundary instead of breaking mid-phrase.
     """
     if not words:
         text = (fallback_transcript or "").strip()
@@ -41,15 +76,31 @@ def group_words_into_segments(
             }
         ]
 
+    # Clean spurious periods added at STT chunk edges ONLY when followed by a lowercase word
+    # (catches "standard for. film." while preserving real ends like "going on. But...").
+    cleaned_words: List[Dict[str, Any]] = []
+    for idx, w in enumerate(words):
+        tok = str(w.get("text", "")).strip()
+        if (
+            idx < len(words) - 1
+            and tok.endswith(".")
+            and not tok.endswith("...")
+            and _bare_lower(tok) in _DANGLING_WORDS
+        ):
+            nxt_tok = str(words[idx + 1].get("text", "")).strip()
+            if nxt_tok and nxt_tok[0].islower():
+                tok = tok[:-1]
+        cleaned_words.append({**w, "text": tok})
+
     segments: List[Dict[str, Any]] = []
     bucket: List[Dict[str, Any]] = []
 
-    def flush() -> None:
-        if not bucket:
+    def emit(items: List[Dict[str, Any]]) -> None:
+        if not items:
             return
-        start_ms = int(round(float(bucket[0]["start"]) * 1000))
-        end_ms = int(round(float(bucket[-1]["end"]) * 1000))
-        text = " ".join(str(w["text"]).strip() for w in bucket if str(w["text"]).strip())
+        start_ms = int(round(float(items[0]["start"]) * 1000))
+        end_ms = int(round(float(items[-1]["end"]) * 1000))
+        text = " ".join(str(w["text"]).strip() for w in items if str(w["text"]).strip())
         if text:
             segments.append(
                 {
@@ -59,29 +110,73 @@ def group_words_into_segments(
                     "source_text": text,
                 }
             )
+
+    def flush_all() -> None:
+        emit(bucket)
         bucket.clear()
 
-    for idx, word in enumerate(words):
+    def split_best_boundary() -> None:
+        """Split an overlong bucket at the latest clean clause/pause boundary (never dangling)."""
+        if len(bucket) < 4:
+            flush_all()
+            return
+        best_cut: Optional[int] = None
+        best_score = -1.0
+        n = len(bucket)
+        b_start = float(bucket[0]["start"])
+        for j in range(1, n):
+            dur_j = (float(bucket[j - 1]["end"]) - b_start) * 1000.0
+            if dur_j < min_seg_ms:
+                continue
+            tok = str(bucket[j - 1].get("text", "")).strip()
+            if _is_dangling_token(tok):
+                continue
+            gap_ms = max(0.0, (float(bucket[j]["start"]) - float(bucket[j - 1]["end"])) * 1000.0)
+            score = 0.0
+            if tok.endswith((",", ";", ":", "—", "-")):
+                score += 6.0
+            elif tok.endswith((".", "!", "?", "।")):
+                score += 10.0
+            if gap_ms >= 200:
+                score += min(5.0, gap_ms / 100.0)
+            # Mild preference for balanced later cuts rather than tiny fragments
+            pos_ratio = j / float(n)
+            if 0.35 <= pos_ratio <= 0.88:
+                score += 2.0
+            if score > best_score:
+                best_score = score
+                best_cut = j
+        if best_cut is None:
+            flush_all()
+            return
+        emit(bucket[:best_cut])
+        del bucket[:best_cut]
+
+    for idx, word in enumerate(cleaned_words):
         bucket.append(word)
         cur_start_ms = int(round(float(bucket[0]["start"]) * 1000))
         cur_end_ms = int(round(float(word["end"]) * 1000))
         cur_dur_ms = cur_end_ms - cur_start_ms
+        cur_chars = sum(len(str(w["text"])) + 1 for w in bucket)
         token = str(word.get("text", "")).strip()
 
-        ends_sentence = token.endswith((".", "!", "?", "।"))
+        ends_sentence = token.endswith((".", "!", "?", "।")) and not _is_dangling_token(token)
+        ends_clause = token.endswith((",", ";", ":")) and not _is_dangling_token(token)
         next_gap_ms = 0
-        if idx < len(words) - 1:
-            next_start_ms = int(round(float(words[idx + 1]["start"]) * 1000))
+        if idx < len(cleaned_words) - 1:
+            next_start_ms = int(round(float(cleaned_words[idx + 1]["start"]) * 1000))
             next_gap_ms = next_start_ms - cur_end_ms
 
         if ends_sentence and cur_dur_ms >= min_seg_ms:
-            flush()
-        elif next_gap_ms >= pause_split_ms and cur_dur_ms >= min_seg_ms:
-            flush()
-        elif cur_dur_ms >= target_max_ms:
-            flush()
+            flush_all()
+        elif ends_clause and next_gap_ms >= 350 and cur_dur_ms >= min_seg_ms:
+            flush_all()
+        elif next_gap_ms >= pause_split_ms and cur_dur_ms >= min_seg_ms and not _is_dangling_token(token):
+            flush_all()
+        elif cur_dur_ms >= target_max_ms or cur_chars >= max_chars:
+            split_best_boundary()
 
-    flush()
+    flush_all()
     return segments
 
 

@@ -10,7 +10,16 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Language-Aware Localization Style Label & LLM Prompt (No More "Hinglish" on Marathi/Other Languages)
+### Complete-Sentence STT Regrouping & Full-Script Meaning Check in `sarvam-105b`
+- **`backend/adapters/sarvam_stt.py`**:
+  - Rewrote `group_words_into_segments()` so it never chops mid-clause at `7.5 s` (`pause_split_ms=500`, `target_max_ms=12500`, `max_chars=220`) and backtracks to the best comma/clause/pause boundary when a run-on exceeds limits.
+  - Added `_is_dangling_token()` (never splits mid-phrase on bare numbers or function words; still splits on terminated numbers like `24.` / `144.`) and spurious chunk-edge period repair only when followed by a lowercase word (fixes `for. film.` -> `for film.` while preserving `going on. But`).
+  - Verified on all `263` real cached *Andrew Bond* STT words: cleanly collapsed `15` broken fragments into **`12` complete sentences** (all `<= 204` chars).
+- **`backend/adapters/sarvam_llm.py`**:
+  - Added `full_source_script` to the `sarvam-105b` user payload and updated rule `0` (`FULL-SCRIPT MEANING CHECK`) so Mayura's `translated_draft` is treated as a starting reference and corrected against the full transcript when literal, awkward, or mistranslated (e.g., idioms or increments like `"going up by 30"`).
+  - Softened rule `3` (`TIMING BUDGET`) so meaning and grammar are never broken just to hit `max_words`.
+
+### `5176b2e` — Language-Aware Localization Style Label & LLM Prompt
 - **`frontend/src/components/DubConfigBar.tsx`**: Made the `hinglish_creator` style label and hint dynamic based on `targetLang`: `hi-IN` keeps `Hinglish Creator`, `en-IN` shows `Conversational Creator`, and any other language (e.g., `mr-IN`) shows `<Language> Creator (Code-Mix)` (e.g., `Marathi Creator (Code-Mix)`).
 - **`backend/adapters/sarvam_llm.py`**: Stopped passing the word `"Hinglish"` inside the `sarvam-105b` system prompt for non-Hindi targets; non-Hindi/non-English targets now explicitly request `<Language> + English code-mixed creator vibe ... — do not mix in Hindi`. Internal style ID `hinglish_creator` stays unchanged for backward compatibility.
 

@@ -363,11 +363,14 @@ class SarvamLLMAdapter:
             )
 
         draft_rule = (
-            "0. GROUNDED DRAFT: Each segment may include `translated_draft` from Sarvam Translate / Mayura. "
-            "Keep its meaning and accurate gendered grammar, polishing ONLY for natural spoken creator style and `max_words` timing fit.\n"
+            "0. FULL-SCRIPT MEANING CHECK: Read `full_source_script` first so you understand the entire video's flow and idioms. "
+            "Treat each segment's `translated_draft` (from Mayura / Sarvam Translate) ONLY as a starting reference — "
+            "if it is literal, awkward, mis-translated (e.g. an idiom, number increment, or slang word translated literally), "
+            f"or breaks grammar across sentences, FIX it accurately into natural spoken {lang_name} that flows smoothly into the next line.\n"
             if translated_drafts
-            else ""
+            else f"0. FULL-SCRIPT FLOW: Read `full_source_script` first so every segment reads accurately and flows naturally into the next line in spoken {lang_name}.\n"
         )
+        full_source_script = " ".join(str(s.get("source_text") or "").strip() for s in segments).strip()
         system_prompt = (
             f"You are DubSync Studio's translation, localization, and voice-direction engine for Sarvam {tts_model} TTS.\n"
             f"Source language: {src_name}.\n"
@@ -376,8 +379,8 @@ class SarvamLLMAdapter:
             "STRICT RULES:\n"
             f"{draft_rule}"
             f"{script_rules}"
-            "3. TIMING BUDGET: Fit each segment inside `duration_ms` and stay at or under `max_words` words (and ALWAYS < 450 characters). "
-            "Prefer tight, punchy spoken phrasing over literal word-for-word translation.\n"
+            "3. TIMING BUDGET: Aim to fit each segment naturally inside `duration_ms` (around `max_words` words, and ALWAYS < 450 characters). "
+            "Prefer tight, punchy spoken phrasing over literal word-for-word translation — but NEVER break meaning, idioms, or grammar just to hit `max_words`.\n"
             f"{tag_rules}"
             "8. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
             "9. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
@@ -390,7 +393,13 @@ class SarvamLLMAdapter:
 
         return [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps({"segments": payload_segs}, ensure_ascii=False)},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {"full_source_script": full_source_script, "segments": payload_segs},
+                    ensure_ascii=False,
+                ),
+            },
         ]
 
     @staticmethod

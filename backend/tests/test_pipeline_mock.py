@@ -883,3 +883,33 @@ async def test_content_studio_dry_run_and_lang_mapping(
         assert not cs_srt_path.exists()
 
     get_settings.cache_clear()
+
+
+def test_complete_sentence_grouping_and_full_script_prompt() -> None:
+    import json as _json
+    from backend.adapters.sarvam_llm import SarvamLLMAdapter
+    from backend.adapters.sarvam_stt import group_words_into_segments
+
+    tokens = [
+        ("here's", 0.0, 0.3), ("what's", 0.3, 0.6), ("going", 0.6, 0.9), ("on.", 0.9, 1.3),
+        ("But", 1.5, 1.8), ("Hollywood", 1.8, 2.2), ("decided", 2.2, 2.6), ("that", 2.6, 2.9),
+        ("24", 2.9, 3.2), ("frames", 3.2, 3.6), ("for.", 3.6, 4.0), ("film.", 4.1, 4.5),
+        ("Divide", 4.7, 5.1), ("evenly", 5.1, 5.5), ("by", 5.5, 5.8), ("24.", 5.8, 6.2),
+        ("So", 6.4, 6.7), ("that", 6.7, 7.0), ("works", 7.0, 7.4), ("out", 7.4, 7.7), ("nicely.", 7.7, 8.2),
+    ]
+    words = [{"text": t, "start": s, "end": e} for t, s, e in tokens]
+    segs = group_words_into_segments(words)
+    assert [s["source_text"] for s in segs] == [
+        "here's what's going on.",
+        "But Hollywood decided that 24 frames for film.",
+        "Divide evenly by 24.",
+        "So that works out nicely.",
+    ]
+
+    settings = Settings(DRY_RUN=True, DATA_DIR="/tmp/dubsync_fullscript_test")
+    llm = SarvamLLMAdapter(RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=0), settings)
+    msgs = llm.build_messages(segs, "hi-IN", "natural_hindi", "rehan_hi_social", translated_drafts={"0": "draft"})
+    user_payload = _json.loads(msgs[1]["content"])
+    assert "full_source_script" in user_payload
+    assert "going on. But Hollywood decided that 24 frames for film." in user_payload["full_source_script"]
+    assert "FULL-SCRIPT MEANING CHECK" in msgs[0]["content"]
