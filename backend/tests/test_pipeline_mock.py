@@ -1170,3 +1170,133 @@ async def test_url_import_ssrf_guards_and_endpoint(
         assert r_mismatch.status_code == 400
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_ai_self_trim_and_native_pace_autofit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json as _json
+    import wave as _wave
+    import numpy as _np
+    from backend.adapters.sarvam_llm import SarvamLLMAdapter
+    from backend.core.job_runner import JobRunner
+    from backend.core.media_engine import build_master_dubbed_wav
+
+    settings = Settings(DATA_DIR=str(tmp_path / "data"), DRY_RUN=True, MAX_LIVE_API_CALLS=10)
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=10)
+
+    # 1. build_messages computes realistic budgets + fast_narrator flag
+    llm = SarvamLLMAdapter(cache, settings)
+    msgs = llm.build_messages(
+        [{"id": "s0", "start_ms": 0, "end_ms": 3000, "source_text": "One two three four five six seven eight nine ten eleven twelve"}],
+        target_language="hi-IN",
+        localization_style="natural_hindi",
+        default_speaker_id="rehan_hi_social",
+        source_language="en-IN",
+    )
+    seg_payload = _json.loads(msgs[1]["content"])["segments"][0]
+    assert seg_payload["max_words"] == 9  # 3.0s * 2.85 ≈ 9 (was 6 before!)
+    assert seg_payload["max_chars"] == 44  # 3.0s * 14.5 ≈ 44
+    assert seg_payload["fast_narrator"] is True
+    assert "STRICT TIMING BUDGET" in msgs[0]["content"]
+
+    # 2. tighten_overflow_batch returns shorter text only and hits cache on repeat
+    items = [
+        {
+            "id": "s0",
+            "dub_text": "पॉपुलेशन के हिसाब से इंडिया और चाइना अर्थ के दो सबसे बड़े देश हैं।",
+            "source_text": "India and China are the two biggest countries on Earth by population.",
+            "actual_ms": 4897,
+            "slot_ms": 2956,
+            "current_words": 14,
+            "current_chars": 65,
+            "target_max_words": 9,
+            "target_max_chars": 42,
+        }
+    ]
+    res1 = await llm.tighten_overflow_batch(items, target_language="hi-IN")
+    assert "s0" in res1["tightened_by_id"]
+    assert len(res1["tightened_by_id"]["s0"]) < len(items[0]["dub_text"])
+    res2 = await llm.tighten_overflow_batch(items, target_language="hi-IN")
+    assert res2["cache_hit"] is True
+
+    # 3. Closed-loop _autofit_overflow_segments shortens dub_text & bumps native Bulbul pace (0 FFmpeg filters)
+    def _write_tone(path: Path, dur_ms: int, sr: int = 24000) -> Path:
+        n = int(round(dur_ms * sr / 1000.0))
+        pcm = (0.2 * 32767.0 * _np.sin(2.0 * _np.pi * 440.0 * _np.arange(n) / sr)).astype(_np.int16)
+        with _wave.open(str(path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+        return path
+
+    long_wav = _write_tone(tmp_path / "long.wav", 4800)
+    fit_wav = _write_tone(tmp_path / "fit.wav", 2400)
+    runner = JobRunner(cache, settings)
+    synth_calls: list[tuple[str, float]] = []
+
+    async def _fake_tighten(in_items, **kw):
+        return {"s0": "आबादी में भारत और चीन सबसे बड़े देश हैं।"}
+
+    async def _fake_synth_batch(segs, target_language, on_progress=None):
+        out = []
+        for s in segs:
+            pace = float((s.get("pro_params") or {}).get("pace") or 1.0)
+            synth_calls.append((s["dub_text"], pace))
+            out.append((s["id"], "ck_fit", fit_wav, {"duration_ms": 2400}))
+        return out
+
+    monkeypatch.setattr(runner.pipeline, "tighten_overflow_segments", _fake_tighten)
+    monkeypatch.setattr(runner.pipeline, "synthesize_batch", _fake_synth_batch)
+
+    prepared = [
+        {
+            "id": "s0",
+            "start_ms": 0,
+            "end_ms": 2500,
+            "source_text": "India and China are the two biggest countries on Earth by population.",
+            "dub_text": "पॉपुलेशन के हिसाब से इंडिया और चाइना अर्थ के दो सबसे बड़े देश हैं।",
+            "pro_params": {"pace": 1.03},
+        }
+    ]
+    synth_by_id = {"s0": ("ck_long", long_wav, {"duration_ms": 4800})}
+    steps_seen: list[str] = []
+
+    async def _set_step(label: str, pct: int) -> None:
+        steps_seen.append(label)
+
+    await runner._autofit_overflow_segments(
+        project_id="proj_fit",
+        prepared=prepared,
+        synth_by_id=synth_by_id,
+        video_duration_ms=2600,
+        target_language="hi-IN",
+        localization_style="natural_hindi",
+        tts_model="bulbul:v4-pro",
+        set_step=_set_step,
+    )
+    assert prepared[0]["dub_text"] == "आबादी में भारत और चीन सबसे बड़े देश हैं।"
+    assert prepared[0]["pro_params"]["pace"] > 1.03
+    assert synth_by_id["s0"][0] == "ck_fit"
+    assert any("Tightening 1 long lines" in st for st in steps_seen)
+    assert all(st.startswith("Dubbing — ") for st in steps_seen)
+    assert len(synth_calls) == 1
+
+    # 4. Clean passthrough reports exact max_shift_ms & shifted_segments in mix_qa
+    w1 = _write_tone(tmp_path / "w1.wav", 3000)
+    w2 = _write_tone(tmp_path / "w2.wav", 1500)
+    _, _, qa = await build_master_dubbed_wav(
+        segments=[
+            {"id": "a", "start_ms": 0, "end_ms": 2000, "audio_path": str(w1)},
+            {"id": "b", "start_ms": 2000, "end_ms": 3500, "audio_path": str(w2)},
+        ],
+        video_duration_ms=5000,
+        out_wav_path=tmp_path / "master.wav",
+        advanced_filters=False,
+    )
+    assert qa["max_shift_ms"] >= 990
+    assert qa["shifted_segments"] == 1

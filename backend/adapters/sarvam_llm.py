@@ -308,14 +308,22 @@ class SarvamLLMAdapter:
         for idx, s in enumerate(segments):
             dur_ms = max(400, int(s["end_ms"]) - int(s["start_ms"]))
             dur_sec = dur_ms / 1000.0
-            max_words = max(2, int(round(dur_sec * (2.1 if is_english_target else 1.85))))
+            src_words = len(str(s.get("source_text") or "").split())
+            src_wps = src_words / max(0.3, dur_sec)
+            # Calibrated to real Bulbul speaking rates (~2.85 w/s Indic, ~3.1 w/s English)
+            # so budgets are physically achievable instead of forcing the LLM to ignore them.
+            max_words = max(2, int(round(dur_sec * (3.1 if is_english_target else 2.85))))
+            max_chars = max(12, int(round(dur_sec * (18.0 if is_english_target else 14.5))))
             row_obj: Dict[str, Any] = {
                 "id": f"seg_{idx:03d}",
                 "duration_ms": dur_ms,
                 "max_words": max_words,
+                "max_chars": max_chars,
                 "source_text": s["source_text"],
                 "prosody_hint": s.get("prosody") or {},
             }
+            if src_wps >= 3.2:
+                row_obj["fast_narrator"] = True
             orig_id = str(s.get("_orig_id") or s.get("id") or "")
             draft = (translated_drafts or {}).get(orig_id) or (translated_drafts or {}).get(f"seg_{idx:03d}")
             if draft:
@@ -379,8 +387,9 @@ class SarvamLLMAdapter:
             "STRICT RULES:\n"
             f"{draft_rule}"
             f"{script_rules}"
-            "3. TIMING BUDGET: Aim to fit each segment naturally inside `duration_ms` (around `max_words` words, and ALWAYS < 450 characters). "
-            "Prefer tight, punchy spoken phrasing over literal word-for-word translation — but NEVER break meaning, idioms, or grammar just to hit `max_words`.\n"
+            "3. STRICT TIMING BUDGET (CRITICAL): Every `dub_text` MUST fit inside `duration_ms` — stay at or BELOW `max_words` words AND `max_chars` characters (and ALWAYS < 450 characters). "
+            "Do NOT copy a verbose `translated_draft` word-for-word when it exceeds `max_chars`; condense filler phrases, redundant words, and wordy grammar while preserving the exact core facts, names, and numbers in natural spoken dubbing. "
+            "When `fast_narrator` is true, rewrite ruthlessly punchy and tight so the voice never lags behind the video.\n"
             f"{tag_rules}"
             "8. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
             "9. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
@@ -629,6 +638,166 @@ class SarvamLLMAdapter:
         }
         return {
             **self._remap_to_caller_ids(stored, segments),
+            "cache_hit": False,
+            "is_mock": False,
+        }
+
+    async def tighten_overflow_batch(
+        self,
+        items: List[Dict[str, Any]],
+        *,
+        target_language: str,
+        localization_style: str = "natural_hindi",
+        tts_model: str = "bulbul:v4-pro",
+    ) -> Dict[str, Any]:
+        """Single batched Sarvam-105B rewrite pass to shorten lines measured too long by Bulbul TTS."""
+        if not items:
+            return {"tightened_by_id": {}, "cache_hit": True, "is_mock": self.settings.dry_run}
+
+        lang_name = ALL_INDIC_LANGUAGES.get(target_language, target_language)
+        is_english_target = target_language == "en-IN"
+        model = self.settings.sarvam_llm_model
+        endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}/v2/chat/completions"
+
+        ord_items = []
+        ord_to_orig: Dict[str, tuple[str, str]] = {}
+        for idx, it in enumerate(items):
+            oid = f"seg_{idx:03d}"
+            orig_id = str(it["id"])
+            cur_text = str(it["dub_text"] or "").strip()
+            ord_to_orig[oid] = (orig_id, cur_text)
+            ord_items.append(
+                {
+                    "id": oid,
+                    "measured_ms": int(it["actual_ms"]),
+                    "target_slot_ms": int(it["slot_ms"]),
+                    "overflow_ratio": round(float(it["actual_ms"]) / max(1.0, float(it["slot_ms"])), 2),
+                    "current_words": int(it["current_words"]),
+                    "current_chars": int(it["current_chars"]),
+                    "target_max_words": int(it["target_max_words"]),
+                    "target_max_chars": int(it["target_max_chars"]),
+                    "source_text": str(it.get("source_text") or ""),
+                    "current_dub_text": cur_text,
+                }
+            )
+
+        script_rule = (
+            "Write 100% in natural spoken English (Latin A-Z script ONLY, zero Indic characters)."
+            if is_english_target
+            else f"Write natural spoken {lang_name} ({target_language}) in {lang_name}'s NATIVE script (keep only short acronyms/numbers if helpful)."
+        )
+        system_prompt = (
+            f"You are DubSync Studio's dubbing-length editor for {lang_name} ({tts_model}).\n"
+            "Every line below was ALREADY voiced by TTS and ran TOO LONG for its video slot (`measured_ms` > `target_slot_ms`).\n"
+            "STRICT RULES:\n"
+            f"1. {script_rule}\n"
+            "2. Rewrite each `current_dub_text` STRICTLY SHORTER so it fits inside `target_slot_ms` — stay at or BELOW `target_max_chars` characters and `target_max_words` words.\n"
+            "3. Cut filler words, wordy clauses, and redundant pronouns, but KEEP the core fact, names, numbers, and natural spoken rhythm.\n"
+            "4. NEVER embed emotion tags (<happy>, <sad>, [LAUGH], etc.) or explanations.\n"
+            "5. Keep the exact same `id` for every item.\n"
+            'Return STRICT VALID RFC 8259 JSON ONLY: {"segments": [{"id": "seg_000", "dub_text": "..."}]}'
+        )
+        req_payload: Dict[str, Any] = {
+            "model": model,
+            "temperature": 0.25,
+            "max_tokens": 8192,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps({"segments": ord_items}, ensure_ascii=False)},
+            ],
+        }
+        if model == "sarvam-105b":
+            req_payload["reasoning_effort"] = "none"
+        cache_key = compute_cache_key("llm_tighten", model, endpoint, req_payload)
+
+        def _extract_tightened(parsed_body: Dict[str, Any]) -> Dict[str, str]:
+            out_map: Dict[str, str] = {}
+            raw_list = parsed_body.get("segments") or []
+            if not isinstance(raw_list, list):
+                return out_map
+            for idx_r, row in enumerate(raw_list):
+                if not isinstance(row, dict):
+                    continue
+                oid = str(row.get("id") or f"seg_{idx_r:03d}")
+                meta = ord_to_orig.get(oid)
+                if not meta:
+                    continue
+                orig_id, orig_text = meta
+                cand = strip_pro_tags(str(row.get("dub_text") or "")).strip()
+                # Accept ONLY non-empty rewrites that are genuinely shorter than the overflowing line
+                if cand and len(cand) < len(orig_text):
+                    out_map[orig_id] = cand
+            return out_map
+
+        cached = await self.cache.get(cache_key)
+        if cached is not None:
+            await self.cache.record_ledger(
+                product="llm", model=model, cache_hit=True, is_mock=cached.is_mock
+            )
+            return {
+                "tightened_by_id": _extract_tightened(cached.response_body),
+                "cache_hit": True,
+                "is_mock": cached.is_mock,
+            }
+
+        if self.settings.dry_run:
+            mock_segs = []
+            for row in ord_items:
+                words = row["current_dub_text"].split()
+                keep_n = max(1, min(len(words) - 1 if len(words) > 1 else 1, row["target_max_words"]))
+                shortened = " ".join(words[:keep_n]).strip()
+                if len(shortened) > row["target_max_chars"] and row["target_max_chars"] >= 4:
+                    shortened = shortened[: row["target_max_chars"]].rsplit(" ", 1)[0].strip() or shortened[: row["target_max_chars"]].strip()
+                mock_segs.append({"id": row["id"], "dub_text": shortened or row["current_dub_text"]})
+            mock_body = {"segments": mock_segs}
+            await self.cache.put(
+                cache_key=cache_key,
+                product="llm",
+                model=model,
+                endpoint=endpoint,
+                request_json=req_payload,
+                response_status=200,
+                response_headers={"x-mock": "true"},
+                response_body=mock_body,
+                ttfa_ms=80.0,
+                total_latency_ms=80.0,
+                repro_curl=f"# DRY_RUN mock tighten for {endpoint}",
+                request_id="mock_tighten",
+                is_mock=True,
+            )
+            await self.cache.record_ledger(product="llm", model=model, cache_hit=False, is_mock=True)
+            return {
+                "tightened_by_id": _extract_tightened(mock_body),
+                "cache_hit": False,
+                "is_mock": True,
+            }
+
+        try:
+            raw, parsed = await self._call_llm_json(endpoint, req_payload, model)
+        except (json.JSONDecodeError, ValueError, RuntimeError) as exc:
+            logger.warning("AI overflow tighten pass failed cleanly (%s); keeping original text.", exc)
+            return {"tightened_by_id": {}, "cache_hit": False, "is_mock": False}
+
+        body = raw.json()
+        stored = {"segments": parsed.get("segments") or []}
+        req_id = raw.headers.get("x-request-id") or body.get("id")
+        await self.cache.put(
+            cache_key=cache_key,
+            product="llm",
+            model=model,
+            endpoint=endpoint,
+            request_json=req_payload,
+            response_status=raw.status_code,
+            response_headers=dict(raw.headers),
+            response_body=stored,
+            ttfa_ms=raw.elapsed.total_seconds() * 1000.0 if raw.elapsed else None,
+            total_latency_ms=raw.elapsed.total_seconds() * 1000.0 if raw.elapsed else None,
+            repro_curl=f"curl -X POST '{endpoint}' -H 'api-subscription-key: $SARVAM_API_KEY' -H 'Content-Type: application/json'",
+            request_id=req_id,
+            is_mock=False,
+        )
+        return {
+            "tightened_by_id": _extract_tightened(stored),
             "cache_hit": False,
             "is_mock": False,
         }

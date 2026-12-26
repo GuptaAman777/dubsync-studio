@@ -182,6 +182,8 @@ export interface MixQA {
   total_pause_compressed_ms?: number;
   total_hard_faded_ms?: number;
   overflow_segments?: number;
+  max_shift_ms?: number;
+  shifted_segments?: number;
   master_rms_dbfs?: number;
   master_peak_dbfs?: number;
   rms_diff_vs_orig_db?: number | null;

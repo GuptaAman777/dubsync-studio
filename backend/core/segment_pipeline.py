@@ -129,6 +129,23 @@ class SegmentPipeline:
                 by_id[str(item["id"])] = item
         return by_id
 
+    async def tighten_overflow_segments(
+        self,
+        items: List[Dict[str, Any]],
+        *,
+        target_language: str,
+        localization_style: str = "natural_hindi",
+        tts_model: str = "bulbul:v4-pro",
+    ) -> Dict[str, str]:
+        """Single batched LLM pass to condense lines whose measured TTS WAV ran past their slot."""
+        res = await self.llm.tighten_overflow_batch(
+            items,
+            target_language=target_language,
+            localization_style=localization_style,
+            tts_model=tts_model,
+        )
+        return dict(res.get("tightened_by_id") or {})
+
     async def synthesize_one(
         self,
         *,

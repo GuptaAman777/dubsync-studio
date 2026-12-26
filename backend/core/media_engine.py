@@ -511,6 +511,8 @@ async def _build_clean_passthrough_wav(
     timing_updates: List[Dict[str, Any]] = []
     overflow_count = 0
     hard_faded_total = 0
+    max_shift_ms = 0
+    shifted_segments = 0
 
     with tempfile.TemporaryDirectory(prefix="dubsync_clean_") as tmp:
         tmp_dir = Path(tmp)
@@ -554,6 +556,10 @@ async def _build_clean_passthrough_wav(
             desired_idx = max(0, min(canvas_len, int(round(start_ms * out_sr / 1000.0))))
             insert_idx = max(desired_idx, cursor_idx)
             shift_ms = int(round((insert_idx - desired_idx) / out_sr * 1000.0))
+            if shift_ms > max_shift_ms:
+                max_shift_ms = shift_ms
+            if shift_ms > 150:
+                shifted_segments += 1
 
             raw_len = mono.size
             avail_len = max(0, canvas_len - insert_idx)
@@ -606,6 +612,8 @@ async def _build_clean_passthrough_wav(
         "total_pause_compressed_ms": 0,
         "total_hard_faded_ms": hard_faded_total,
         "overflow_segments": overflow_count,
+        "max_shift_ms": max_shift_ms,
+        "shifted_segments": shifted_segments,
         "master_rms_dbfs": round(-96.0 if rms <= 1e-8 else max(-96.0, 20.0 * math.log10(rms)), 2),
         "master_peak_dbfs": round(-96.0 if peak <= 1e-8 else max(-96.0, 20.0 * math.log10(peak)), 2),
         "rms_diff_vs_orig_db": None,

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
+import wave
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
@@ -29,7 +31,29 @@ from backend.core.segment_pipeline import SegmentPipeline
 from backend.db.database import open_db
 
 
+logger = logging.getLogger("dubsync.runner")
 _REBUILD_LOCKS: Dict[str, asyncio.Lock] = {}
+
+
+def _measure_wav_ms(wav_path: Path, fallback_ms: int = 0) -> int:
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            sr = wf.getframerate()
+            if sr > 0:
+                return int(round(wf.getnframes() * 1000.0 / sr))
+    except Exception:
+        pass
+    return int(fallback_ms or 0)
+
+
+def _compute_slot_ms(ordered_segs: List[Dict[str, Any]], idx: int, video_duration_ms: int) -> int:
+    start_ms = max(0, int(ordered_segs[idx]["start_ms"]))
+    if idx < len(ordered_segs) - 1:
+        next_start = max(start_ms + 400, int(ordered_segs[idx + 1]["start_ms"]))
+        return max(400, next_start - start_ms - 50)
+    if video_duration_ms > start_ms:
+        return max(400, video_duration_ms - start_ms - 30)
+    return max(400, int(ordered_segs[idx]["end_ms"]) - start_ms)
 
 
 class JobRunner:
@@ -290,6 +314,19 @@ class JobRunner:
             )
             synth_by_id = {sid: (ck, wp, qa) for sid, ck, wp, qa in synth_results}
 
+            # Step 5b: Closed-loop AI self-trim + native Bulbul `pace` auto-fit (0 FFmpeg filters!)
+            video_dur_ms = int(proj.get("duration_ms") or 0)
+            await self._autofit_overflow_segments(
+                project_id=project_id,
+                prepared=prepared,
+                synth_by_id=synth_by_id,
+                video_duration_ms=video_dur_ms,
+                target_language=tgt_lang,
+                localization_style=style,
+                tts_model=tts_model,
+                set_step=lambda label, pct: self._set_progress(project_id, "processing", label, pct),
+            )
+
             # Persist segments before final timeline alignment
             async with open_db(self.settings.db_path) as db:
                 await db.execute("DELETE FROM segments WHERE project_id = ?", (project_id,))
@@ -355,6 +392,175 @@ class JobRunner:
             err_text = str(exc).strip() or type(exc).__name__
             await self._set_progress(project_id, "error", "Failed", 0, error=f"[{current_step}] {err_text}")
             raise
+
+    async def _autofit_overflow_segments(
+        self,
+        *,
+        project_id: str,
+        prepared: List[Dict[str, Any]],
+        synth_by_id: Dict[str, Any],
+        video_duration_ms: int,
+        target_language: str,
+        localization_style: str,
+        tts_model: str,
+        set_step: Any,
+    ) -> None:
+        """
+        Keep 100% pure raw Bulbul voice (0 FFmpeg filters) while staying synced to the video:
+        1. Measure every Pass-1 WAV against its true slot (`next.start_ms - cur.start_ms - 50`).
+        2. Ask sarvam-105B in ONE batched call to trim only the overflowing lines.
+        3. Re-synthesize changed/overflowing lines with native Bulbul `pace` (capped at 1.50).
+        4. One final native-`pace` polish pass (capped at 1.75) for any remaining stragglers.
+        """
+        if not prepared:
+            return
+
+        overflow_items: List[Dict[str, Any]] = []
+        slot_by_id: Dict[str, int] = {}
+        wav_ms_by_id: Dict[str, int] = {}
+        for idx, s in enumerate(prepared):
+            sid = str(s["id"])
+            slot_ms = _compute_slot_ms(prepared, idx, video_duration_ms)
+            slot_by_id[sid] = slot_ms
+            _, wp, qa = synth_by_id[sid]
+            wav_ms = _measure_wav_ms(wp, int(qa.get("duration_ms") or 0))
+            wav_ms_by_id[sid] = wav_ms
+            if wav_ms > int(slot_ms * 1.05):
+                cur_text = str(s["dub_text"] or "").strip()
+                chars_per_sec = max(6.0, len(cur_text) / max(0.3, wav_ms / 1000.0))
+                # Allow gentle native Bulbul pace (~1.25x) so AI doesn't over-cut factual meaning
+                effective_cps = chars_per_sec * 1.25
+                target_max_chars = max(10, int(round((slot_ms / 1000.0) * effective_cps * 0.96)))
+                cur_words = max(1, len(cur_text.split()))
+                target_max_words = max(2, int(round(cur_words * (target_max_chars / max(1, len(cur_text))))))
+                if target_max_chars < len(cur_text):
+                    overflow_items.append(
+                        {
+                            "id": sid,
+                            "dub_text": cur_text,
+                            "source_text": str(s.get("source_text") or ""),
+                            "actual_ms": wav_ms,
+                            "slot_ms": slot_ms,
+                            "current_words": cur_words,
+                            "current_chars": len(cur_text),
+                            "target_max_words": target_max_words,
+                            "target_max_chars": target_max_chars,
+                        }
+                    )
+
+        if not overflow_items:
+            return
+
+        async def _remaining_live() -> int:
+            if self.settings.dry_run:
+                return 999999
+            summary = await self.cache.ledger_summary()
+            return int(summary.get("live_remaining") or 0)
+
+        if await _remaining_live() <= 0:
+            logger.warning(
+                "Skipping AI auto-fit on project %s (%d overflowing lines): live API budget exhausted.",
+                project_id,
+                len(overflow_items),
+            )
+            return
+
+        await set_step(f"Dubbing — Tightening {len(overflow_items)} long lines ({self.settings.sarvam_llm_model})", 89)
+        tightened_by_id = await self.pipeline.tighten_overflow_segments(
+            overflow_items,
+            target_language=target_language,
+            localization_style=localization_style,
+            tts_model=tts_model,
+        )
+
+        # Build Pass-2 native-pace re-synthesis batch strictly for overflowing lines
+        overflow_ids = {it["id"] for it in overflow_items}
+        pass2_batch: List[Dict[str, Any]] = []
+        for s in prepared:
+            sid = str(s["id"])
+            if sid not in overflow_ids:
+                continue
+            slot_ms = slot_by_id[sid]
+            old_wav_ms = wav_ms_by_id[sid]
+            old_text = str(s["dub_text"] or "").strip()
+            new_text = tightened_by_id.get(sid, old_text)
+            old_pace = float((s.get("pro_params") or {}).get("pace") or 1.0)
+            est_ms = old_wav_ms * (len(new_text) / max(1, len(old_text)))
+            if est_ms > slot_ms * 1.02:
+                new_pace = min(1.50, max(old_pace, round(old_pace * (est_ms / slot_ms) * 1.03, 2)))
+            else:
+                new_pace = old_pace
+            if new_text == old_text and abs(new_pace - old_pace) < 0.02:
+                continue
+            s["dub_text"] = new_text
+            s["pro_params"] = {**(s.get("pro_params") or {}), "pace": new_pace}
+            pass2_batch.append(s)
+
+        if pass2_batch:
+            rem = await _remaining_live()
+            if rem <= 0:
+                logger.warning("Skipping Pass-2 native pace fit on %s: live budget exhausted.", project_id)
+                return
+            if not self.settings.dry_run and len(pass2_batch) > rem:
+                logger.warning(
+                    "Live budget allows %d/%d Pass-2 native pace re-synths on %s; fitting worst overflows first.",
+                    rem,
+                    len(pass2_batch),
+                    project_id,
+                )
+                pass2_batch.sort(
+                    key=lambda seg: wav_ms_by_id[str(seg["id"])] / max(1.0, float(slot_by_id[str(seg["id"])])),
+                    reverse=True,
+                )
+                pass2_batch = pass2_batch[:rem]
+
+            async def _on_fit_prog(done: int, total: int) -> None:
+                if total <= 0:
+                    return
+                sub_pct = int(round((done / total) * 100))
+                overall = 89 + int(round((done / total) * 4))
+                await set_step(f"Dubbing — Re-fitting {len(pass2_batch)} lines (native pace) — {done}/{total} ({sub_pct}%)", overall)
+
+            try:
+                p2_res = await self.pipeline.synthesize_batch(
+                    pass2_batch, target_language=target_language, on_progress=_on_fit_prog
+                )
+                for sid, ck, wp, qa in p2_res:
+                    synth_by_id[sid] = (ck, wp, qa)
+                    wav_ms_by_id[sid] = _measure_wav_ms(wp, int(qa.get("duration_ms") or 0))
+            except Exception as exc:
+                logger.warning("Pass-2 native pace fit stopped cleanly (%s); keeping best available audio.", exc)
+                return
+
+        # Pass 3: Final native-`pace` polish ONLY for stubborn stragglers still > 1.06x slot (cap 1.75)
+        stragglers: List[Dict[str, Any]] = []
+        for s in prepared:
+            sid = str(s["id"])
+            slot_ms = slot_by_id[sid]
+            cur_ms = wav_ms_by_id[sid]
+            cur_pace = float((s.get("pro_params") or {}).get("pace") or 1.0)
+            if cur_ms > int(slot_ms * 1.06) and cur_pace < 1.72:
+                next_pace = min(1.75, round(cur_pace * (cur_ms / slot_ms) * 1.02, 2))
+                if next_pace - cur_pace >= 0.04:
+                    s["pro_params"] = {**(s.get("pro_params") or {}), "pace": next_pace}
+                    stragglers.append(s)
+
+        if stragglers:
+            rem = await _remaining_live()
+            if rem > 0:
+                if not self.settings.dry_run and len(stragglers) > rem:
+                    stragglers.sort(
+                        key=lambda seg: wav_ms_by_id[str(seg["id"])] / max(1.0, float(slot_by_id[str(seg["id"])])),
+                        reverse=True,
+                    )
+                    stragglers = stragglers[:rem]
+                await set_step(f"Dubbing — Fine-tuning pace on {len(stragglers)} lines", 93)
+                try:
+                    p3_res = await self.pipeline.synthesize_batch(stragglers, target_language=target_language)
+                    for sid, ck, wp, qa in p3_res:
+                        synth_by_id[sid] = (ck, wp, qa)
+                except Exception as exc:
+                    logger.warning("Pass-3 native pace polish stopped cleanly (%s); keeping Pass-2 audio.", exc)
 
     async def redub_single_segment(
         self,

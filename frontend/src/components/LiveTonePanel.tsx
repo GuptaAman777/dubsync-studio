@@ -164,29 +164,47 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
       )}
 
       {!advancedFilters ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#6FD39C]/35 bg-[#112228] px-3 py-2.5">
-          <p className="text-[11px] leading-relaxed text-[#D8F5E5]">
-            Playing unmodified generated Bulbul audio directly — zero EQ, trimming, pause chopping,
-            time-stretch, limiting, or background bleed.
-          </p>
-          <button
-            type="button"
-            aria-pressed={false}
-            onClick={() => {
-              const next = {
-                advancedFilters: true,
-                eqMatch,
-                duckVolume,
-                vocalSuppress,
-                dynamicDuck,
-              };
-              setAdvancedFilters(true);
-              scheduleCommit(next, true);
-            }}
-            className="shrink-0 rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] px-2.5 py-1.5 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#8196F8] hover:text-[#F1F1F7]"
-          >
-            Enable Advanced Filters
-          </button>
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#6FD39C]/35 bg-[#112228] px-3 py-2.5">
+            <p className="text-[11px] leading-relaxed text-[#D8F5E5]">
+              Playing unmodified generated Bulbul audio directly — zero EQ, trimming, pause chopping,
+              time-stretch, limiting, or background bleed.
+            </p>
+            <button
+              type="button"
+              aria-pressed={false}
+              onClick={() => {
+                const next = {
+                  advancedFilters: true,
+                  eqMatch,
+                  duckVolume,
+                  vocalSuppress,
+                  dynamicDuck,
+                };
+                setAdvancedFilters(true);
+                scheduleCommit(next, true);
+              }}
+              className="shrink-0 rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] px-2.5 py-1.5 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#8196F8] hover:text-[#F1F1F7]"
+            >
+              Enable Advanced Filters
+            </button>
+          </div>
+          {((mixQa?.overflow_segments ?? 0) > 0 || (mixQa?.max_shift_ms ?? 0) > 500) && (
+            <div className="rounded-[6px] border border-[#FFB053]/60 bg-[#3A2A12]/80 px-3 py-2 text-[11px] leading-relaxed text-[#FFE0B5]">
+              <strong>Timing drift detected:</strong>{" "}
+              {(mixQa?.max_shift_ms ?? 0) > 0 && (
+                <span>up to +{((mixQa?.max_shift_ms ?? 0) / 1000).toFixed(1)}s behind</span>
+              )}
+              {(mixQa?.overflow_segments ?? 0) > 0 && (
+                <span>
+                  {(mixQa?.max_shift_ms ?? 0) > 0 ? " · " : ""}
+                  {((mixQa?.total_hard_faded_ms ?? 0) / 1000).toFixed(1)}s trimmed at video end
+                </span>
+              )}
+              . Hit <strong>Re-Dub Video</strong> above to let AI trim long lines and auto-fit native
+              Bulbul pace (0 FFmpeg filters).
+            </div>
+          )}
         </div>
       ) : (
         <>

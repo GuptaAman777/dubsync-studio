@@ -10,7 +10,18 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Live Progress Bar & Step Status for URL Video Import
+### Closed-Loop AI Self-Trim & Native Bulbul `pace` Auto-Fit (0 FFmpeg Filters)
+- **Root cause (`cea430b6e07f`, *India vs China: 1962 War*)**: `sarvam-105b` was given an unrealistically tiny `1.85 w/s` budget (`310` words for `168.4 s`), ignored it and echoed `813` words (`2.62×` over budget), and Bulbul `pace` ignored slot duration (`~1.04`), yielding `286.0 s` of Hindi audio for a `175.3 s` video (drifting `+108.5 s` behind and dropping `seg[33]`–`seg[52]`).
+- **`backend/adapters/sarvam_llm.py`**, **`backend/core/segment_pipeline.py`**:
+  - Calibrated `build_messages()` budgets to real Bulbul speaking rates (`2.85 w/s` / `14.5 chars/s` Indic, `3.1 w/s` / `18.0 chars/s` English) + `fast_narrator` flag (`>= 3.2 w/s`) and tightened Rule `3` so the LLM actively condenses verbose drafts instead of copying them.
+  - Added cached `tighten_overflow_batch()` (uses `reasoning_effort="none"`, `max_tokens=8192`, accepts only strictly shorter rewrites) to shorten overflowing lines in ONE single batched `sarvam-105b` call using measured Bulbul durations.
+- **`backend/core/job_runner.py`**:
+  - Added `_autofit_overflow_segments()` (Step 5b) keeping **0 FFmpeg filters**: measures every Pass-1 WAV against its true slot (`next.start_ms - cur.start_ms - 50`), runs 1 batched AI self-trim call, re-synthesizes changed/overflowing lines with native Bulbul `pace` (capped at `1.50`), and runs 1 targeted straggler polish pass (capped at `1.75`) — all guarded by `live_remaining` and labeled `Dubbing — ...` so `PipelineMap` stays locked on the `Dubbing` node.
+- **`backend/core/media_engine.py`**, **`frontend/src/types/index.ts`**, **`frontend/src/components/LiveTonePanel.tsx`**:
+  - Tracked `max_shift_ms` and `shifted_segments` in `_build_clean_passthrough_wav()` and added an amber **Timing drift detected** banner inside `Exact Clean Voice` whenever lines lag `> 0.5 s` or clip at the video end.
+- **`backend/tests/test_pipeline_mock.py`**: Added `test_ai_self_trim_and_native_pace_autofit()` covering realistic budgets, `tighten_overflow_batch()` caching, `_autofit_overflow_segments()` loop, `Dubbing — ` progress labels, and `max_shift_ms` QA reporting.
+
+### `8f8d2a4` — Live Progress Bar & Step Status for URL Video Import
 - **`backend/core/url_import.py`**, **`backend/main.py`**:
   - Added optional `on_progress` callback to `download_video_from_url()` emitting real-time phase updates: `validating` (3%), `metadata` (8%), `downloading` (10%–88% mapped cleanly across single or separate video/audio streams with live `downloaded_bytes`, `total_bytes`, `speed_bps`, `eta_sec`, throttled to ~100 ms), `merging` (92%–95% via `yt-dlp` `postprocessor_hooks`), and `probing` (96%).
   - Added `POST /api/projects/from-url/stream` (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`), sharing `_save_imported_url_project()` with `POST /api/projects/from-url`.
