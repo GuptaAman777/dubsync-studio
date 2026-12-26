@@ -291,8 +291,16 @@ class SarvamLLMAdapter:
             else "the detected source language"
         )
         is_english_target = target_language == "en-IN"
-        if is_english_target and localization_style == "hinglish_creator":
-            style_desc = "Natural, punchy spoken Indian-English creator vibe (100% English words in Latin script)"
+        if localization_style == "hinglish_creator":
+            if is_english_target:
+                style_desc = "Natural, punchy spoken Indian-English creator vibe (100% English words in Latin script)"
+            elif target_language == "hi-IN":
+                style_desc = LOCALIZATION_STYLES["hinglish_creator"]
+            else:
+                style_desc = (
+                    f"Natural {lang_name} + English code-mixed creator vibe "
+                    f"(keep English tech/brand words, {lang_name} script for {lang_name} words — do not mix in Hindi)"
+                )
         else:
             style_desc = LOCALIZATION_STYLES.get(localization_style, localization_style)
 

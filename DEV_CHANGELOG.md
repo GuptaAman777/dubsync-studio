@@ -10,7 +10,11 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Live Sub-Step Progress Percentages on Slow Pipeline Stages
+### Language-Aware Localization Style Label & LLM Prompt (No More "Hinglish" on Marathi/Other Languages)
+- **`frontend/src/components/DubConfigBar.tsx`**: Made the `hinglish_creator` style label and hint dynamic based on `targetLang`: `hi-IN` keeps `Hinglish Creator`, `en-IN` shows `Conversational Creator`, and any other language (e.g., `mr-IN`) shows `<Language> Creator (Code-Mix)` (e.g., `Marathi Creator (Code-Mix)`).
+- **`backend/adapters/sarvam_llm.py`**: Stopped passing the word `"Hinglish"` inside the `sarvam-105b` system prompt for non-Hindi targets; non-Hindi/non-English targets now explicitly request `<Language> + English code-mixed creator vibe ... — do not mix in Hindi`. Internal style ID `hinglish_creator` stays unchanged for backward compatibility.
+
+### `6fe6187` — Live Sub-Step Progress Percentages on Slow Pipeline Stages
 - **`backend/adapters/sarvam_stt.py`**, **`backend/adapters/sarvam_prism.py`**, **`backend/core/segment_pipeline.py`**, **`backend/core/job_runner.py`**:
   - Added optional `on_progress(done, total)` callbacks on `Saaras STT` chunk loops (`30% -> 49%`), `Sarvam Prism` batch loops (`58% -> 63%`), and `Bulbul TTS` segment synthesis (`76% -> 89%`).
   - Progress text now reports exact counters and percentages (e.g., `Dubbing (bulbul:v4-pro) — 7/15 (47%)`).

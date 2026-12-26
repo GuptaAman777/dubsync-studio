@@ -123,6 +123,9 @@ export function DubConfigBar({
     badge: l.code,
   }));
 
+  const targetLangName =
+    (catalog?.languages ?? []).find((l) => l.code === targetLang)?.name || targetLang;
+
   const styleOptions = (
     catalog?.styles ?? [
       { id: "hinglish_creator", description: "Code-mixed creator energy" },
@@ -131,7 +134,11 @@ export function DubConfigBar({
     value: s.id,
     label:
       s.id === "hinglish_creator"
-        ? t("config.style.hinglish_creator")
+        ? targetLang === "hi-IN"
+          ? t("config.style.hinglish_creator")
+          : targetLang === "en-IN"
+          ? "Conversational Creator"
+          : `${targetLangName} Creator (Code-Mix)`
         : s.id === "natural_hindi"
         ? t("config.style.natural_hindi")
         : s.id === "formal_explainer"
@@ -139,7 +146,14 @@ export function DubConfigBar({
         : s.id === "regional_colloquial"
         ? t("config.style.regional_colloquial")
         : STYLE_LABELS[s.id] ?? s.id.replace(/_/g, " "),
-    hint: s.description,
+    hint:
+      s.id === "hinglish_creator"
+        ? targetLang === "hi-IN"
+          ? s.description
+          : targetLang === "en-IN"
+          ? "Natural spoken Indian-English creator vibe"
+          : `Natural ${targetLangName} + English tech/brand words (creator vibe)`
+        : s.description,
   }));
 
   const matchesGender = (sp: SpeakerOption) =>
