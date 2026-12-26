@@ -280,6 +280,52 @@
   box-shadow: 1px 1px 0 var(--ink);
 }
 
+@keyframes pipe-edge-dash {
+  from {
+    stroke-dashoffset: 26;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pipe-screen-exit {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.975);
+    filter: blur(3px);
+  }
+}
+
+@keyframes pipe-studio-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pipe-edge-flow {
+  animation: pipe-edge-dash 0.72s linear infinite;
+}
+
+.pipe-screen-exit {
+  animation: pipe-screen-exit 750ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+.pipe-studio-enter {
+  animation: pipe-studio-enter 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

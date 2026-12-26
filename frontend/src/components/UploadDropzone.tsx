@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
   Clapperboard,
   Download,
   Film,
@@ -15,43 +14,6 @@ import { useI18n } from "../i18n";
 import type { SampleVideoInfo, UploadProgress } from "../api/client";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
-
-function getPipelineSteps(
-  sttModel: string,
-  translateModel: string,
-  emotionEngine: string,
-  llmModel: string,
-  ttsModel: string
-) {
-  const dubLabel =
-    ttsModel === "bulbul:v4-pro"
-      ? "Expressive Dub"
-      : ttsModel === "bulbul:v4-flash"
-      ? "Fast Dub"
-      : "Classic Dub";
-  return [
-    { key: "Extracting", label: "Extract Audio", sub: "FFmpeg" },
-    { key: "Transcribing", label: "Transcribe", sub: sttModel },
-    {
-      key: "Translating",
-      label: translateModel === "sarvam-105b" ? "Prosody DSP" : "Translate",
-      sub: translateModel === "sarvam-105b" ? "0 Credits" : translateModel,
-    },
-    {
-      key: "Scoring",
-      label: "Emotions",
-      sub:
-        emotionEngine === "sarvam-prism"
-          ? "sarvam-prism"
-          : emotionEngine === "local_dsp"
-          ? "Local DSP (0 cr)"
-          : "Prosody + LLM",
-    },
-    { key: "Localizing", label: "Localize", sub: llmModel },
-    { key: "Dubbing", label: dubLabel, sub: ttsModel },
-    { key: "Muxing", label: "Mux Video", sub: "-c:v copy" },
-  ];
-}
 
 interface QuickStepItem {
   no: string;
@@ -447,43 +409,7 @@ export function UploadDropzone({
 
   const { t } = useI18n();
   const activeTtsModel = ttsModel || project?.default_tts_model || "bulbul:v4-pro";
-  const rawSteps = getPipelineSteps(sttModel, translateModel, emotionEngine, llmModel, activeTtsModel);
-  const pipelineSteps = rawSteps.map((st) => ({
-    ...st,
-    label:
-      st.key === "Extracting"
-        ? t("drop.step.extract")
-        : st.key === "Transcribing"
-        ? t("drop.step.transcribe")
-        : st.key === "Translating"
-        ? translateModel === "sarvam-105b"
-          ? t("drop.step.prosody")
-          : t("drop.step.translate")
-        : st.key === "Scoring"
-        ? t("drop.step.emotions")
-        : st.key === "Localizing"
-        ? t("drop.step.localize")
-        : st.key === "Dubbing"
-        ? activeTtsModel === "bulbul:v4-pro"
-          ? t("drop.step.dubExpressive")
-          : activeTtsModel === "bulbul:v4-flash"
-          ? t("drop.step.dubFast")
-          : t("drop.step.dubClassic")
-        : st.key === "Muxing"
-        ? t("drop.step.mux")
-        : st.label,
-  }));
   const isProcessing = project?.status === "processing";
-  const activePct = Math.max(0, Math.min(100, project?.progress_pct ?? 0));
-  const stepText = project?.progress_step || "";
-  const matchedStepIdx = pipelineSteps.findIndex((s) => stepText.startsWith(s.key));
-  const activeStepIdx =
-    matchedStepIdx >= 0
-      ? matchedStepIdx
-      : Math.min(
-          pipelineSteps.length - 1,
-          Math.floor((activePct / 100) * pipelineSteps.length)
-        );
 
   return (
     <div className="mx-auto max-w-5xl space-y-7 py-4">
@@ -766,53 +692,6 @@ export function UploadDropzone({
       {project?.status === "error" && (
         <div className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] p-4 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]">
           <strong>{t("drop.pipelineError")}</strong> {project.error_message || "Unknown failure"}
-        </div>
-      )}
-
-      {(isProcessing || project?.status === "completed") && (
-        <div className="pixel-card-beta p-5">
-          <div className="mb-3 flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#F1F1F7]">
-              {project?.progress_step || t("drop.processing")}
-            </span>
-            <span className="font-mono text-sm font-bold text-[#E96C2F]">{activePct}%</span>
-          </div>
-          <div className="mb-5 h-3 w-full overflow-hidden rounded-[2px] border border-[#F1F1F7]/50 bg-[#0E0F26]">
-            <div
-              className="h-full bg-[#E96C2F] transition-all duration-300"
-              style={{ width: `${activePct}%` }}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-            {pipelineSteps.map((st, idx) => {
-              const done = project?.status === "completed" || idx < activeStepIdx;
-              const active = isProcessing && idx === activeStepIdx;
-              return (
-                <div
-                  key={st.key}
-                  className={`rounded-[4px] border-2 p-2.5 text-center transition ${
-                    done
-                      ? "border-[#6FD39C] bg-[#13262B]"
-                      : active
-                      ? "border-[#E96C2F] bg-[#211B3F]"
-                      : "border-[#2A2D55] bg-[#0E0F26] opacity-65"
-                  }`}
-                >
-                  <div className="mb-1 flex justify-center">
-                    {done ? (
-                      <CheckCircle2 className="h-4 w-4 text-[#6FD39C]" />
-                    ) : active ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-[#E96C2F]" />
-                    ) : (
-                      <span className="h-4 w-4 rounded-[2px] border-2 border-[#A6A9C8]/50" />
-                    )}
-                  </div>
-                  <div className="text-[11px] font-semibold text-[#F1F1F7]">{st.label}</div>
-                  <div className="font-pixel mt-0.5 text-[9px] text-[#A6A9C8]">{st.sub}</div>
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
 

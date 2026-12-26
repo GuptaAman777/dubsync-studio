@@ -10,6 +10,7 @@ import { ExportModal } from "./components/ExportModal";
 import { FlagQuirkModal } from "./components/FlagQuirkModal";
 import { Footer } from "./components/Footer";
 import { LiveTonePanel } from "./components/LiveTonePanel";
+import { PipelineMap } from "./components/PipelineMap";
 import { ProjectTabBar, type TabItem, type TabLayout } from "./components/ProjectTabBar";
 import { SegmentTimeline } from "./components/SegmentTimeline";
 import { SettingsModal } from "./components/SettingsModal";
@@ -151,6 +152,133 @@ export default function App() {
   const activeTranslateModel = health?.models?.translate || "mayura:v1";
   const activeEmotionEngine = health?.models?.emotion || "sarvam-prism";
   const activeLlmModel = health?.models?.llm || "sarvam-105b";
+
+  // Paced loading-screen playback so super-fast/cached steps still animate cleanly (~600ms/step)
+  // before vanishing (750ms) to reveal the Video Studio Window. Never delays backend processing!
+  const [pipelineAnim, setPipelineAnim] = useState<{
+    projectId: string;
+    stageIdx: number;
+    completedHold: boolean;
+    exiting: boolean;
+  } | null>(null);
+  const [studioRevealId, setStudioRevealId] = useState<string | null>(null);
+
+  const activePipelineStages = useMemo(() => {
+    const stages: Array<{ key: string; pct: number; label: string }> = [
+      { key: "Extracting", pct: 12, label: "Extracting Audio (FFmpeg)" },
+      { key: "Transcribing", pct: 30, label: `Transcribing (${activeSttModel})` },
+    ];
+    if (activeTranslateModel !== "sarvam-105b") {
+      stages.push({ key: "Translating", pct: 52, label: `Translating (${activeTranslateModel})` });
+    }
+    if (activeEmotionEngine === "sarvam-prism" || activeEmotionEngine === "local_dsp") {
+      stages.push({
+        key: "Scoring",
+        pct: 58,
+        label:
+          activeEmotionEngine === "local_dsp"
+            ? "Scoring Emotions (Local DSP · 0 credits)"
+            : "Scoring Emotions (sarvam-prism)",
+      });
+    }
+    stages.push(
+      { key: "Localizing", pct: 64, label: `Localizing (${activeLlmModel})` },
+      { key: "Dubbing", pct: 76, label: `Dubbing (${project?.default_tts_model || ttsModel})` },
+      { key: "Muxing", pct: 90, label: "Muxing Video (FFmpeg)" }
+    );
+    return stages;
+  }, [
+    activeSttModel,
+    activeTranslateModel,
+    activeEmotionEngine,
+    activeLlmModel,
+    project?.default_tts_model,
+    ttsModel,
+  ]);
+
+  useEffect(() => {
+    if (!project) return;
+    if (project.status === "error") {
+      setPipelineAnim((cur) => (cur && cur.projectId === project.id ? null : cur));
+      return;
+    }
+    if (project.status === "processing") {
+      setPipelineAnim((cur) =>
+        cur && cur.projectId === project.id
+          ? cur
+          : { projectId: project.id, stageIdx: 0, completedHold: false, exiting: false }
+      );
+      return;
+    }
+    // Opening an already-completed clip from sidebar/library skips the loading screen completely
+    if (project.status === "completed") {
+      return;
+    }
+    setPipelineAnim((cur) => (cur && cur.projectId === project.id ? null : cur));
+  }, [project?.id, project?.status]);
+
+  useEffect(() => {
+    if (!pipelineAnim || !project || pipelineAnim.projectId !== project.id) return;
+    if (pipelineAnim.exiting) {
+      const tExit = window.setTimeout(() => {
+        setStudioRevealId(project.id);
+        setPipelineAnim(null);
+      }, 750);
+      return () => window.clearTimeout(tExit);
+    }
+
+    const totalStages = activePipelineStages.length;
+    const stepStr = project.progress_step || "";
+    const backendIdx =
+      project.status === "completed"
+        ? totalStages
+        : Math.max(
+            0,
+            activePipelineStages.findIndex((s) => stepStr.startsWith(s.key))
+          );
+
+    if (pipelineAnim.stageIdx < backendIdx) {
+      const timer = window.setTimeout(() => {
+        setPipelineAnim((cur) => {
+          if (!cur || cur.projectId !== project.id) return cur;
+          const nextIdx = cur.stageIdx + 1;
+          return {
+            ...cur,
+            stageIdx: Math.min(nextIdx, totalStages),
+            completedHold: nextIdx >= totalStages,
+          };
+        });
+      }, 600);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (project.status === "completed" && pipelineAnim.stageIdx >= totalStages) {
+      const tHold = window.setTimeout(() => {
+        setPipelineAnim((cur) =>
+          cur && cur.projectId === project.id ? { ...cur, exiting: true } : cur
+        );
+      }, 450);
+      return () => window.clearTimeout(tHold);
+    }
+  }, [pipelineAnim, project, activePipelineStages]);
+
+  const showPipelineScreen = Boolean(
+    project &&
+      (project.status === "processing" ||
+        (pipelineAnim && pipelineAnim.projectId === project.id))
+  );
+  const animStage =
+    pipelineAnim && project && pipelineAnim.projectId === project.id
+      ? activePipelineStages[Math.min(pipelineAnim.stageIdx, activePipelineStages.length - 1)]
+      : null;
+  const animDone = Boolean(
+    pipelineAnim &&
+      project &&
+      pipelineAnim.projectId === project.id &&
+      (pipelineAnim.completedHold ||
+        pipelineAnim.exiting ||
+        pipelineAnim.stageIdx >= activePipelineStages.length)
+  );
 
   // Keep activeTabId valid whenever tabs change
   useEffect(() => {
@@ -423,12 +551,12 @@ export default function App() {
     setPlayheadMs(0);
   };
 
-  // Plus icon always spawns a brand-new Home tab
+  // Plus icon always spawns a brand-new Home tab at the top of the list
   const handleNewHomeTab = () => {
     stopAllAudio();
     setError(null);
     const nextTab = makeHomeTab();
-    setTabs((prev) => [...prev, nextTab]);
+    setTabs((prev) => [nextTab, ...prev]);
     setActiveTabId(nextTab.id);
     setPlayheadMs(0);
   };
@@ -451,7 +579,7 @@ export default function App() {
       return;
     }
     const nextTab: TabItem = { id: `proj_${projectId}`, kind: "project", projectId };
-    setTabs((prev) => [...prev, nextTab]);
+    setTabs((prev) => [nextTab, ...prev]);
     setActiveTabId(nextTab.id);
     setPlayheadMs(0);
   };
@@ -655,7 +783,7 @@ export default function App() {
             t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
           );
         }
-        return [...prev, { id: `proj_${proj.id}`, kind: "project", projectId: proj.id }];
+        return [{ id: `proj_${proj.id}`, kind: "project", projectId: proj.id }, ...prev];
       });
       if (targetTabId) setActiveTabId(targetTabId);
       setPlayheadMs(0);
@@ -686,7 +814,7 @@ export default function App() {
             t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
           );
         }
-        return [...prev, { id: `proj_${proj.id}`, kind: "project", projectId: proj.id }];
+        return [{ id: `proj_${proj.id}`, kind: "project", projectId: proj.id }, ...prev];
       });
       if (targetTabId) setActiveTabId(targetTabId);
       setPlayheadMs(0);
@@ -960,6 +1088,26 @@ export default function App() {
           />
         ) : !project ? (
           <div className="py-16 text-center text-sm text-[#A6A9C8]">{t("app.loadingProject")}</div>
+        ) : showPipelineScreen ? (
+          <div className="mx-auto max-w-5xl py-6">
+            <PipelineMap
+              project={project}
+              sttModel={activeSttModel}
+              translateModel={activeTranslateModel}
+              emotionEngine={activeEmotionEngine}
+              llmModel={activeLlmModel}
+              ttsModel={project.default_tts_model || ttsModel}
+              overrideStageKey={animDone ? "Muxing" : animStage?.key || null}
+              overrideStepLabel={animDone ? "Ready — opening studio..." : animStage?.label || null}
+              overridePct={
+                animDone
+                  ? 100
+                  : animStage?.pct ?? Math.max(4, project.progress_pct ?? 0)
+              }
+              allDone={animDone}
+              exiting={Boolean(pipelineAnim?.exiting)}
+            />
+          </div>
         ) : project.status !== "completed" ? (
           <UploadDropzone
             project={project}
@@ -969,7 +1117,7 @@ export default function App() {
             translateModel={activeTranslateModel}
             emotionEngine={activeEmotionEngine}
             llmModel={activeLlmModel}
-            ttsModel={project.status === "processing" ? project.default_tts_model || ttsModel : ttsModel}
+            ttsModel={ttsModel}
             uploading={uploading}
             uploadProgress={uploadProgress}
             onUpload={handleUpload}
@@ -977,7 +1125,11 @@ export default function App() {
             onStartDub={handleStartDub}
           />
         ) : (
-          <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-6">
+          <div
+            className={`grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-6 ${
+              studioRevealId === project.id ? "pipe-studio-enter" : ""
+            }`}
+          >
             <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
               <DualVideoPlayer
                 key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.default_tts_model ?? ""}`}
