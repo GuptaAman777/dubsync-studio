@@ -58,6 +58,7 @@ from backend.core.cleanup import (
 )
 from backend.core.job_runner import JobRunner, new_project_id
 from backend.core.media_engine import MediaEngineError, probe_video, trim_video_lossless
+from backend.core.url_import import UrlImportError, download_video_from_url
 from backend.core.security import (
     attach_session_cookie,
     decrypt_secret,
@@ -75,6 +76,7 @@ from backend.db.models import (
     AutoDubRequest,
     BugTicketRequest,
     ExportRequest,
+    FromUrlRequest,
     RedubRequest,
     SegmentUpdateRequest,
     TrimVideoRequest,
@@ -568,6 +570,93 @@ async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str
             ),
         )
         await db.commit()
+    return await _serialize_project(project_id, owner_id)
+
+
+@app.post("/api/projects/from-url")
+async def import_project_from_url(body: FromUrlRequest, request: Request) -> Dict[str, Any]:
+    """Download a single video from an http(s) URL via yt-dlp into the caller's session."""
+    owner_id = _owner_id(request)
+    settings = get_settings()
+    speaker = body.default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(body.target_language, "rehan_hi_social")
+    eff = await resolve_effective_settings(settings, owner_id)
+    try:
+        resolved_model = resolve_tts_model_for_speaker(
+            speaker,
+            target="beta",
+            model_override=body.default_tts_model or None,
+            beta_model=eff.sarvam_tts_beta_model,
+            baseline_model=eff.sarvam_tts_baseline_model,
+            enabled_models=eff.enabled_tts_models_list,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    project_id = new_project_id()
+    max_mb = settings.effective_max_upload_mb
+    max_dur_sec = settings.effective_max_duration_sec
+
+    try:
+        dl = await download_video_from_url(
+            body.url,
+            settings.uploads_dir,
+            project_id,
+            max_upload_mb=max_mb,
+            max_duration_sec=max_dur_sec,
+        )
+    except UrlImportError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+    video_path = Path(dl["path"])
+    try:
+        async with _FFMPEG_SEM:
+            meta = await probe_video(video_path)
+    except MediaEngineError as exc:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if max_dur_sec > 0 and meta["duration_ms"] > max_dur_sec * 1000:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Video is {meta['duration_ms'] / 1000.0:.1f}s — max allowed duration is "
+                f"{max_dur_sec}s{' on the hosted demo' if settings.public_demo_mode else ''}."
+            ),
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+    proj_title = (body.title or dl.get("title") or "Imported Video").strip()[:120]
+
+    async with open_db(settings.db_path) as db:
+        await db.execute(
+            """
+            INSERT INTO projects (
+                id, owner_id, title, original_video_path, duration_ms, width, height, fps,
+                audio_sample_rate, source_language, target_language, localization_style,
+                default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
+            """,
+            (
+                project_id,
+                owner_id,
+                proj_title,
+                str(video_path),
+                meta["duration_ms"],
+                meta["width"],
+                meta["height"],
+                meta["fps"],
+                meta["audio_sample_rate"],
+                body.source_language or "unknown",
+                body.target_language,
+                body.localization_style,
+                speaker,
+                resolved_model,
+                now,
+            ),
+        )
+        await db.commit()
+
     return await _serialize_project(project_id, owner_id)
 
 

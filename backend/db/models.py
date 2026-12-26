@@ -165,6 +165,16 @@ class AutoDubRequest(BaseModel):
     source_language: Optional[str] = None
 
 
+class FromUrlRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=2048)
+    title: Optional[str] = None
+    target_language: str = "hi-IN"
+    localization_style: str = "hinglish_creator"
+    default_speaker_id: str = ""
+    default_tts_model: str = ""
+    source_language: str = "unknown"
+
+
 class SegmentUpdateRequest(BaseModel):
     dub_text: Optional[str] = None
     emotion_label: Optional[str] = None

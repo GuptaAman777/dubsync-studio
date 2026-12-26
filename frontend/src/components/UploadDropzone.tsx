@@ -5,6 +5,7 @@ import {
   Clapperboard,
   Download,
   Film,
+  Link2,
   Loader2,
   Scissors,
   Trash2,
@@ -240,8 +241,10 @@ interface UploadDropzoneProps {
   uploadProgress?: UploadProgress | null;
   sampleVideo?: SampleVideoInfo | null;
   loadingSample?: boolean;
+  importingUrl?: boolean;
   onUpload: (file: File) => void;
   onUseSample?: () => void;
+  onImportUrl?: (url: string) => Promise<void> | void;
   onTrim?: (startMs: number, endMs: number) => Promise<void>;
   onStartDub: () => void;
   onOpenProject?: (id: string) => void;
@@ -276,8 +279,10 @@ export function UploadDropzone({
   uploadProgress = null,
   sampleVideo = null,
   loadingSample = false,
+  importingUrl = false,
   onUpload,
   onUseSample,
+  onImportUrl,
   onTrim,
   onStartDub,
   onOpenProject,
@@ -285,6 +290,8 @@ export function UploadDropzone({
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [importUrl, setImportUrl] = useState("");
+  const [urlError, setUrlError] = useState<string | null>(null);
   const [trimStartSec, setTrimStartSec] = useState(0);
   const [trimEndSec, setTrimEndSec] = useState(0);
   const [trimming, setTrimming] = useState(false);
@@ -377,6 +384,27 @@ export function UploadDropzone({
     if (uploading || project?.status === "processing") return;
     const file = e.dataTransfer.files?.[0];
     if (file) onUpload(file);
+  };
+
+  const handleUrlSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onImportUrl || importingUrl || uploading) return;
+    const trimmed = importUrl.trim();
+    if (!trimmed) {
+      setUrlError("Paste a video URL (https://...) first.");
+      return;
+    }
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setUrlError("URL must start with http:// or https://");
+      return;
+    }
+    setUrlError(null);
+    try {
+      await onImportUrl(trimmed);
+      setImportUrl("");
+    } catch (err) {
+      setUrlError(err instanceof Error ? err.message : "Failed to import video from URL.");
+    }
   };
 
   const handleApplyTrim = async () => {
@@ -612,6 +640,63 @@ export function UploadDropzone({
           </div>
         )}
       </div>
+
+      {!project && !uploading && onImportUrl && (
+        <form
+          onSubmit={handleUrlSubmit}
+          className="pixel-card mx-auto w-full max-w-3xl space-y-2.5 px-4 py-3.5 sm:px-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="dubsync-import-url"
+              className="font-pixel flex items-center gap-1.5 text-[9px] uppercase text-[#8196F8]"
+            >
+              <Link2 className="h-3.5 w-3.5 text-[#FFB053]" />
+              Or Import From Video URL
+            </label>
+            <span className="text-[10px] text-[#A6A9C8]">
+              YouTube · Instagram · X · TikTok · direct MP4 &amp; more (yt-dlp)
+            </span>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="dubsync-import-url"
+              type="url"
+              inputMode="url"
+              placeholder="https://www.youtube.com/watch?v=... or direct .mp4 URL"
+              value={importUrl}
+              disabled={importingUrl}
+              onChange={(e) => {
+                setImportUrl(e.target.value);
+                if (urlError) setUrlError(null);
+              }}
+              className="pixel-select flex-1 bg-[#0E0F26] px-3 py-2 text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/50 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={importingUrl || !importUrl.trim()}
+              className="pixel-btn-sec inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 py-2 text-xs font-semibold disabled:opacity-50"
+            >
+              {importingUrl ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFB053]" />
+                  <span>Importing...</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5 text-[#FFB053]" />
+                  <span>Import URL</span>
+                </>
+              )}
+            </button>
+          </div>
+          {urlError && (
+            <div className="rounded-[4px] border border-[#FF8A80] bg-[#2D1622] px-2.5 py-1.5 text-[11px] text-[#FF8A80]">
+              {urlError}
+            </div>
+          )}
+        </form>
+      )}
 
       {project && project.status === "uploaded" && (
         <div className="space-y-4">

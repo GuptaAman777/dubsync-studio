@@ -162,11 +162,22 @@ async def test_speaker_catalog_models_partition_and_flash_only_guard(
 
     # 1. Every catalog speaker has explicit models metadata & Tamil includes Suspense
     assert all("models" in sp and len(sp["models"]) > 0 for sp in cfg.SPEAKER_CATALOG)
-    assert all("pro" in sp["models"] for sp in cfg.SPEAKER_CATALOG)
     assert cfg.SPEAKER_BY_ID["aravind_ta_suspense"]["lang"] == "ta-IN"
     assert cfg.SPEAKER_BY_ID["aravind_ta_suspense"]["use_case"] == "Suspense"
 
-    # 2. Native vs cross-lingual partition checks
+    # 1b. All 39 Dec 23, 2026 bulbul:v4-flash-only voices are registered with exact counts & no guessed genders
+    assert len(cfg.FLASH_ONLY_SPEAKER_IDS) == 39
+    flash_only_entries = [sp for sp in cfg.SPEAKER_CATALOG if sp.get("models") == ["flash"]]
+    assert len(flash_only_entries) == 39
+    assert all("gender" not in sp for sp in flash_only_entries)
+    by_lang: dict[str, int] = {}
+    for sp in flash_only_entries:
+        by_lang[sp["lang"]] = by_lang.get(sp["lang"], 0) + 1
+    assert by_lang == {"od-IN": 12, "te-IN": 10, "kn-IN": 7, "ta-IN": 6, "ml-IN": 4}
+    assert cfg.is_flash_only_speaker("ipsita_or_customer") is True
+    assert cfg.is_flash_only_speaker("sreejith_ml_customer") is True
+
+    # 2. Native vs cross-lingual partition checks (Pro vs Flash)
     hi_part = cfg.partition_speakers_for_language("hi-IN")
     assert len(hi_part["native"]) >= 15
     assert all(s["lang"] == "hi-IN" for s in hi_part["native"])
@@ -175,13 +186,39 @@ async def test_speaker_catalog_models_partition_and_flash_only_guard(
     ta_part = cfg.partition_speakers_for_language("ta-IN")
     ta_ids = {s["id"] for s in ta_part["native"]}
     assert {"gokul_ta_narration", "aravind_ta_suspense"} <= ta_ids
-    assert len(ta_part["cross_lingual"]) == len(cfg.SPEAKER_CATALOG) - len(ta_part["native"])
+    assert len(ta_part["cross_lingual"]) == len(cfg.PRO_SPEAKER_IDS) - len(ta_part["native"])
 
-    od_part = cfg.partition_speakers_for_language("od-IN")
-    assert od_part["native"] == []
-    assert len(od_part["cross_lingual"]) == len(cfg.SPEAKER_CATALOG)
+    od_pro = cfg.partition_speakers_for_language("od-IN", model="pro")
+    assert od_pro["native"] == []
+    assert len(od_pro["cross_lingual"]) == len(cfg.PRO_SPEAKER_IDS)
+    od_flash = cfg.partition_speakers_for_language("od-IN", model="flash")
+    assert len(od_flash["native"]) == 12
+    ml_flash = cfg.partition_speakers_for_language("ml-IN", model="flash")
+    assert len(ml_flash["native"]) == 4
 
-    # 3. Simulate a Flash-only speaker in the registry and verify Pro rejects it cleanly
+    # 3. Verify real Flash-only speakers are rejected on Pro and accepted on Flash
+    settings = Settings(DATA_DIR=str(tmp_path / "data"), DRY_RUN=True)
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=0)
+    tts = SarvamTTSAdapter(cache, settings)
+
+    with pytest.raises(ValueError, match="Flash-only"):
+        await tts.synthesize_segment(
+            dub_text="ନମସ୍କାର",
+            language_code="od-IN",
+            speaker_id="ipsita_or_customer",
+            target="beta",
+        )
+    ck_or, wav_or, qa_or = await tts.synthesize_segment(
+        dub_text="ନମସ୍କାର",
+        language_code="od-IN",
+        speaker_id="ipsita_or_customer",
+        target="beta",
+        model_override="bulbul:v4-flash",
+    )
+    assert ck_or and wav_or.exists() and qa_or["model"] == "bulbul:v4-flash"
+
     fake_flash_id = "test_flash_only_voice"
     monkeypatch.setitem(
         cfg.SPEAKER_BY_ID,
@@ -196,12 +233,6 @@ async def test_speaker_catalog_models_partition_and_flash_only_guard(
     )
     assert cfg.is_flash_only_speaker(fake_flash_id) is True
     assert cfg.is_flash_only_speaker("rehan_hi_social") is False
-
-    settings = Settings(DATA_DIR=str(tmp_path / "data"), DRY_RUN=True)
-    settings.ensure_dirs()
-    await init_db(settings.db_path)
-    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=0)
-    tts = SarvamTTSAdapter(cache, settings)
 
     with pytest.raises(ValueError, match="Flash-only"):
         await tts.synthesize_segment(
@@ -1008,3 +1039,94 @@ async def test_saaras_batch_stt_lifecycle_and_key_isolation(
     before = len(seen_calls)
     res2 = await stt.transcribe_file_batch(wav, language_code="en-IN")
     assert res2["cache_hit"] is True and len(seen_calls) == before
+
+
+@pytest.mark.asyncio
+async def test_url_import_ssrf_guards_and_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+    import backend.main as main_mod
+    from backend.core.url_import import UrlImportError, validate_public_http_url
+
+    for blocked in (
+        "file:///etc/passwd",
+        "ftp://example.com/video.mp4",
+        "javascript:alert(1)",
+        "http://localhost/video.mp4",
+        "http://127.0.0.1:8000/video.mp4",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.5/internal.mp4",
+        "http://192.168.1.20/clip.mp4",
+        "http://[::1]/clip.mp4",
+        "http://[::ffff:127.0.0.1]/clip.mp4",
+        "https://user:pass@example.com/clip.mp4",
+        "http://service.internal/clip.mp4",
+    ):
+        with pytest.raises(UrlImportError):
+            validate_public_http_url(blocked, resolve_dns=False)
+
+    assert validate_public_http_url("https://93.184.216.34/sample.mp4", resolve_dns=False).startswith("https://")
+
+    monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
+    get_settings.cache_clear()
+    settings = get_settings()
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    sample = _make_sample_mp4(tmp_path / "remote_clip.mp4", duration_sec=4)
+
+    async def _fake_download(raw_url: str, output_dir: Path, file_stem: str, **kwargs):
+        validate_public_http_url(raw_url, resolve_dns=False)
+        dest = output_dir / f"{file_stem}.mp4"
+        shutil.copy2(sample, dest)
+        return {
+            "path": dest,
+            "title": "Mocked Remote Clip",
+            "source_url": raw_url,
+            "extractor": "MockGeneric",
+            "size_bytes": dest.stat().st_size,
+        }
+
+    monkeypatch.setattr(main_mod, "download_video_from_url", _fake_download)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        r_bad = await client.post(
+            "/api/projects/from-url",
+            json={"url": "http://127.0.0.1/secret.mp4", "target_language": "od-IN"},
+        )
+        assert r_bad.status_code == 400
+
+        r_ok = await client.post(
+            "/api/projects/from-url",
+            json={
+                "url": "https://93.184.216.34/clip.mp4",
+                "target_language": "od-IN",
+                "default_speaker_id": "ipsita_or_customer",
+                "default_tts_model": "bulbul:v4-flash",
+            },
+        )
+        assert r_ok.status_code == 200
+        proj = r_ok.json()
+        assert proj["title"] == "Mocked Remote Clip"
+        assert proj["target_language"] == "od-IN"
+        assert proj["default_speaker_id"] == "ipsita_or_customer"
+        assert proj["default_tts_model"] == "bulbul:v4-flash"
+        assert proj["status"] == "uploaded"
+
+        # Mismatched Flash-only voice + bulbul:v4-pro must fail cleanly with 400
+        r_mismatch = await client.post(
+            "/api/projects/from-url",
+            json={
+                "url": "https://93.184.216.34/clip.mp4",
+                "target_language": "od-IN",
+                "default_speaker_id": "ipsita_or_customer",
+                "default_tts_model": "bulbul:v4-pro",
+            },
+        )
+        assert r_mismatch.status_code == 400
+
+    get_settings.cache_clear()

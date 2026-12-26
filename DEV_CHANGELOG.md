@@ -10,7 +10,22 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Saaras v4 Batch API for `> 30 s` Audio (Zero Chunk-Edge Splits)
+### 39 New Dec 23, 2026 `bulbul:v4-flash` Regional Voices & `yt-dlp` URL Video Import
+- **`backend/config.py`**:
+  - Added all **39** verified Dec 23, 2026 `bulbul:v4-flash`-only regional voices from Sarvam's official OpenAPI 3.1 spec (`docs.sarvam.ai/openapi/apis.json`, `Sarvam_Model_API_TextToSpeechSpeaker`): **12 Odia** (`_or_`, mapped to `od-IN`), **10 Telugu** (`te-IN`), **7 Kannada** (`kn-IN`), **6 Tamil** (`ta-IN`), and **4 Malayalam** (`ml-IN`).
+  - Marked all 39 strictly as `models: ["flash"]` so `bulbul:v4-pro` rejects them before burning an API call, and omitted `gender` intentionally (never guessed — unverified in Sarvam OpenAPI/docs).
+  - Kept `DEFAULT_SPEAKER_BY_LANG["od-IN"]` / `["ml-IN"]` Pro-compatible so default Pro uploads omitting `default_speaker_id` stay valid; noted Dec 23 speaker-relative `pace=1.0` update.
+- **`backend/core/url_import.py`**, **`backend/db/models.py`**, **`backend/main.py`**:
+  - Installed `yt-dlp` (`2026.12.12`) strictly into the isolated `dubsync-studio-dev/.venv` (no changes to `requirements.txt`, `railway.json`, or `Dockerfile`).
+  - Added SSRF-hardened `validate_public_http_url()` + `download_video_from_url()` (allows only `http`/`https`, blocks embedded creds, `localhost`/`.local`/`.internal`, loopback/private/link-local/CGNAT/reserved/IPv4-mapped IPs both before and after extractor resolution; rejects playlists and live streams; enforces `max_upload_mb` via pre-check + progress hook + post-check and `max_video_duration_sec` via pre-check + `ffprobe`; cleans partial files on error).
+  - Added `FromUrlRequest` and `POST /api/projects/from-url` matching upload/sample session ownership and model validation rules.
+- **`frontend/src/api/client.ts`**, **`frontend/src/components/UploadDropzone.tsx`**, **`frontend/src/App.tsx`**:
+  - Added `api.importFromUrl()`, `handleImportUrl()` (turns active Home tab into the imported project tab), and a compact **Or Import From Video URL** strip under the dropzone (YouTube, Instagram, X, TikTok, direct MP4 & more via `yt-dlp`).
+  - Fixed `handleTargetLangChange()` so switching to `od-IN` or `ml-IN` automatically switches `ttsModel` to `bulbul:v4-flash` when selecting a Flash-only voice instead of leaving `bulbul:v4-pro` selected.
+- **`backend/tests/test_pipeline_mock.py`**:
+  - Updated speaker catalog assertions for the 39 Flash-only voices (exact language breakdown, no guessed genders, Pro rejection, Flash acceptance for `ipsita_or_customer` / `od-IN`) and added `test_url_import_ssrf_guards_and_endpoint()`.
+
+### `d67a845` — Saaras v4 Batch API for `> 30 s` Audio (Zero Chunk-Edge Splits)
 - **`backend/adapters/sarvam_stt.py`**:
   - Added `transcribe_file_batch()` implementing the official `/speech-to-text/job/v1` lifecycle (`POST` init -> `upload-files` -> HTTPS `PUT` with `x-ms-blob-type: BlockBlob` on Azure -> `start` -> poll `/status` -> `download-files` -> HTTPS `GET` JSON result without leaking API key), cached under `stt_batch` in `api_cache`.
   - Updated `transcribe_file()` to route live `> 30 s` clips through the single-pass Batch API so `saaras:v4` hears the entire video at once (eliminating 28 s chunk-edge artifacts like `for. film.` and `and then / This`), with automatic fallback to chunked REST on error.

@@ -111,6 +111,7 @@ export default function App() {
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [sampleVideo, setSampleVideo] = useState<SampleVideoInfo | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
+  const [importingUrl, setImportingUrl] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [seekMs, setSeekMs] = useState<number | null>(null);
@@ -690,8 +691,21 @@ export default function App() {
     const defaultSp = catalog?.default_speaker_by_lang[lang];
     if (matching.length > 0) {
       const validDefault = matching.find((sp) => sp.id === defaultSp);
-      setSpeakerId(validDefault ? validDefault.id : matching[0].id);
-      setTtsModel(preferredV4Model);
+      const chosen =
+        validDefault ??
+        matching.find((sp) => (sp.models ?? ["pro", "flash"]).includes("pro")) ??
+        matching[0];
+      const chosenModels = chosen.models ?? ["pro", "flash"];
+      const chosenModel =
+        chosenModels.includes("pro") && enabled.includes("bulbul:v4-pro")
+          ? "bulbul:v4-pro"
+          : chosenModels.includes("flash") && enabled.includes("bulbul:v4-flash")
+          ? "bulbul:v4-flash"
+          : chosenModels.includes("v3") && enabled.includes("bulbul:v3")
+          ? "bulbul:v3"
+          : preferredV4Model;
+      setSpeakerId(chosen.id);
+      setTtsModel(chosenModel);
     } else if (defaultSp && avail.some((sp) => sp.id === defaultSp)) {
       const spObj = avail.find((sp) => sp.id === defaultSp);
       setSpeakerId(defaultSp);
@@ -838,6 +852,38 @@ export default function App() {
       setError(e instanceof Error ? e.message : "Failed to load sample video");
     } finally {
       setLoadingSample(false);
+    }
+  };
+
+  const handleImportUrl = async (url: string) => {
+    const targetTabId = activeTabObj?.id;
+    setError(null);
+    setImportingUrl(true);
+    try {
+      const proj = await api.importFromUrl(url, {
+        target_language: targetLang,
+        localization_style: dubStyle,
+        default_speaker_id: speakerId,
+        default_tts_model: ttsModel,
+      });
+      setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
+      setTabs((prev) => {
+        if (targetTabId && prev.some((t) => t.id === targetTabId)) {
+          return prev.map((t) =>
+            t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
+          );
+        }
+        return [{ id: `proj_${proj.id}`, kind: "project", projectId: proj.id }, ...prev];
+      });
+      if (targetTabId) setActiveTabId(targetTabId);
+      setPlayheadMs(0);
+      await refreshMeta();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to import video from URL";
+      setError(msg);
+      throw e;
+    } finally {
+      setImportingUrl(false);
     }
   };
 
@@ -1085,8 +1131,10 @@ export default function App() {
             uploadProgress={uploadProgress}
             sampleVideo={sampleVideo}
             loadingSample={loadingSample}
+            importingUrl={importingUrl}
             onUpload={handleUpload}
             onUseSample={handleUseSampleVideo}
+            onImportUrl={handleImportUrl}
             onStartDub={handleStartDub}
             onOpenProject={handleOpenProject}
             onDeleteProject={(id) =>

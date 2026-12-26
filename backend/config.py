@@ -77,11 +77,14 @@ LOCALIZATION_STYLES: Dict[str, str] = {
     "regional_colloquial": "Authentic regional spoken idioms, natural rhythm, energetic delivery",
 }
 
-# Curated Pro-compatible speaker catalog from docs/bulbul_v4_pro.md
-# (Excludes the 39 Dec 2026 Flash-only voices that return 400 on bulbul:v4-pro;
-#  never invent Flash-only IDs — only mark voices verified as Flash-only if returned by Sarvam.)
-# Note: per docs/bulbul_v4_pro.md, every verified Pro voice ID also works on bulbul:v4-flash
-# and is multilingual per speaker when paired with an explicit `language_code`.
+# Curated Pro-compatible + Dec 23, 2026 Flash-only regional speaker catalog.
+# - Pro-compatible IDs from docs/bulbul_v4_pro.md work on both bulbul:v4-pro and bulbul:v4-flash.
+# - The 39 Dec 23, 2026 voices (12 Odia, 10 Telugu, 7 Kannada, 6 Tamil, 4 Malayalam) are
+#   strictly verified from docs.sarvam.ai/openapi/apis.json and marked models: ["flash"]
+#   because they are bulbul:v4-flash-only (return HTTP 400 on bulbul:v4-pro).
+# - Note: Odia speaker IDs use `_or_` while Sarvam TTS `language_code` is `od-IN`.
+# - Genders are omitted whenever unverified in Sarvam docs/OpenAPI (never guess).
+# - Dec 23, 2026 note: `pace=1.0` is now relative to each voice's natural speed.
 ALL_TTS_MODELS: Tuple[str, ...] = ("bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3")
 MODEL_ID_TO_KEY: Dict[str, str] = {
     "bulbul:v4-pro": "pro",
@@ -135,6 +138,51 @@ SPEAKER_CATALOG: List[Dict[str, Any]] = [
     {"id": "suchitra_kn_narration", "label": "Suchitra (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration", "models": ["pro", "flash"], "gender": "Female"},
 # Gender unverified in Sarvam docs for harpreet_pa_narration — omitted intentionally (never guess)
     {"id": "harpreet_pa_narration", "label": "Harpreet (Punjabi Narration)", "lang": "pa-IN", "use_case": "Narration", "models": ["pro", "flash"]},
+    # Dec 23, 2026 bulbul:v4-flash-only regional voices (39 total, verified from docs.sarvam.ai/openapi/apis.json)
+    # Odia (od-IN; speaker token is _or_) — 12 voices
+    {"id": "ashis_or_customer", "label": "Ashis (Odia Customer)", "lang": "od-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "barsha_or_stories", "label": "Barsha (Odia Stories)", "lang": "od-IN", "use_case": "Stories", "models": ["flash"]},
+    {"id": "debasish_or_narration", "label": "Debasish (Odia Narration)", "lang": "od-IN", "use_case": "Narration", "models": ["flash"]},
+    {"id": "ipsita_or_customer", "label": "Ipsita (Odia Customer)", "lang": "od-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "jyotirmayee_or_edtech", "label": "Jyotirmayee (Odia EdTech)", "lang": "od-IN", "use_case": "EdTech", "models": ["flash"]},
+    {"id": "manas_or_customer", "label": "Manas (Odia Customer)", "lang": "od-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "niranjan_or_companion", "label": "Niranjan (Odia Companion)", "lang": "od-IN", "use_case": "Companion", "models": ["flash"]},
+    {"id": "prasanta_or_documentary", "label": "Prasanta (Odia Documentary)", "lang": "od-IN", "use_case": "Documentary", "models": ["flash"]},
+    {"id": "rashmita_or_companion", "label": "Rashmita (Odia Companion)", "lang": "od-IN", "use_case": "Companion", "models": ["flash"]},
+    {"id": "snigdha_or_customer", "label": "Snigdha (Odia Customer)", "lang": "od-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "soumya_or_stories", "label": "Soumya (Odia Stories)", "lang": "od-IN", "use_case": "Stories", "models": ["flash"]},
+    {"id": "subhashree_or_customer", "label": "Subhashree (Odia Customer)", "lang": "od-IN", "use_case": "Customer", "models": ["flash"]},
+    # Malayalam (ml-IN) — 4 voices
+    {"id": "anagha_ml_companion", "label": "Anagha (Malayalam Companion)", "lang": "ml-IN", "use_case": "Companion", "models": ["flash"]},
+    {"id": "midhun_ml_companion", "label": "Midhun (Malayalam Companion)", "lang": "ml-IN", "use_case": "Companion", "models": ["flash"]},
+    {"id": "nimisha_ml_companion", "label": "Nimisha (Malayalam Companion)", "lang": "ml-IN", "use_case": "Companion", "models": ["flash"]},
+    {"id": "sreejith_ml_customer", "label": "Sreejith (Malayalam Customer)", "lang": "ml-IN", "use_case": "Customer", "models": ["flash"]},
+    # Telugu (te-IN) — 10 voices
+    {"id": "bindu_te_customer", "label": "Bindu (Telugu Customer)", "lang": "te-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "charan_te_companion", "label": "Charan (Telugu Companion)", "lang": "te-IN", "use_case": "Companion", "models": ["flash"]},
+    {"id": "chiranjeevi_te_stories", "label": "Chiranjeevi (Telugu Stories)", "lang": "te-IN", "use_case": "Stories", "models": ["flash"]},
+    {"id": "harika_te_stories_dramatic", "label": "Harika Dramatic (Telugu Stories)", "lang": "te-IN", "use_case": "Stories", "models": ["flash"]},
+    {"id": "lavanya_te_narration", "label": "Lavanya (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["flash"]},
+    {"id": "mounika_te_narration", "label": "Mounika (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["flash"]},
+    {"id": "raviteja_te_narration", "label": "Raviteja (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["flash"]},
+    {"id": "sravani_te_companion", "label": "Sravani (Telugu Companion)", "lang": "te-IN", "use_case": "Companion", "models": ["flash"]},
+    {"id": "srinath_te_customer", "label": "Srinath (Telugu Customer)", "lang": "te-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "venkat_te_narration", "label": "Venkat (Telugu Narration)", "lang": "te-IN", "use_case": "Narration", "models": ["flash"]},
+    # Kannada (kn-IN) — 7 voices
+    {"id": "darshan_kn_customer", "label": "Darshan (Kannada Customer)", "lang": "kn-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "hamsa_kn_narration", "label": "Hamsa (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration", "models": ["flash"]},
+    {"id": "manjunath_kn_ivr", "label": "Manjunath (Kannada IVR)", "lang": "kn-IN", "use_case": "IVR", "models": ["flash"]},
+    {"id": "prajwal_kn_narration", "label": "Prajwal (Kannada Narration)", "lang": "kn-IN", "use_case": "Narration", "models": ["flash"]},
+    {"id": "sahana_kn_customer", "label": "Sahana (Kannada Customer)", "lang": "kn-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "spoorthi_kn_customer", "label": "Spoorthi (Kannada Customer)", "lang": "kn-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "yashas_kn_sales", "label": "Yashas (Kannada Sales)", "lang": "kn-IN", "use_case": "Sales", "models": ["flash"]},
+    # Tamil (ta-IN) — 6 voices
+    {"id": "arun_ta_customer", "label": "Arun (Tamil Customer)", "lang": "ta-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "ilango_ta_customer", "label": "Ilango (Tamil Customer)", "lang": "ta-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "meenakshi_ta_narration", "label": "Meenakshi (Tamil Narration)", "lang": "ta-IN", "use_case": "Narration", "models": ["flash"]},
+    {"id": "nila_ta_customer", "label": "Nila (Tamil Customer)", "lang": "ta-IN", "use_case": "Customer", "models": ["flash"]},
+    {"id": "senthil_ta_documentary", "label": "Senthil (Tamil Documentary)", "lang": "ta-IN", "use_case": "Documentary", "models": ["flash"]},
+    {"id": "thenmozhi_ta_customer", "label": "Thenmozhi (Tamil Customer)", "lang": "ta-IN", "use_case": "Customer", "models": ["flash"]},
 ]
 
 # 37 verified classic Bulbul v3 named speakers from docs.sarvam.ai (multilingual across all 11 languages)
@@ -211,7 +259,7 @@ EXTRA_PRO_SPEAKER_IDS = {
     "shalini_hi_companion", "simran_en_therapist", "shubh_en_narration_gentle",
 }
 ALL_KNOWN_PRO_SPEAKERS = PRO_SPEAKER_IDS | EXTRA_PRO_SPEAKER_IDS
-ALL_KNOWN_SPEAKERS = ALL_KNOWN_PRO_SPEAKERS | set(V3_SPEAKER_IDS)
+ALL_KNOWN_SPEAKERS = ALL_KNOWN_PRO_SPEAKERS | FLASH_ONLY_SPEAKER_IDS | set(V3_SPEAKER_IDS)
 
 
 def parse_enabled_tts_models(raw: str | List[str] | None) -> List[str]:
@@ -353,6 +401,8 @@ DEFAULT_SPEAKER_BY_LANG: Dict[str, str] = {
     "kn-IN": "suchitra_kn_narration",
     "pa-IN": "harpreet_pa_narration",
     "gu-IN": "shubh_enhi_companion",
+    # Keep Pro-compatible defaults when callers omit speaker_id on bulbul:v4-pro uploads;
+    # native Odia/Malayalam Flash-only voices are selected automatically in the UI dropdown.
     "ml-IN": "aparna_en_companion",
     "od-IN": "shubh_enhi_companion",
 }
