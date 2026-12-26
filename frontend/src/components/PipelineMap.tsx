@@ -58,6 +58,16 @@ function resolveStageKey(stepText: string, pct: number): StageKey {
   return STAGE_ORDER[idx];
 }
 
+function parseSubProgress(stepText: string): { done: number; total: number; pct: number } | null {
+  const m = stepText.match(/(\d+)\s*\/\s*(\d+)\s*\((\d+)%\)/);
+  if (!m) return null;
+  const done = Number(m[1]);
+  const total = Number(m[2]);
+  const pct = Math.max(0, Math.min(100, Number(m[3])));
+  if (!Number.isFinite(total) || total <= 0) return null;
+  return { done, total, pct };
+}
+
 function shortenTts(ttsModel: string): string {
   if (ttsModel === "bulbul:v4-pro") return "v4-pro";
   if (ttsModel === "bulbul:v4-flash") return "v4-flash";
@@ -96,7 +106,9 @@ export function PipelineMap({
   const pct = isCompleted
     ? 100
     : Math.max(0, Math.min(100, overridePct ?? project?.progress_pct ?? 0));
-  const curStage = resolveStageKey(overrideStepLabel || overrideStageKey || project?.progress_step || "", pct);
+  const effectiveStepLabel = overrideStepLabel || overrideStageKey || project?.progress_step || "";
+  const curStage = resolveStageKey(effectiveStepLabel, pct);
+  const subProgress = isProcessing ? parseSubProgress(effectiveStepLabel) : null;
   const curIdx = STAGE_ORDER.indexOf(curStage);
 
   const hasTranslate = translateModel !== "sarvam-105b";
@@ -601,6 +613,13 @@ export function PipelineMap({
             const badgeBg = n.badge === "API" ? "#212862" : "#153230";
             const badgeFg = n.badge === "API" ? "#A8B8FF" : "#6FD39C";
 
+            const showNodePct =
+              isAct &&
+              subProgress !== null &&
+              ((n.id === "stt" && curStage === "Transcribing") ||
+                (n.id === "prism" && curStage === "Scoring") ||
+                (n.id === "tts" && curStage === "Dubbing"));
+
             return (
               <g key={n.id} opacity={isSkip ? 0.45 : 1}>
                 <title>{n.tooltip}</title>
@@ -647,6 +666,30 @@ export function PipelineMap({
                       strokeLinejoin="round"
                     />
                   </g>
+                ) : showNodePct && subProgress ? (
+                  <g>
+                    <rect
+                      x={n.x + n.w - 36}
+                      y={n.y + 5.5}
+                      width="29"
+                      height="12"
+                      rx="2"
+                      fill="#3A2318"
+                      stroke="#FFB053"
+                      strokeWidth="0.9"
+                    />
+                    <text
+                      x={n.x + n.w - 21.5}
+                      y={n.y + 14}
+                      textAnchor="middle"
+                      fill="#FFB053"
+                      fontSize="7.4"
+                      fontWeight="700"
+                      fontFamily="ui-monospace, SFMono-Regular, monospace"
+                    >
+                      {subProgress.pct}%
+                    </text>
+                  </g>
                 ) : isAct ? (
                   <circle
                     cx={n.x + n.w - 10}
@@ -684,14 +727,35 @@ export function PipelineMap({
 
                 <text
                   x={n.x + n.w / 2}
-                  y={n.y + n.h - 9}
+                  y={n.y + n.h - (showNodePct ? 11 : 9)}
                   textAnchor="middle"
                   fill={isAct ? "#FFB053" : isDone ? "#8FDDB2" : "#A6A9C8"}
                   fontSize="8"
                   fontFamily="ui-monospace, SFMono-Regular, monospace"
                 >
-                  {n.sub}
+                  {showNodePct && subProgress ? `${subProgress.done}/${subProgress.total} · ${n.sub}` : n.sub}
                 </text>
+
+                {showNodePct && subProgress && (
+                  <g>
+                    <rect
+                      x={n.x + 8}
+                      y={n.y + n.h - 6.5}
+                      width={n.w - 16}
+                      height="3"
+                      rx="1.5"
+                      fill="#0E0F26"
+                    />
+                    <rect
+                      x={n.x + 8}
+                      y={n.y + n.h - 6.5}
+                      width={Math.max(4, ((n.w - 16) * subProgress.pct) / 100)}
+                      height="3"
+                      rx="1.5"
+                      fill="#E96C2F"
+                    />
+                  </g>
+                )}
               </g>
             );
           })}

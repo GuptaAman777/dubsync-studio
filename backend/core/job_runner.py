@@ -140,10 +140,21 @@ class JobRunner:
                 await db.commit()
 
             # Step 2 + Step 3: Transcribe (Saaras) + Prosody DSP
-            current_step = f"Transcribing ({self.settings.sarvam_stt_model})"
+            stt_base = f"Transcribing ({self.settings.sarvam_stt_model})"
+            current_step = stt_base
             await self._set_progress(project_id, "processing", current_step, 30)
+
+            async def _on_stt_progress(done: int, total: int) -> None:
+                nonlocal current_step
+                if total <= 0:
+                    return
+                sub_pct = int(round((done / total) * 100))
+                overall = 30 + int(round((done / total) * 14))
+                current_step = f"{stt_base} — {done}/{total} ({sub_pct}%)"
+                await self._set_progress(project_id, "processing", current_step, overall)
+
             detected_lang, enriched = await self.pipeline.transcribe_and_analyze(
-                stt_wav, source_language=src_lang
+                stt_wav, source_language=src_lang, on_progress=_on_stt_progress
             )
             await self._set_progress(project_id, "processing", "Analyzing Prosody (DSP)", 46)
             if not enriched:
@@ -180,9 +191,20 @@ class JobRunner:
                 )
                 current_step = label
                 await self._set_progress(project_id, "processing", label, 58)
+
+                async def _on_prism_progress(done: int, total: int) -> None:
+                    nonlocal current_step
+                    if total <= 0:
+                        return
+                    sub_pct = int(round((done / total) * 100))
+                    overall = 58 + int(round((done / total) * 5))
+                    current_step = f"{label} — {done}/{total} ({sub_pct}%)"
+                    await self._set_progress(project_id, "processing", current_step, overall)
+
                 prism_res = await self.pipeline.classify_emotions(
                     enriched,
                     translated_by_id=translated_drafts or None,
+                    on_progress=_on_prism_progress,
                 )
                 if not prism_res.get("fallback"):
                     prism_scores_by_id = prism_res.get("scores_by_id") or {}
@@ -250,9 +272,22 @@ class JobRunner:
                 )
 
             # Step 5: Cached Expressive TTS
-            current_step = f"Dubbing ({tts_model})"
+            tts_base = f"Dubbing ({tts_model})"
+            current_step = tts_base
             await self._set_progress(project_id, "processing", current_step, 76)
-            synth_results = await self.pipeline.synthesize_batch(prepared, target_language=tgt_lang)
+
+            async def _on_tts_progress(done: int, total: int) -> None:
+                nonlocal current_step
+                if total <= 0:
+                    return
+                sub_pct = int(round((done / total) * 100))
+                overall = 76 + int(round((done / total) * 13))
+                current_step = f"{tts_base} — {done}/{total} ({sub_pct}%)"
+                await self._set_progress(project_id, "processing", current_step, overall)
+
+            synth_results = await self.pipeline.synthesize_batch(
+                prepared, target_language=tgt_lang, on_progress=_on_tts_progress
+            )
             synth_by_id = {sid: (ck, wp, qa) for sid, ck, wp, qa in synth_results}
 
             # Persist segments before final timeline alignment

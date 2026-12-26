@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from backend.adapters.base import post_multipart_raw
 from backend.adapters.mock_provider import mock_transcribe_words
@@ -184,6 +184,7 @@ class SarvamSTTAdapter:
         self,
         wav_path: Path,
         language_code: str = "unknown",
+        on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
         """Transcribe arbitrary-length WAV by chunking on silence boundaries if > 28s."""
         total_ms = await get_audio_duration_ms(wav_path)
@@ -196,7 +197,10 @@ class SarvamSTTAdapter:
             chunks = await split_audio_on_silence(
                 wav_path, Path(tmp), max_chunk_sec=SAARAS_REST_MAX_SEC
             )
-            for chunk_path, offset_ms in chunks:
+            total_chunks = len(chunks)
+            if on_progress and total_chunks > 0:
+                await on_progress(0, total_chunks)
+            for idx, (chunk_path, offset_ms) in enumerate(chunks, start=1):
                 res = await self.transcribe_chunk(
                     chunk_path, language_code=language_code, offset_ms=offset_ms
                 )
@@ -206,6 +210,8 @@ class SarvamSTTAdapter:
                 if detected_lang == "unknown" and res.get("language_code"):
                     detected_lang = str(res["language_code"])
                 all_words.extend(res.get("words") or [])
+                if on_progress:
+                    await on_progress(idx, total_chunks)
 
         full_transcript = " ".join(transcripts).strip()
         segments = group_words_into_segments(

@@ -279,6 +279,21 @@ export default function App() {
         pipelineAnim.exiting ||
         pipelineAnim.stageIdx >= activePipelineStages.length)
   );
+  const backendStageIdx = project
+    ? project.status === "completed"
+      ? activePipelineStages.length
+      : Math.max(
+          0,
+          activePipelineStages.findIndex((s) => (project.progress_step || "").startsWith(s.key))
+        )
+    : 0;
+  const animCaughtUp = Boolean(
+    pipelineAnim &&
+      project &&
+      project.status === "processing" &&
+      !animDone &&
+      pipelineAnim.stageIdx >= backendStageIdx
+  );
 
   // Keep activeTabId valid whenever tabs change
   useEffect(() => {
@@ -1095,10 +1110,18 @@ export default function App() {
               llmModel={activeLlmModel}
               ttsModel={project.default_tts_model || ttsModel}
               overrideStageKey={animDone ? "Muxing" : animStage?.key || null}
-              overrideStepLabel={animDone ? "Ready — opening studio..." : animStage?.label || null}
+              overrideStepLabel={
+                animDone
+                  ? "Ready — opening studio..."
+                  : animCaughtUp
+                  ? project.progress_step || animStage?.label || null
+                  : animStage?.label || null
+              }
               overridePct={
                 animDone
                   ? 100
+                  : animCaughtUp
+                  ? Math.max(animStage?.pct ?? 4, project.progress_pct ?? 0)
                   : animStage?.pct ?? Math.max(4, project.progress_pct ?? 0)
               }
               allDone={animDone}

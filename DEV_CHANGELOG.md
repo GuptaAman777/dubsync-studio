@@ -10,7 +10,15 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Exact Raw Clean Voice by Default (All Filters Opt-In Under Advanced Settings)
+### Live Sub-Step Progress Percentages on Slow Pipeline Stages
+- **`backend/adapters/sarvam_stt.py`**, **`backend/adapters/sarvam_prism.py`**, **`backend/core/segment_pipeline.py`**, **`backend/core/job_runner.py`**:
+  - Added optional `on_progress(done, total)` callbacks on `Saaras STT` chunk loops (`30% -> 49%`), `Sarvam Prism` batch loops (`58% -> 63%`), and `Bulbul TTS` segment synthesis (`76% -> 89%`).
+  - Progress text now reports exact counters and percentages (e.g., `Dubbing (bulbul:v4-pro) — 7/15 (47%)`).
+- **`frontend/src/App.tsx`**, **`frontend/src/components/PipelineMap.tsx`**:
+  - Passed real backend `progress_step` and `progress_pct` through once the paced animation catches up to the active step (instead of freezing at static stage %).
+  - Added an inline percentage badge (`47%`), counter (`7/15 · v4-pro`), and glowing mini progress bar directly inside active `Saaras STT`, `Sarvam Prism`, and `Bulbul TTS` nodes.
+
+### `38e72bc` — Exact Raw Clean Voice by Default (All Filters Opt-In Under Advanced Settings)
 - **`backend/core/media_engine.py`**: Added `_build_clean_passthrough_wav()` and gated all DSP (`trim_edge_silence_adaptive`, `compress_internal_pauses`, `rubberband`/`atempo`, RMS normalize, FIR EQ, loudness match, soft limiter, bed ducking, ghost-voice cut) behind `advanced_filters: bool = False`. Default (`False`) preserves Bulbul's native sample rate, fixes `np.rint(stereo * 32768.0)` rounding for `0 LSB` bit-exact PCM equality, and queues overflowing clean lines sequentially back-to-back instead of cutting mid-sentence (only fading `10 ms` if audio exceeds the video end). On `3423378becc0`: `14/15` segments verified `max_lsb_diff=0` (`seg[14]` runs `0.557 s` past `73.67 s` video end).
 - **`backend/db/models.py`**, **`backend/core/job_runner.py`**, **`backend/main.py`**: Defaulted `advanced_filters=False`, `original_duck_volume=0.0`, `eq_match_strength=0.0`, `vocal_suppress_bed=False`, `dynamic_ducking=False` on both auto-dub and `/export`.
 - **`frontend/src/components/LiveTonePanel.tsx`**, **`frontend/src/components/ExportModal.tsx`**, **`frontend/src/components/DualVideoPlayer.tsx`**, **`frontend/src/components/PipelineMap.tsx`**, **`frontend/src/types/index.ts`**, **`frontend/src/api/client.ts`**, **`frontend/src/App.tsx`**:

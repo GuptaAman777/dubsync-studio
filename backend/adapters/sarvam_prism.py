@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from backend.adapters.base import build_sanitized_json_curl, post_json_raw
 from backend.adapters.mock_provider import mock_prism_decisions
@@ -150,6 +150,7 @@ class SarvamPrismAdapter:
         segments: List[Dict[str, Any]],
         *,
         translated_by_id: Optional[Dict[str, str]] = None,
+        on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
         """
         Evaluate emotion tags, sound-cue gating, and delivery intensity for all segments
@@ -163,8 +164,12 @@ class SarvamPrismAdapter:
         endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}/v2/systemone"
         scores_by_id: Dict[str, Dict[str, Any]] = {}
         any_cache_hit = False
+        total_batches = (len(segments) + MAX_SEGMENTS_PER_PRISM_CALL - 1) // MAX_SEGMENTS_PER_PRISM_CALL
+        done_batches = 0
 
         try:
+            if on_progress and total_batches > 0:
+                await on_progress(0, total_batches)
             for start in range(0, len(segments), MAX_SEGMENTS_PER_PRISM_CALL):
                 chunk = segments[start : start + MAX_SEGMENTS_PER_PRISM_CALL]
                 ordinal_state: List[Dict[str, Any]] = []
@@ -196,6 +201,9 @@ class SarvamPrismAdapter:
                     )
                     answers = cached.response_body.get("answers") or {}
                     scores_by_id.update(self._parse_answers(answers, chunk, model))
+                    done_batches += 1
+                    if on_progress:
+                        await on_progress(done_batches, total_batches)
                     continue
 
                 if self.settings.dry_run:
@@ -222,6 +230,9 @@ class SarvamPrismAdapter:
                         product="prism", model=model, cache_hit=False, is_mock=True
                     )
                     scores_by_id.update(self._parse_answers(body.get("answers") or {}, chunk, model))
+                    done_batches += 1
+                    if on_progress:
+                        await on_progress(done_batches, total_batches)
                     continue
 
                 slot_id = await self.cache.reserve_live_slot(product="prism", model=model)
@@ -265,6 +276,9 @@ class SarvamPrismAdapter:
                     is_mock=False,
                 )
                 scores_by_id.update(self._parse_answers(stored["answers"], chunk, model))
+                done_batches += 1
+                if on_progress:
+                    await on_progress(done_batches, total_batches)
         except LiveBudgetExceededError:
             raise
         except Exception as exc:

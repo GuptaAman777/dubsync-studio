@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Tuple
 
 from backend.adapters.sarvam_llm import SarvamLLMAdapter
 from backend.adapters.sarvam_prism import SarvamPrismAdapter
@@ -51,9 +51,12 @@ class SegmentPipeline:
         self,
         stt_wav_path: Path,
         source_language: str = "unknown",
+        on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> Tuple[str, List[Dict[str, Any]]]:
         """Step 2 + Step 3: Saaras STT + zero-credit local DSP prosody extraction."""
-        stt_res = await self.stt.transcribe_file(stt_wav_path, language_code=source_language)
+        stt_res = await self.stt.transcribe_file(
+            stt_wav_path, language_code=source_language, on_progress=on_progress
+        )
         raw_segments = stt_res.get("segments") or []
         if not raw_segments:
             return stt_res.get("language_code") or source_language, []
@@ -87,11 +90,16 @@ class SegmentPipeline:
         segments: List[Dict[str, Any]],
         *,
         translated_by_id: Optional[Dict[str, str]] = None,
+        on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
         """Calibrated emotion & sound-cue classification via Sarvam Prism or zero-credit Local DSP."""
         if self.settings.sarvam_emotion_engine == "local_dsp":
+            if on_progress:
+                await on_progress(1, 1)
             return classify_emotions_local_dsp(segments)
-        return await self.prism.classify_segments(segments, translated_by_id=translated_by_id)
+        return await self.prism.classify_segments(
+            segments, translated_by_id=translated_by_id, on_progress=on_progress
+        )
 
     async def localize_segments(
         self,
@@ -150,12 +158,20 @@ class SegmentPipeline:
         segments: List[Dict[str, Any]],
         target_language: str,
         max_concurrency: Optional[int] = None,
+        on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> List[Tuple[str, str, Path, Dict[str, Any]]]:
         """Step 5 (batch): concurrency-capped synthesis across all video segments."""
         limit = max(1, max_concurrency or self.settings.tts_max_concurrency)
         sem = asyncio.Semaphore(limit)
+        total = len(segments)
+        completed = 0
+        progress_lock = asyncio.Lock()
+
+        if on_progress and total > 0:
+            await on_progress(0, total)
 
         async def _worker(seg: Dict[str, Any]) -> Tuple[str, str, Path, Dict[str, Any]]:
+            nonlocal completed
             async with sem:
                 dur = max(400, int(seg["end_ms"]) - int(seg["start_ms"]))
                 cache_key, wav_path, qa = await self.synthesize_one(
@@ -167,6 +183,11 @@ class SegmentPipeline:
                     model_override=seg.get("tts_model") or None,
                     target_duration_ms=dur,
                 )
+                if on_progress:
+                    async with progress_lock:
+                        completed += 1
+                        cur_done = completed
+                    await on_progress(cur_done, total)
                 return str(seg["id"]), cache_key, wav_path, qa
 
         return await asyncio.gather(*[_worker(s) for s in segments])
