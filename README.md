@@ -4,6 +4,8 @@
 
 **Live Demo (Hosted Live Key · Isolated Private Sessions):** https://dubsync-studio-production.up.railway.app
 
+**Checkpoint 2 Demo Video (1m 48s · Hindi narration with `bulbul:v4-pro` / `sunny_hi_reels`):** [▶️ Watch / Download `dubsync-studio-cp2-demo.mp4` (11.3 MB)](https://github.com/GuptaAman777/dubsync-studio/releases/download/checkpoint-2/dubsync-studio-cp2-demo.mp4) · [GitHub Release (`checkpoint-2`)](https://github.com/GuptaAman777/dubsync-studio/releases/tag/checkpoint-2)
+
 - Pre-configured server-side `SARVAM_API_KEY` (never exposed to the browser) with a `100`-call session cap, **`Max 50 MB · Max 120s`**, optional BYOK override, and automatic session wipe on close.
 - **1-click `Try Sample Video`** bundled right on the home screen (`Andrew Bond — Sample Test Reel`, `73.7s`, `13.5 MB`) — test immediately without uploading anything, or switch to **`DRY RUN`** in Settings for `0` credits.
 
