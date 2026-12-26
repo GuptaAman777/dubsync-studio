@@ -10,7 +10,10 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### 39 New Dec 23, 2026 `bulbul:v4-flash` Regional Voices & `yt-dlp` URL Video Import
+### `f0a4fee` — 39 New Dec 23, 2026 `bulbul:v4-flash` Regional Voices & `yt-dlp` URL Video Import
+- **Follow-up runtime fix (`.venv` shebangs)**:
+  - Fixed all 16 copied console-script shebangs in `dubsync-studio-dev/.venv/bin/*` (`uvicorn`, `pip`, `pytest`, `fastapi`, etc.) from `#!/home/guptaaman/Desktop/dubsync-studio/.venv/bin/python3` -> `#!/home/guptaaman/Desktop/dubsync-studio-dev/.venv/bin/python3`.
+  - Restarted the dev server via `.venv/bin/python3 -m uvicorn` so `POST /api/projects/from-url` loads `yt_dlp 2026.12.12` from the dev `.venv` instead of returning `503` (verified against `https://example.com/` -> `400 Unsupported URL` from `yt-dlp`).
 - **`backend/config.py`**:
   - Added all **39** verified Dec 23, 2026 `bulbul:v4-flash`-only regional voices from Sarvam's official OpenAPI 3.1 spec (`docs.sarvam.ai/openapi/apis.json`, `Sarvam_Model_API_TextToSpeechSpeaker`): **12 Odia** (`_or_`, mapped to `od-IN`), **10 Telugu** (`te-IN`), **7 Kannada** (`kn-IN`), **6 Tamil** (`ta-IN`), and **4 Malayalam** (`ml-IN`).
   - Marked all 39 strictly as `models: ["flash"]` so `bulbul:v4-pro` rejects them before burning an API call, and omitted `gender` intentionally (never guessed — unverified in Sarvam OpenAPI/docs).
