@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import type { SampleVideoInfo, UploadProgress } from "../api/client";
+import type { SampleVideoInfo, UploadProgress, UrlImportProgress } from "../api/client";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
 
@@ -242,6 +242,7 @@ interface UploadDropzoneProps {
   sampleVideo?: SampleVideoInfo | null;
   loadingSample?: boolean;
   importingUrl?: boolean;
+  urlProgress?: UrlImportProgress | null;
   onUpload: (file: File) => void;
   onUseSample?: () => void;
   onImportUrl?: (url: string) => Promise<void> | void;
@@ -280,6 +281,7 @@ export function UploadDropzone({
   sampleVideo = null,
   loadingSample = false,
   importingUrl = false,
+  urlProgress = null,
   onUpload,
   onUseSample,
   onImportUrl,
@@ -690,6 +692,53 @@ export function UploadDropzone({
               )}
             </button>
           </div>
+          {importingUrl && urlProgress && (
+            <div className="space-y-2 rounded-[6px] border-2 border-[#E96C2F] bg-[#0E0F26] p-3 text-left shadow-[3px_3px_0_#131313]">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="flex min-w-0 items-center gap-2 font-semibold text-[#F1F1F7]">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#FFB053]" />
+                  <span className="truncate">{urlProgress.label}</span>
+                </span>
+                <span className="font-pixel shrink-0 text-[10px] tabular-nums text-[#FFB053]">
+                  {Math.max(0, Math.min(100, Math.round(urlProgress.pct)))}%
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="URL video import progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(urlProgress.pct)}
+                className="h-3 w-full overflow-hidden rounded-[3px] border border-[#2A2D55] bg-[#181A3A]"
+              >
+                <div
+                  className="h-full bg-gradient-to-r from-[#E96C2F] to-[#FFB053] transition-[width] duration-150"
+                  style={{ width: `${Math.max(urlProgress.pct, 3)}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#A6A9C8]">
+                <span className="truncate">
+                  {urlProgress.title ? urlProgress.title : `Step: ${urlProgress.phase.toUpperCase()}`}
+                </span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {urlProgress.downloadedBytes !== undefined && urlProgress.downloadedBytes > 0 && (
+                    <span>
+                      {formatUploadBytes(urlProgress.downloadedBytes)}
+                      {urlProgress.totalBytes && urlProgress.totalBytes > 0
+                        ? ` / ${formatUploadBytes(urlProgress.totalBytes)}`
+                        : ""}
+                    </span>
+                  )}
+                  {urlProgress.speedBps !== undefined && urlProgress.speedBps > 0 && (
+                    <span className="text-[#6FD39C]">↓ {formatUploadSpeed(urlProgress.speedBps)}</span>
+                  )}
+                  {urlProgress.etaSec !== undefined &&
+                    urlProgress.etaSec !== null &&
+                    urlProgress.etaSec > 0 && <span>{formatEta(urlProgress.etaSec)}</span>}
+                </div>
+              </div>
+            </div>
+          )}
           {urlError && (
             <div className="rounded-[4px] border border-[#FF8A80] bg-[#2D1622] px-2.5 py-1.5 text-[11px] text-[#FF8A80]">
               {urlError}

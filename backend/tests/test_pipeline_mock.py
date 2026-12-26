@@ -1080,6 +1080,12 @@ async def test_url_import_ssrf_guards_and_endpoint(
 
     async def _fake_download(raw_url: str, output_dir: Path, file_stem: str, **kwargs):
         validate_public_http_url(raw_url, resolve_dns=False)
+        cb = kwargs.get("on_progress")
+        if cb:
+            cb({"phase": "validating", "label": "Checking URL safety...", "pct": 3})
+            cb({"phase": "metadata", "label": "Fetching video metadata...", "pct": 8})
+            cb({"phase": "downloading", "label": "Downloading video...", "pct": 55, "downloaded_bytes": 550, "total_bytes": 1000, "speed_bps": 250000.0, "eta_sec": 1})
+            cb({"phase": "merging", "label": "Merging video & audio (FFmpeg)...", "pct": 92})
         dest = output_dir / f"{file_stem}.mp4"
         shutil.copy2(sample, dest)
         return {
@@ -1116,6 +1122,40 @@ async def test_url_import_ssrf_guards_and_endpoint(
         assert proj["default_speaker_id"] == "ipsita_or_customer"
         assert proj["default_tts_model"] == "bulbul:v4-flash"
         assert proj["status"] == "uploaded"
+
+        # SSE progress stream returns ordered events and finishes with the created project
+        import json as _json
+        r_stream = await client.post(
+            "/api/projects/from-url/stream",
+            json={
+                "url": "https://93.184.216.34/clip.mp4",
+                "target_language": "od-IN",
+                "default_speaker_id": "ipsita_or_customer",
+                "default_tts_model": "bulbul:v4-flash",
+            },
+        )
+        assert r_stream.status_code == 200
+        assert "text/event-stream" in r_stream.headers.get("content-type", "")
+        events = [
+            _json.loads(line[5:].strip())
+            for line in r_stream.text.splitlines()
+            if line.startswith("data:")
+        ]
+        phases = [e["phase"] for e in events]
+        assert "validating" in phases and "downloading" in phases and "probing" in phases
+        assert phases[-1] == "done" and events[-1]["project"]["title"] == "Mocked Remote Clip"
+
+        # SSRF failure over SSE returns an error event cleanly
+        r_stream_bad = await client.post(
+            "/api/projects/from-url/stream",
+            json={"url": "http://127.0.0.1/secret.mp4", "target_language": "od-IN"},
+        )
+        bad_events = [
+            _json.loads(line[5:].strip())
+            for line in r_stream_bad.text.splitlines()
+            if line.startswith("data:")
+        ]
+        assert bad_events and bad_events[-1]["phase"] == "error"
 
         # Mismatched Flash-only voice + bulbul:v4-pro must fail cleanly with 400
         r_mismatch = await client.post(

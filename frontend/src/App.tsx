@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
-import { ApiError, api, type SampleVideoInfo, type UploadProgress } from "./api/client";
+import { ApiError, api, type SampleVideoInfo, type UploadProgress, type UrlImportProgress } from "./api/client";
 import { useI18n } from "./i18n";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
 import { ContentStudioCard, type ContentStudioRunOptions } from "./components/ContentStudioCard";
@@ -112,6 +112,7 @@ export default function App() {
   const [sampleVideo, setSampleVideo] = useState<SampleVideoInfo | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
+  const [urlProgress, setUrlProgress] = useState<UrlImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [seekMs, setSeekMs] = useState<number | null>(null);
@@ -859,13 +860,18 @@ export default function App() {
     const targetTabId = activeTabObj?.id;
     setError(null);
     setImportingUrl(true);
+    setUrlProgress({ phase: "validating", label: "Checking URL safety...", pct: 3 });
     try {
-      const proj = await api.importFromUrl(url, {
-        target_language: targetLang,
-        localization_style: dubStyle,
-        default_speaker_id: speakerId,
-        default_tts_model: ttsModel,
-      });
+      const proj = await api.importFromUrlStream(
+        url,
+        {
+          target_language: targetLang,
+          localization_style: dubStyle,
+          default_speaker_id: speakerId,
+          default_tts_model: ttsModel,
+        },
+        (progress) => setUrlProgress(progress)
+      );
       setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       setTabs((prev) => {
         if (targetTabId && prev.some((t) => t.id === targetTabId)) {
@@ -884,6 +890,7 @@ export default function App() {
       throw e;
     } finally {
       setImportingUrl(false);
+      setUrlProgress(null);
     }
   };
 
@@ -1132,6 +1139,7 @@ export default function App() {
             sampleVideo={sampleVideo}
             loadingSample={loadingSample}
             importingUrl={importingUrl}
+            urlProgress={urlProgress}
             onUpload={handleUpload}
             onUseSample={handleUseSampleVideo}
             onImportUrl={handleImportUrl}

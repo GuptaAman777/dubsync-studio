@@ -607,6 +607,29 @@ async def import_project_from_url(body: FromUrlRequest, request: Request) -> Dic
     except UrlImportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
+    return await _save_imported_url_project(
+        project_id=project_id,
+        owner_id=owner_id,
+        settings=settings,
+        dl=dl,
+        body=body,
+        speaker=speaker,
+        resolved_model=resolved_model,
+        max_dur_sec=max_dur_sec,
+    )
+
+
+async def _save_imported_url_project(
+    *,
+    project_id: str,
+    owner_id: str,
+    settings: Any,
+    dl: Dict[str, Any],
+    body: FromUrlRequest,
+    speaker: str,
+    resolved_model: str,
+    max_dur_sec: int,
+) -> Dict[str, Any]:
     video_path = Path(dl["path"])
     try:
         async with _FFMPEG_SEM:
@@ -658,6 +681,92 @@ async def import_project_from_url(body: FromUrlRequest, request: Request) -> Dic
         await db.commit()
 
     return await _serialize_project(project_id, owner_id)
+
+
+@app.post("/api/projects/from-url/stream")
+async def import_project_from_url_stream(body: FromUrlRequest, request: Request) -> StreamingResponse:
+    """Download a video URL via yt-dlp and stream real-time SSE progress events."""
+    owner_id = _owner_id(request)
+    settings = get_settings()
+    speaker = body.default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(body.target_language, "rehan_hi_social")
+    eff = await resolve_effective_settings(settings, owner_id)
+    try:
+        resolved_model = resolve_tts_model_for_speaker(
+            speaker,
+            target="beta",
+            model_override=body.default_tts_model or None,
+            beta_model=eff.sarvam_tts_beta_model,
+            baseline_model=eff.sarvam_tts_baseline_model,
+            enabled_models=eff.enabled_tts_models_list,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    project_id = new_project_id()
+    max_mb = settings.effective_max_upload_mb
+    max_dur_sec = settings.effective_max_duration_sec
+
+    def _sse(payload: Dict[str, Any]) -> str:
+        return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    async def _event_gen() -> AsyncIterator[str]:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[Dict[str, Any]] = asyncio.Queue()
+        done_sentinel = object()
+
+        def _push(ev: Dict[str, Any]) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, ev)
+
+        async def _worker() -> None:
+            try:
+                dl = await download_video_from_url(
+                    body.url,
+                    settings.uploads_dir,
+                    project_id,
+                    max_upload_mb=max_mb,
+                    max_duration_sec=max_dur_sec,
+                    on_progress=_push,
+                )
+                _push({"phase": "probing", "label": "Checking video & audio streams...", "pct": 96})
+                proj = await _save_imported_url_project(
+                    project_id=project_id,
+                    owner_id=owner_id,
+                    settings=settings,
+                    dl=dl,
+                    body=body,
+                    speaker=speaker,
+                    resolved_model=resolved_model,
+                    max_dur_sec=max_dur_sec,
+                )
+                _push({"phase": "done", "label": "Ready!", "pct": 100, "project": proj})
+            except UrlImportError as exc:
+                _push({"phase": "error", "label": "Import failed", "pct": 0, "detail": str(exc), "status_code": exc.status_code})
+            except HTTPException as exc:
+                _push({"phase": "error", "label": "Import failed", "pct": 0, "detail": str(exc.detail), "status_code": exc.status_code})
+            except Exception as exc:
+                _push({"phase": "error", "label": "Import failed", "pct": 0, "detail": str(exc)[:300], "status_code": 500})
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, {"__done__": done_sentinel})
+
+        task = asyncio.create_task(_worker())
+        try:
+            while True:
+                ev = await queue.get()
+                if "__done__" in ev:
+                    break
+                yield _sse(ev)
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        _event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.post("/api/projects/upload")

@@ -58,6 +58,17 @@ export interface UploadProgress {
   finalizing: boolean;
 }
 
+export interface UrlImportProgress {
+  phase: "validating" | "metadata" | "downloading" | "merging" | "probing" | "done" | "error";
+  label: string;
+  pct: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  speedBps?: number;
+  etaSec?: number | null;
+  title?: string;
+}
+
 function parseErrorBody(raw: string, status: number): string {
   let msg = raw.trim() || `HTTP ${status}`;
   if (raw.trim()) {
@@ -122,6 +133,85 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url, ...opts }),
     }),
+  importFromUrlStream: async (
+    url: string,
+    opts: {
+      target_language: string;
+      localization_style: string;
+      default_speaker_id: string;
+      default_tts_model?: string;
+      title?: string;
+    },
+    onProgress?: (progress: UrlImportProgress) => void
+  ): Promise<Project> => {
+    onProgress?.({ phase: "validating", label: "Checking URL safety...", pct: 3 });
+    const res = await fetch("/api/projects/from-url/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ url, ...opts }),
+    });
+    if (!res.ok) {
+      const raw = await res.text();
+      throw new ApiError(res.status, parseErrorBody(raw, res.status));
+    }
+    if (!res.body) {
+      throw new ApiError(0, "Streaming response body unavailable.");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let resultProject: Project | null = null;
+    let lastTitle: string | undefined;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop() ?? "";
+      for (const chunk of parts) {
+        const line = chunk
+          .split("\n")
+          .find((l) => l.startsWith("data:"));
+        if (!line) continue;
+        const rawJson = line.slice(5).trim();
+        if (!rawJson) continue;
+        let ev: Record<string, unknown>;
+        try {
+          ev = JSON.parse(rawJson) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        const phase = String(ev.phase || "downloading") as UrlImportProgress["phase"];
+        if (typeof ev.title === "string" && ev.title) lastTitle = ev.title;
+        if (phase === "error") {
+          const code = typeof ev.status_code === "number" ? ev.status_code : 400;
+          const detail = typeof ev.detail === "string" ? ev.detail : "Failed to import video from URL.";
+          throw new ApiError(code, detail);
+        }
+        onProgress?.({
+          phase,
+          label: typeof ev.label === "string" ? ev.label : "Importing...",
+          pct: typeof ev.pct === "number" ? ev.pct : 0,
+          downloadedBytes: typeof ev.downloaded_bytes === "number" ? ev.downloaded_bytes : undefined,
+          totalBytes: typeof ev.total_bytes === "number" ? ev.total_bytes : undefined,
+          speedBps: typeof ev.speed_bps === "number" ? ev.speed_bps : undefined,
+          etaSec: typeof ev.eta_sec === "number" ? ev.eta_sec : null,
+          title: lastTitle,
+        });
+        if (phase === "done" && ev.project && typeof ev.project === "object") {
+          resultProject = ev.project as Project;
+        }
+      }
+    }
+
+    if (!resultProject) {
+      throw new ApiError(0, "Import stream closed before returning a project.");
+    }
+    return resultProject;
+  },
   uploadVideo: (
     file: File,
     opts: {

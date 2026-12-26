@@ -10,6 +10,15 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
+### Live Progress Bar & Step Status for URL Video Import
+- **`backend/core/url_import.py`**, **`backend/main.py`**:
+  - Added optional `on_progress` callback to `download_video_from_url()` emitting real-time phase updates: `validating` (3%), `metadata` (8%), `downloading` (10%–88% mapped cleanly across single or separate video/audio streams with live `downloaded_bytes`, `total_bytes`, `speed_bps`, `eta_sec`, throttled to ~100 ms), `merging` (92%–95% via `yt-dlp` `postprocessor_hooks`), and `probing` (96%).
+  - Added `POST /api/projects/from-url/stream` (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`), sharing `_save_imported_url_project()` with `POST /api/projects/from-url`.
+- **`frontend/src/api/client.ts`**, **`frontend/src/components/UploadDropzone.tsx`**, **`frontend/src/App.tsx`**:
+  - Added `UrlImportProgress` and `api.importFromUrlStream()`, wired into `handleImportUrl()`.
+  - Rendered a live progress bar right below the URL input showing the active step label, `%`, video title / phase, `MB / MB`, `↓ MB/s`, and ETA.
+- **`backend/tests/test_pipeline_mock.py`**: Extended `test_url_import_ssrf_guards_and_endpoint()` to verify SSE event ordering (`validating` → `downloading` → `probing` → `done`) and SSRF `error` events.
+
 ### `f0a4fee` — 39 New Dec 23, 2026 `bulbul:v4-flash` Regional Voices & `yt-dlp` URL Video Import
 - **Follow-up runtime fix (`.venv` shebangs)**:
   - Fixed all 16 copied console-script shebangs in `dubsync-studio-dev/.venv/bin/*` (`uvicorn`, `pip`, `pytest`, `fastapi`, etc.) from `#!/home/guptaaman/Desktop/dubsync-studio/.venv/bin/python3` -> `#!/home/guptaaman/Desktop/dubsync-studio-dev/.venv/bin/python3`.

@@ -7,8 +7,9 @@ import ipaddress
 import logging
 import re
 import socket
+import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 from urllib.parse import urlsplit
 
 logger = logging.getLogger("dubsync.url_import")
@@ -165,6 +166,7 @@ def _download_sync(
     *,
     max_upload_mb: int = 0,
     max_duration_sec: int = 0,
+    on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     try:
         import yt_dlp  # type: ignore[import-untyped]
@@ -178,16 +180,114 @@ def _download_sync(
     max_bytes = max_upload_mb * 1024 * 1024 if max_upload_mb > 0 else 0
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    def _size_guard_hook(status: Dict[str, Any]) -> None:
-        if max_bytes <= 0:
+    def _emit(payload: Dict[str, Any]) -> None:
+        if on_progress is None:
             return
-        downloaded = status.get("downloaded_bytes") or 0
-        total = status.get("total_bytes") or status.get("total_bytes_estimate") or 0
-        if downloaded > max_bytes or (total > 0 and total > int(max_bytes * 1.1)):
+        try:
+            on_progress(payload)
+        except Exception:
+            pass
+
+    state: Dict[str, Any] = {
+        "stream_idx": 0,
+        "stream_total": 1,
+        "stream_labels": ["video"],
+        "last_emit": 0.0,
+        "last_file": None,
+        "max_pct": 8,
+    }
+
+    def _stream_bounds(idx: int, total: int) -> tuple[float, float]:
+        if total <= 1:
+            return (10.0, 88.0)
+        if idx == 0:
+            return (10.0, 72.0)
+        return (72.0, 88.0)
+
+    def _size_guard_hook(status: Dict[str, Any]) -> None:
+        downloaded = int(status.get("downloaded_bytes") or 0)
+        total = int(status.get("total_bytes") or status.get("total_bytes_estimate") or 0)
+        if max_bytes > 0 and (downloaded > max_bytes or (total > 0 and total > int(max_bytes * 1.1))):
             raise UrlImportError(
                 f"Remote video exceeds the {max_upload_mb} MB size limit.",
                 status_code=413,
             )
+
+        st = str(status.get("status") or "")
+        fname = status.get("filename")
+        if st == "downloading":
+            if state["last_file"] is None:
+                state["last_file"] = fname
+            elif fname and fname != state["last_file"]:
+                state["stream_idx"] = min(state["stream_idx"] + 1, max(0, state["stream_total"] - 1))
+                state["last_file"] = fname
+            now = time.monotonic()
+            if now - state["last_emit"] < 0.1 and not (total > 0 and downloaded >= total):
+                return
+            state["last_emit"] = now
+            frac = min(1.0, downloaded / total) if total > 0 else 0.0
+            lo, hi = _stream_bounds(state["stream_idx"], state["stream_total"])
+            pct = max(state["max_pct"], min(88, int(round(lo + frac * (hi - lo)))))
+            state["max_pct"] = pct
+            idx = state["stream_idx"]
+            s_total = state["stream_total"]
+            kind = state["stream_labels"][idx] if idx < len(state["stream_labels"]) else "stream"
+            label = (
+                f"Downloading {kind} ({idx + 1}/{s_total})..."
+                if s_total > 1
+                else "Downloading video..."
+            )
+            speed = status.get("speed")
+            eta = status.get("eta")
+            _emit(
+                {
+                    "phase": "downloading",
+                    "label": label,
+                    "pct": pct,
+                    "downloaded_bytes": downloaded,
+                    "total_bytes": total,
+                    "speed_bps": float(speed) if isinstance(speed, (int, float)) and speed > 0 else 0.0,
+                    "eta_sec": float(eta) if isinstance(eta, (int, float)) and eta >= 0 else None,
+                }
+            )
+        elif st == "finished":
+            lo, hi = _stream_bounds(state["stream_idx"], state["stream_total"])
+            pct = max(state["max_pct"], min(89, int(round(hi))))
+            state["max_pct"] = pct
+            idx = state["stream_idx"]
+            s_total = state["stream_total"]
+            kind = state["stream_labels"][idx] if idx < len(state["stream_labels"]) else "stream"
+            label = (
+                f"Finished {kind} ({idx + 1}/{s_total})..."
+                if s_total > 1
+                else "Download complete, preparing file..."
+            )
+            _emit(
+                {
+                    "phase": "downloading",
+                    "label": label,
+                    "pct": pct,
+                    "downloaded_bytes": downloaded or total,
+                    "total_bytes": total or downloaded,
+                    "speed_bps": 0.0,
+                    "eta_sec": 0.0,
+                }
+            )
+
+    def _postproc_hook(status: Dict[str, Any]) -> None:
+        st = str(status.get("status") or "")
+        pp = str(status.get("postprocessor") or "")
+        if st == "started":
+            state["max_pct"] = max(state["max_pct"], 92)
+            label = (
+                "Merging video & audio (FFmpeg)..."
+                if "Merg" in pp or "FFmpeg" in pp
+                else f"Processing file ({pp or 'FFmpeg'})..."
+            )
+            _emit({"phase": "merging", "label": label, "pct": state["max_pct"]})
+        elif st == "finished":
+            state["max_pct"] = max(state["max_pct"], 95)
+            _emit({"phase": "merging", "label": "Finalizing MP4 container...", "pct": state["max_pct"]})
 
     ydl_opts: Dict[str, Any] = {
         "noplaylist": True,
@@ -205,11 +305,13 @@ def _download_sync(
         ),
         "merge_output_format": "mp4",
         "progress_hooks": [_size_guard_hook],
+        "postprocessor_hooks": [_postproc_hook],
     }
     if max_bytes > 0:
         ydl_opts["max_filesize"] = max_bytes
 
     try:
+        _emit({"phase": "metadata", "label": "Fetching video metadata...", "pct": 8})
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(safe_url, download=False)
             if not isinstance(info, dict):
@@ -244,6 +346,33 @@ def _download_sync(
             # Re-validate extracted media URLs before downloading
             for stream_url in _extract_stream_urls(info):
                 validate_public_http_url(stream_url, resolve_dns=True)
+
+            req_fmts = info.get("requested_formats")
+            if isinstance(req_fmts, list) and len(req_fmts) >= 2:
+                state["stream_total"] = len(req_fmts)
+                labels: List[str] = []
+                for fmt in req_fmts:
+                    if not isinstance(fmt, dict):
+                        labels.append("stream")
+                    elif fmt.get("vcodec") and fmt.get("vcodec") != "none":
+                        labels.append("video stream")
+                    else:
+                        labels.append("audio stream")
+                state["stream_labels"] = labels
+            else:
+                state["stream_total"] = 1
+                state["stream_labels"] = ["video"]
+
+            clean_t = _clean_title(info.get("title"))
+            state["max_pct"] = 10
+            _emit(
+                {
+                    "phase": "downloading",
+                    "label": f"Starting download: {clean_t[:60]}",
+                    "pct": 10,
+                    "title": clean_t,
+                }
+            )
 
             ydl.download([safe_url])
     except UrlImportError:
@@ -298,8 +427,14 @@ async def download_video_from_url(
     max_upload_mb: int = 0,
     max_duration_sec: int = 0,
     timeout_sec: float = DEFAULT_URL_TIMEOUT_SEC,
+    on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Async wrapper around SSRF-validated yt-dlp download with a hard timeout."""
+    if on_progress is not None:
+        try:
+            on_progress({"phase": "validating", "label": "Checking URL safety...", "pct": 3})
+        except Exception:
+            pass
     safe_url = await asyncio.to_thread(validate_public_http_url, raw_url, resolve_dns=True)
     try:
         return await asyncio.wait_for(
@@ -310,6 +445,7 @@ async def download_video_from_url(
                 file_stem,
                 max_upload_mb=max_upload_mb,
                 max_duration_sec=max_duration_sec,
+                on_progress=on_progress,
             ),
             timeout=timeout_sec,
         )
