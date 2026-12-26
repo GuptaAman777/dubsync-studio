@@ -293,6 +293,7 @@ export const api = {
       eq_match_strength?: number;
       vocal_suppress_bed?: boolean;
       dynamic_ducking?: boolean;
+      advanced_filters?: boolean;
       skip_video_mux?: boolean;
     }
   ) =>

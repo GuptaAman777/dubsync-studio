@@ -81,6 +81,7 @@ async def test_ffmpeg_extract_align_srt_and_mux(tmp_path: Path) -> None:
         out_wav_path=master_wav,
         original_wav_path=orig_wav,
         original_duck_volume=0.1,
+        advanced_filters=True,
     )
     assert mix_qa["overlap_count"] == 0
     assert master_wav.exists()

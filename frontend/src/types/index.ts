@@ -174,6 +174,8 @@ export interface DubbingCostEstimate {
 }
 
 export interface MixQA {
+  advanced_filters?: boolean;
+  sample_rate?: number;
   overlap_count?: number;
   max_overlap_ms?: number;
   total_trimmed_ms?: number;

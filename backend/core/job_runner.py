@@ -307,8 +307,12 @@ class JobRunner:
             await self._set_progress(project_id, "processing", current_step, 90)
             await self.rebuild_and_export(
                 project_id,
-                original_duck_volume=float(proj.get("original_duck_volume") or 0.08),
+                original_duck_volume=0.0,
                 srt_mode="dub",
+                eq_match_strength=0.0,
+                vocal_suppress_bed=False,
+                dynamic_ducking=False,
+                advanced_filters=False,
             )
             await self._set_progress(project_id, "completed", "Ready", 100)
 
@@ -418,11 +422,12 @@ class JobRunner:
         self,
         project_id: str,
         *,
-        original_duck_volume: float = 0.08,
+        original_duck_volume: float = 0.0,
         srt_mode: str = "dub",
         eq_match_strength: float = 0.0,
-        vocal_suppress_bed: bool = True,
-        dynamic_ducking: bool = True,
+        vocal_suppress_bed: bool = False,
+        dynamic_ducking: bool = False,
+        advanced_filters: bool = False,
         skip_video_mux: bool = False,
     ) -> Dict[str, Any]:
         """Rebuild master dubbed WAV, lossless MP4 mux, and SRT purely from cached audio (0 credits!)."""
@@ -435,6 +440,7 @@ class JobRunner:
                 eq_match_strength=eq_match_strength,
                 vocal_suppress_bed=vocal_suppress_bed,
                 dynamic_ducking=dynamic_ducking,
+                advanced_filters=advanced_filters,
                 skip_video_mux=skip_video_mux,
             )
 
@@ -442,11 +448,12 @@ class JobRunner:
         self,
         project_id: str,
         *,
-        original_duck_volume: float = 0.08,
+        original_duck_volume: float = 0.0,
         srt_mode: str = "dub",
         eq_match_strength: float = 0.0,
-        vocal_suppress_bed: bool = True,
-        dynamic_ducking: bool = True,
+        vocal_suppress_bed: bool = False,
+        dynamic_ducking: bool = False,
+        advanced_filters: bool = False,
         skip_video_mux: bool = False,
     ) -> Dict[str, Any]:
         proj = await self._get_project(project_id)
@@ -499,6 +506,7 @@ class JobRunner:
             eq_match_strength=eq_match_strength,
             vocal_suppress_bed=vocal_suppress_bed,
             dynamic_ducking=dynamic_ducking,
+            advanced_filters=advanced_filters,
         )
         if not skip_video_mux:
             await mux_video_with_audio(Path(proj["original_video_path"]), master_wav, out_mp4)

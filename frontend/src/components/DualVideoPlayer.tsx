@@ -68,6 +68,7 @@ export function DualVideoPlayer({
   const dubTrackBase = project.dub_only_audio_url || project.dubbed_audio_url;
   const segSig = project.segments.map((s) => (s.beta_cache_key || "").slice(0, 8)).join("");
   const mixSig = [
+    project.mix_qa?.advanced_filters ? 1 : 0,
     project.mix_qa?.eq_match_strength ?? "",
     project.mix_qa?.vocal_suppress_bed ? 1 : 0,
     project.mix_qa?.dynamic_ducking ? 1 : 0,

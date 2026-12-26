@@ -1037,6 +1037,7 @@ async def rebuild_export(
             eq_match_strength=body.eq_match_strength,
             vocal_suppress_bed=body.vocal_suppress_bed,
             dynamic_ducking=body.dynamic_ducking,
+            advanced_filters=body.advanced_filters,
             skip_video_mux=body.skip_video_mux,
         )
     except KeyError as exc:

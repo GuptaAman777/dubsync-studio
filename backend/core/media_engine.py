@@ -413,7 +413,7 @@ def _normalize_segment_array(samples: np.ndarray, target_rms_dbfs: float = -16.5
 
 def _write_wav_stereo_int16(path: Path, stereo: np.ndarray, sample_rate: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    pcm = np.clip(stereo * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    pcm = np.clip(np.rint(stereo * 32768.0), -32768.0, 32767.0).astype(np.int16)
     tmp_path = path.with_name(f"{path.stem}.{uuid.uuid4().hex[:8]}.tmp.wav")
     try:
         with wave.open(str(tmp_path), "wb") as wf:
@@ -472,32 +472,193 @@ async def _resample_and_tempo_wav(
     return use_stretch
 
 
+async def _build_clean_passthrough_wav(
+    *,
+    sorted_segs: List[Dict[str, Any]],
+    video_duration_ms: int,
+    out_wav_path: Path,
+    dub_only_wav_path: Optional[Path],
+    fallback_sr: int,
+) -> Tuple[Path, List[Dict[str, Any]], Dict[str, Any]]:
+    """
+    Exact raw Bulbul voice passthrough (ZERO filters):
+    - No edge trimming
+    - No pause chopping
+    - No rubberband/atempo time-stretching or highpass
+    - No RMS normalization or loudness shift
+    - No FIR EQ or peak limiter
+    - No original audio bed / ghost-voice filter / ducking
+    """
+    loaded: List[Tuple[Dict[str, Any], Optional[np.ndarray], int]] = []
+    seen_srs: List[int] = []
+    for seg in sorted_segs:
+        ap = seg.get("audio_path")
+        if not ap or not Path(ap).exists():
+            loaded.append((seg, None, fallback_sr))
+            continue
+        mono, raw_sr = read_wav_mono_float32(Path(ap))
+        raw_sr = int(raw_sr or fallback_sr)
+        if mono.size > 0:
+            seen_srs.append(raw_sr)
+        loaded.append((seg, mono, raw_sr))
+
+    # Preserve Bulbul's native sample rate with zero resampling when segments match
+    unique_srs = sorted(set(seen_srs))
+    out_sr = unique_srs[0] if len(unique_srs) == 1 else fallback_sr
+    canvas_len = max(1, int(round(video_duration_ms * out_sr / 1000.0)))
+    voice_canvas = np.zeros(canvas_len, dtype=np.float32)
+
+    timing_updates: List[Dict[str, Any]] = []
+    overflow_count = 0
+    hard_faded_total = 0
+
+    with tempfile.TemporaryDirectory(prefix="dubsync_clean_") as tmp:
+        tmp_dir = Path(tmp)
+        cursor_idx = 0
+        for idx, (seg, mono, raw_sr) in enumerate(loaded):
+            seg_id = str(seg["id"])
+            if mono is None or mono.size == 0:
+                timing_updates.append(
+                    {
+                        "id": seg_id,
+                        "speed_factor_applied": 1.0,
+                        "timing_overflow_warning": False,
+                        "trimmed_ms": 0,
+                        "pause_compressed_ms": 0,
+                        "shift_ms": 0,
+                        "fit_ratio": 0.0,
+                        "recommended_max_words": 0,
+                        "overlap_prevented_ms": 0,
+                        "hard_faded_ms": 0,
+                    }
+                )
+                continue
+
+            if raw_sr != out_sr:
+                res_wav = tmp_dir / f"res_{idx:04d}.wav"
+                use_soxr = await has_soxr_resampler()
+                af = f"aresample={out_sr}:resampler=soxr:precision=28" if use_soxr else f"aresample={out_sr}"
+                rc, _, err = await _run_proc(
+                    "ffmpeg", "-y", "-i", str(seg["audio_path"]),
+                    "-filter:a", af,
+                    "-ac", "1", "-ar", str(out_sr), "-acodec", "pcm_s24le", str(res_wav),
+                )
+                if rc != 0:
+                    raise MediaEngineError(f"FFmpeg resample failed: {err.strip()}")
+                mono, _ = read_wav_mono_float32(res_wav)
+
+            # Place unmodified audio at its original start time, or right after the previous
+            # segment finishes if it ran long — so ZERO words get cut off and ZERO filters run!
+            start_ms = max(0, int(seg["start_ms"]))
+            end_ms = max(start_ms + 200, int(seg.get("end_ms") or (start_ms + 1000)))
+            desired_idx = max(0, min(canvas_len, int(round(start_ms * out_sr / 1000.0))))
+            insert_idx = max(desired_idx, cursor_idx)
+            shift_ms = int(round((insert_idx - desired_idx) / out_sr * 1000.0))
+
+            raw_len = mono.size
+            avail_len = max(0, canvas_len - insert_idx)
+            clip_len = min(raw_len, avail_len)
+            hard_faded_ms = 0
+            overflow = raw_len > avail_len
+            if clip_len > 0:
+                chunk = mono[:clip_len].astype(np.float32, copy=False)
+                if overflow:
+                    chunk = chunk.copy()
+                    fade_out = min(int(out_sr * 0.010), clip_len // 4)
+                    if fade_out > 1:
+                        chunk[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+                    hard_faded_ms = int(round((raw_len - clip_len) / out_sr * 1000.0))
+                    hard_faded_total += hard_faded_ms
+                    overflow_count += 1
+                voice_canvas[insert_idx : insert_idx + clip_len] = chunk
+                cursor_idx = insert_idx + clip_len
+
+            slot_ms = max(200, end_ms - start_ms)
+            raw_dur_ms = int(round(raw_len / out_sr * 1000.0))
+            timing_updates.append(
+                {
+                    "id": seg_id,
+                    "speed_factor_applied": 1.0,
+                    "timing_overflow_warning": overflow,
+                    "trimmed_ms": 0,
+                    "pause_compressed_ms": 0,
+                    "shift_ms": shift_ms,
+                    "fit_ratio": round(raw_dur_ms / float(slot_ms), 3),
+                    "recommended_max_words": 0,
+                    "overlap_prevented_ms": shift_ms,
+                    "hard_faded_ms": hard_faded_ms,
+                }
+            )
+
+    dub_stereo = np.stack([voice_canvas, voice_canvas], axis=1)
+    if dub_only_wav_path is not None:
+        _write_wav_stereo_int16(dub_only_wav_path, dub_stereo, out_sr)
+    _write_wav_stereo_int16(out_wav_path, dub_stereo, out_sr)
+
+    peak = float(np.max(np.abs(voice_canvas))) if voice_canvas.size else 0.0
+    rms = float(np.sqrt(np.mean(np.square(voice_canvas, dtype=np.float64)))) if voice_canvas.size else 0.0
+    qa_summary: Dict[str, Any] = {
+        "advanced_filters": False,
+        "sample_rate": out_sr,
+        "overlap_count": 0,
+        "max_overlap_ms": 0,
+        "total_trimmed_ms": 0,
+        "total_pause_compressed_ms": 0,
+        "total_hard_faded_ms": hard_faded_total,
+        "overflow_segments": overflow_count,
+        "master_rms_dbfs": round(-96.0 if rms <= 1e-8 else max(-96.0, 20.0 * math.log10(rms)), 2),
+        "master_peak_dbfs": round(-96.0 if peak <= 1e-8 else max(-96.0, 20.0 * math.log10(peak)), 2),
+        "rms_diff_vs_orig_db": None,
+        "spectral_rmse_vs_orig_db": None,
+        "eq_bands_db": {},
+        "loudness_gain_db": 0.0,
+        "eq_match_strength": 0.0,
+        "vocal_suppress_bed": False,
+        "dynamic_ducking": False,
+    }
+    logger.info(
+        "Clean passthrough mix built (0 filters): sr=%d peak=%.2fdB rms=%.2fdB overflow=%d",
+        out_sr,
+        qa_summary["master_peak_dbfs"],
+        qa_summary["master_rms_dbfs"],
+        overflow_count,
+    )
+    return out_wav_path, timing_updates, qa_summary
+
+
 async def build_master_dubbed_wav(
     *,
     segments: List[Dict[str, Any]],
     video_duration_ms: int,
     out_wav_path: Path,
     original_wav_path: Optional[Path] = None,
-    original_duck_volume: float = 0.08,
+    original_duck_volume: float = 0.0,
     master_sample_rate: int = 44100,
     dub_only_wav_path: Optional[Path] = None,
     eq_match_strength: float = DEFAULT_EQ_MATCH_STRENGTH,
-    vocal_suppress_bed: bool = True,
-    dynamic_ducking: bool = True,
+    vocal_suppress_bed: bool = False,
+    dynamic_ducking: bool = False,
     pause_compression: float = 0.48,
     min_gap_ms: int = DEFAULT_MIN_GAP_MS,
+    advanced_filters: bool = False,
 ) -> Tuple[Path, List[Dict[str, Any]], Dict[str, Any]]:
     """
-    Collision-free acoustic-matched master dubbing pipeline (0 extra API credits):
-    1. Adaptive edge-silence trim + proportional internal pause compression per segment.
-    2. Global elastic timeline scheduling (borrow adjacent silence, prevent ALL overlaps).
-    3. Formant-preserving `rubberband` time-stretching (fallback: `atempo`).
-    4. Active-speech-only LTAS linear-phase FIR EQ matching to the original creator's mic/room.
-    5. Speech-aware dynamic ducking + mid-band vocal suppression on the original bed
-       (removes source-language "ghost speech" leak while preserving ambience/music).
-    6. Active-speech RMS loudness matching + soft -1.5 dBTP peak limiting.
+    Build the dubbed master track.
+    - Default (`advanced_filters=False`): exact raw Bulbul voice passthrough (ZERO filters,
+      ZERO EQ, ZERO trimming, ZERO pause chopping, ZERO time-stretch, ZERO limiting, ZERO bed bleed).
+    - Opt-in (`advanced_filters=True`): advanced timeline fitting, optional FIR EQ, loudness
+      matching, peak limiting, ghost-voice suppression & dynamic bed ducking.
     """
     sorted_segs = sorted(segments, key=lambda s: int(s["start_ms"]))
+    if not advanced_filters:
+        return await _build_clean_passthrough_wav(
+            sorted_segs=sorted_segs,
+            video_duration_ms=video_duration_ms,
+            out_wav_path=out_wav_path,
+            dub_only_wav_path=dub_only_wav_path,
+            fallback_sr=master_sample_rate,
+        )
+
     canvas_len = max(1, int(round(video_duration_ms * master_sample_rate / 1000.0)))
     voice_canvas = np.zeros(canvas_len, dtype=np.float32)
 
@@ -700,6 +861,7 @@ async def build_master_dubbed_wav(
         sr=master_sample_rate,
         plans=plans,
     )
+    qa_summary["advanced_filters"] = True
     qa_summary["eq_bands_db"] = applied_eq_bands
     qa_summary["loudness_gain_db"] = loudness_gain_db
     qa_summary["eq_match_strength"] = round(float(eq_match_strength), 2)

@@ -174,9 +174,44 @@ async def test_build_master_dubbed_wav_collision_free_and_qa(tmp_path: Path) -> 
         original_wav_path=orig_wav,
         original_duck_volume=0.08,
         dub_only_wav_path=out_dub,
+        advanced_filters=True,
     )
     assert out_master.exists() and out_dub.exists()
     assert len(updates) == 2
     assert qa["overlap_count"] == 0
     assert qa["master_peak_dbfs"] <= -1.4
     assert qa["spectral_rmse_vs_orig_db"] is not None
+
+
+@pytest.mark.asyncio
+async def test_build_master_default_is_exact_raw_passthrough(tmp_path: Path) -> None:
+    sr = 44100
+    raw0 = _make_speech_like_signal(sr, 0.8, tilt="studio") * 0.6
+    s0 = _write_mono_wav(tmp_path / "raw0.wav", raw0, sr=sr)
+    out_master = tmp_path / "clean_master.wav"
+    out_dub = tmp_path / "clean_dub_only.wav"
+
+    _, updates, qa = await build_master_dubbed_wav(
+        segments=[{"id": "seg_0", "start_ms": 200, "end_ms": 900, "audio_path": str(s0)}],
+        video_duration_ms=2000,
+        out_wav_path=out_master,
+        dub_only_wav_path=out_dub,
+    )
+    assert qa["advanced_filters"] is False
+    assert qa["sample_rate"] == sr
+    assert qa["total_trimmed_ms"] == 0 and qa["total_pause_compressed_ms"] == 0
+    assert qa["loudness_gain_db"] == 0.0 and qa["eq_match_strength"] == 0.0
+    assert qa["vocal_suppress_bed"] is False and qa["dynamic_ducking"] is False
+    assert updates[0]["speed_factor_applied"] == 1.0
+
+    # Verify bit-exact PCM equality (within int16 rounding) against the raw segment
+    import wave as _wave
+    with _wave.open(str(s0), "rb") as wf:
+        raw_pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+    with _wave.open(str(out_dub), "rb") as wf:
+        out_ch = wf.getnchannels()
+        out_sr = wf.getframerate()
+        out_pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).reshape(-1, out_ch)[:, 0]
+    assert out_sr == sr
+    start_idx = int(round(0.2 * sr))
+    np.testing.assert_array_equal(out_pcm[start_idx : start_idx + raw_pcm.size], raw_pcm)

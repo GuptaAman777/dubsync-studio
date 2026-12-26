@@ -184,11 +184,12 @@ class RedubRequest(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    original_duck_volume: float = Field(default=0.08, ge=0.0, le=0.5)
+    original_duck_volume: float = Field(default=0.0, ge=0.0, le=0.5)
     srt_mode: Literal["dub", "bilingual"] = "dub"
     eq_match_strength: float = Field(default=0.0, ge=0.0, le=1.0)
-    vocal_suppress_bed: bool = True
-    dynamic_ducking: bool = True
+    vocal_suppress_bed: bool = False
+    dynamic_ducking: bool = False
+    advanced_filters: bool = False
     skip_video_mux: bool = False
 
 

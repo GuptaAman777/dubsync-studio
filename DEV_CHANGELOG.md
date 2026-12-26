@@ -10,7 +10,15 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Clean Generated Voice by Default & Residue Cleanup
+### Exact Raw Clean Voice by Default (All Filters Opt-In Under Advanced Settings)
+- **`backend/core/media_engine.py`**: Added `_build_clean_passthrough_wav()` and gated all DSP (`trim_edge_silence_adaptive`, `compress_internal_pauses`, `rubberband`/`atempo`, RMS normalize, FIR EQ, loudness match, soft limiter, bed ducking, ghost-voice cut) behind `advanced_filters: bool = False`. Default (`False`) preserves Bulbul's native sample rate, fixes `np.rint(stereo * 32768.0)` rounding for `0 LSB` bit-exact PCM equality, and queues overflowing clean lines sequentially back-to-back instead of cutting mid-sentence (only fading `10 ms` if audio exceeds the video end). On `3423378becc0`: `14/15` segments verified `max_lsb_diff=0` (`seg[14]` runs `0.557 s` past `73.67 s` video end).
+- **`backend/db/models.py`**, **`backend/core/job_runner.py`**, **`backend/main.py`**: Defaulted `advanced_filters=False`, `original_duck_volume=0.0`, `eq_match_strength=0.0`, `vocal_suppress_bed=False`, `dynamic_ducking=False` on both auto-dub and `/export`.
+- **`frontend/src/components/LiveTonePanel.tsx`**, **`frontend/src/components/ExportModal.tsx`**, **`frontend/src/components/DualVideoPlayer.tsx`**, **`frontend/src/components/PipelineMap.tsx`**, **`frontend/src/types/index.ts`**, **`frontend/src/api/client.ts`**, **`frontend/src/App.tsx`**:
+  - Default UI displays **`Exact Clean Voice`** (`RAW BULBUL · 0 FILTERS`) with all extra DSP controls hidden behind an opt-in **`Advanced Audio Processing`** toggle (default OFF).
+  - Updated `DualVideoPlayer` cache key (`mixSig`) and `PipelineMap` `Clean Voice` node label.
+- **`backend/tests/test_audio_master.py`**, **`backend/tests/test_media_engine.py`**: Passed `advanced_filters=True` on existing DSP tests and added `test_build_master_default_is_exact_raw_passthrough()` verifying bit-exact PCM equality.
+
+### `f471403` — Clean Generated Voice by Default & Residue Cleanup
 - **`backend/adapters/sarvam_tts.py`**, **`backend/db/models.py`**, **`backend/core/job_runner.py`**:
   - Upgraded TTS/master sample rate defaults from `22050 Hz` to `48000 Hz` (for 48 kHz sources) / `44100 Hz` (`24000 Hz` when streaming).
   - Changed default `eq_match_strength` from `0.90` to `0.0` (pure generated voice unless the user turns Tone Match on).

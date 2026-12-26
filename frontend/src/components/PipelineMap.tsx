@@ -240,10 +240,10 @@ export function PipelineMap({
       y: 240,
       w: 158,
       h: 54,
-      label: "Master Mix",
-      sub: "RMS + Limiter",
+      label: "Clean Voice",
+      sub: "0 filters · raw WAV",
       badge: "LOCAL",
-      tooltip: "Active-speech RMS matching, soft peak limiting & dynamic ducking.",
+      tooltip: "Exact unmodified Bulbul audio by default (optional DSP filters live under Advanced Settings).",
       status: muxSt,
     },
     {

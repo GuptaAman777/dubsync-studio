@@ -14,17 +14,19 @@ interface ExportModalProps {
       eq_match_strength: number;
       vocal_suppress_bed: boolean;
       dynamic_ducking: boolean;
+      advanced_filters: boolean;
     }
   ) => Promise<void>;
 }
 
 export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
   const { t } = useI18n();
-  const [duckVolume, setDuckVolume] = useState(project.original_duck_volume ?? 0.08);
+  const [advancedFilters, setAdvancedFilters] = useState(Boolean(project.mix_qa?.advanced_filters));
+  const [duckVolume, setDuckVolume] = useState(project.original_duck_volume ?? 0.0);
   const [srtMode, setSrtMode] = useState<"dub" | "bilingual">("dub");
   const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.0);
-  const [vocalSuppress, setVocalSuppress] = useState(project.mix_qa?.vocal_suppress_bed ?? true);
-  const [dynamicDuck, setDynamicDuck] = useState(project.mix_qa?.dynamic_ducking ?? true);
+  const [vocalSuppress, setVocalSuppress] = useState(Boolean(project.mix_qa?.vocal_suppress_bed));
+  const [dynamicDuck, setDynamicDuck] = useState(Boolean(project.mix_qa?.dynamic_ducking));
   const [building, setBuilding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -32,10 +34,11 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
     setBuilding(true);
     setErr(null);
     try {
-      await onRebuild(duckVolume, srtMode, {
-        eq_match_strength: eqMatch,
-        vocal_suppress_bed: vocalSuppress,
-        dynamic_ducking: dynamicDuck,
+      await onRebuild(advancedFilters ? duckVolume : 0.0, srtMode, {
+        advanced_filters: advancedFilters,
+        eq_match_strength: advancedFilters ? eqMatch : 0.0,
+        vocal_suppress_bed: advancedFilters ? vocalSuppress : false,
+        dynamic_ducking: advancedFilters ? dynamicDuck : false,
       });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to rebuild export.");
@@ -75,28 +78,6 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
           )}
 
           <div>
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#F1F1F7]">{t("export.ducking")}</span>
-              <span className="font-pixel text-sm tabular-nums text-[#E96C2F]">{Math.round(duckVolume * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              aria-label={t("export.ducking")}
-              min={0}
-              max={0.25}
-              step={0.01}
-              value={duckVolume}
-              onChange={(e) => setDuckVolume(Number(e.target.value))}
-              className="studio-range w-full"
-            />
-            <div className="mt-1.5 flex justify-between text-[10px] text-[#A6A9C8]">
-              <span>{t("export.duck0")}</span>
-              <span>{t("export.duck8")}</span>
-              <span>{t("export.duck25")}</span>
-            </div>
-          </div>
-
-          <div>
             <div className="mb-2 text-xs font-semibold text-[#F1F1F7]">{t("export.srtMode")}</div>
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -126,14 +107,14 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
             </div>
           </div>
 
-          {mixQa && (mixQa.overlap_count !== undefined || mixQa.spectral_rmse_vs_orig_db != null) && (
+          {mixQa && (
             <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-[#6FD39C]/50 bg-[#13262B] px-3 py-2 text-[10px]">
               <span className="font-pixel rounded-[3px] border border-[#6FD39C] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] text-[#6FD39C]">
-                {mixQa.overlap_count ?? 0} OVERLAPS
+                {mixQa.advanced_filters ? "FILTERS ON" : "0 FILTERS · RAW"}
               </span>
-              {mixQa.spectral_rmse_vs_orig_db != null && (
+              {mixQa.sample_rate != null && (
                 <span className="font-mono text-[#F1F1F7]">
-                  Mic Match: <strong className="text-[#6FD39C]">{mixQa.spectral_rmse_vs_orig_db.toFixed(2)} dB</strong>
+                  {(mixQa.sample_rate / 1000).toFixed(mixQa.sample_rate % 1000 === 0 ? 0 : 1)} kHz
                 </span>
               )}
               {mixQa.master_peak_dbfs != null && (
@@ -141,66 +122,99 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                   Peak: {mixQa.master_peak_dbfs.toFixed(1)} dB
                 </span>
               )}
-              {((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0 && (
-                <span className="font-mono text-[#FFB053]">
-                  Reclaimed {(((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) / 1000).toFixed(1)}s silence
-                </span>
-              )}
             </div>
           )}
 
-          {/* Acoustic Mastering (0 credits) */}
+          {/* Advanced Audio Processing (OFF by default — pure unmodified Bulbul voice!) */}
           <div className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-3.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-pixel text-[9px] uppercase text-[#8196F8]">
-                Acoustic Match (0 credits)
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-pixel text-[9px] uppercase text-[#6FD39C]">
+                {advancedFilters ? "Advanced Audio Processing" : "Exact Clean Voice (0 filters)"}
               </span>
-              <span className="font-mono text-xs font-bold tabular-nums text-[#6FD39C]">
-                {Math.round(eqMatch * 100)}%
-              </span>
-            </div>
-            <label className="block space-y-1">
-              <div className="flex justify-between text-[11px] text-[#A6A9C8]">
-                <span>Mic &amp; Room Tone Match (FIR EQ)</span>
-                <span className="font-mono text-[#F1F1F7]">{eqMatch === 0 ? "Off" : `${Math.round(eqMatch * 100)}%`}</span>
-              </div>
-              <input
-                type="range"
-                aria-label="Mic and Room Tone Match"
-                min={0}
-                max={1}
-                step={0.05}
-                value={eqMatch}
-                onChange={(e) => setEqMatch(Number(e.target.value))}
-                className="studio-range w-full"
-              />
-            </label>
-            <div className="grid gap-2 sm:grid-cols-2">
               <button
                 type="button"
-                aria-pressed={vocalSuppress}
-                onClick={() => setVocalSuppress((v) => !v)}
-                className={`rounded-[6px] border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
-                  vocalSuppress
-                    ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
-                    : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8]"
+                aria-pressed={advancedFilters}
+                onClick={() => setAdvancedFilters((v) => !v)}
+                className={`rounded-[6px] border px-2.5 py-1 text-[10px] font-semibold transition ${
+                  advancedFilters
+                    ? "border-[#FFB053] bg-[#3A2A12] text-[#FFB053]"
+                    : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] hover:border-[#8196F8] hover:text-[#F1F1F7]"
                 }`}
               >
-                {vocalSuppress ? "✓ " : ""}Cut Original Ghost Voice
-              </button>
-              <button
-                type="button"
-                aria-pressed={dynamicDuck}
-                onClick={() => setDynamicDuck((v) => !v)}
-                className={`rounded-[6px] border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
-                  dynamicDuck
-                    ? "border-[#8196F8] bg-[#1B224D] text-[#A8B8FF]"
-                    : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8]"
-                }`}
-              >
-                {dynamicDuck ? "✓ " : ""}Dynamic Speech Ducking
+                {advancedFilters ? "Advanced: ON" : "Advanced: OFF"}
               </button>
             </div>
+            {!advancedFilters ? (
+              <p className="text-[11px] text-[#A6A9C8]">
+                Exports unmodified generated Bulbul audio directly — zero EQ, trimming, time-stretch, limiting, or bed mixing.
+              </p>
+            ) : (
+              <>
+                <div>
+                  <div className="mb-2 flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#F1F1F7]">{t("export.ducking")}</span>
+                    <span className="font-pixel text-sm tabular-nums text-[#E96C2F]">{Math.round(duckVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label={t("export.ducking")}
+                    min={0}
+                    max={0.25}
+                    step={0.01}
+                    value={duckVolume}
+                    onChange={(e) => setDuckVolume(Number(e.target.value))}
+                    className="studio-range w-full"
+                  />
+                  <div className="mt-1.5 flex justify-between text-[10px] text-[#A6A9C8]">
+                    <span>{t("export.duck0")}</span>
+                    <span>{t("export.duck8")}</span>
+                    <span>{t("export.duck25")}</span>
+                  </div>
+                </div>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-[#A6A9C8]">
+                    <span>Mic &amp; Room Tone Match (FIR EQ)</span>
+                    <span className="font-mono text-[#F1F1F7]">{eqMatch === 0 ? "Off" : `${Math.round(eqMatch * 100)}%`}</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Mic and Room Tone Match"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={eqMatch}
+                    onChange={(e) => setEqMatch(Number(e.target.value))}
+                    className="studio-range w-full"
+                  />
+                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    aria-pressed={vocalSuppress}
+                    onClick={() => setVocalSuppress((v) => !v)}
+                    className={`rounded-[6px] border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
+                      vocalSuppress
+                        ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
+                        : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8]"
+                    }`}
+                  >
+                    {vocalSuppress ? "✓ " : ""}Cut Original Ghost Voice
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={dynamicDuck}
+                    onClick={() => setDynamicDuck((v) => !v)}
+                    className={`rounded-[6px] border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
+                      dynamicDuck
+                        ? "border-[#8196F8] bg-[#1B224D] text-[#A8B8FF]"
+                        : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8]"
+                    }`}
+                  >
+                    {dynamicDuck ? "✓ " : ""}Dynamic Speech Ducking
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           <button
