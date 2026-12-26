@@ -10,7 +10,11 @@ Clean copy of [dubsync-studio](file:///home/guptaaman/Desktop/dubsync-studio) (`
 
 ## 2026-12-26
 
-### Closed-Loop AI Self-Trim & Native Bulbul `pace` Auto-Fit (0 FFmpeg Filters)
+### Fix `RawHTTPResult.elapsed` Crash in AI Overflow Self-Trim
+- **`backend/adapters/sarvam_llm.py`**: Fixed `tighten_overflow_batch()` to read `raw.ttfa_ms`, `raw.total_latency_ms`, and `raw.repro_curl` (matching `localize_batch()`) instead of nonexistent `raw.elapsed`.
+- **`backend/tests/test_pipeline_mock.py`**: Added a live-mode `RawHTTPResult` regression check inside `test_ai_self_trim_and_native_pace_autofit()`.
+
+### `7c01477` — Closed-Loop AI Self-Trim & Native Bulbul `pace` Auto-Fit (0 FFmpeg Filters)
 - **Root cause (`cea430b6e07f`, *India vs China: 1962 War*)**: `sarvam-105b` was given an unrealistically tiny `1.85 w/s` budget (`310` words for `168.4 s`), ignored it and echoed `813` words (`2.62×` over budget), and Bulbul `pace` ignored slot duration (`~1.04`), yielding `286.0 s` of Hindi audio for a `175.3 s` video (drifting `+108.5 s` behind and dropping `seg[33]`–`seg[52]`).
 - **`backend/adapters/sarvam_llm.py`**, **`backend/core/segment_pipeline.py`**:
   - Calibrated `build_messages()` budgets to real Bulbul speaking rates (`2.85 w/s` / `14.5 chars/s` Indic, `3.1 w/s` / `18.0 chars/s` English) + `fast_narrator` flag (`>= 3.2 w/s`) and tightened Rule `3` so the LLM actively condenses verbose drafts instead of copying them.

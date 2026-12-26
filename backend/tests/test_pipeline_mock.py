@@ -1223,6 +1223,30 @@ async def test_ai_self_trim_and_native_pace_autofit(
     res2 = await llm.tighten_overflow_batch(items, target_language="hi-IN")
     assert res2["cache_hit"] is True
 
+    # 2b. Live-mode tighten_overflow_batch uses RawHTTPResult (ttfa_ms / total_latency_ms / repro_curl)
+    from backend.adapters.base import RawHTTPResult
+    live_settings = Settings(DATA_DIR=str(tmp_path / "live_data"), DRY_RUN=False, SARVAM_API_KEY="sk_fake", MAX_LIVE_API_CALLS=5)
+    live_settings.ensure_dirs()
+    await init_db(live_settings.db_path)
+    live_cache = RequestCache(live_settings.db_path, live_settings.cache_audio_dir, max_live_calls=5)
+    live_llm = SarvamLLMAdapter(live_cache, live_settings)
+
+    async def _fake_raw_call(endpoint, payload, model):
+        parsed_obj = {"segments": [{"id": "seg_000", "dub_text": "आबादी में भारत और चीन सबसे बड़े हैं।"}]}
+        raw_res = RawHTTPResult(
+            status_code=200,
+            headers={"x-request-id": "req_tighten_1"},
+            body_bytes=_json.dumps({"id": "chat_1", "choices": [{"message": {"content": _json.dumps(parsed_obj)}}]}).encode("utf-8"),
+            ttfa_ms=210.0,
+            total_latency_ms=420.0,
+            repro_curl="curl -X POST https://api.sarvam.ai/v2/chat/completions",
+        )
+        return raw_res, parsed_obj
+
+    monkeypatch.setattr(live_llm, "_call_llm_json", _fake_raw_call)
+    res_live = await live_llm.tighten_overflow_batch(items, target_language="hi-IN")
+    assert res_live["tightened_by_id"]["s0"] == "आबादी में भारत और चीन सबसे बड़े हैं।"
+
     # 3. Closed-loop _autofit_overflow_segments shortens dub_text & bumps native Bulbul pace (0 FFmpeg filters)
     def _write_tone(path: Path, dur_ms: int, sr: int = 24000) -> Path:
         n = int(round(dur_ms * sr / 1000.0))

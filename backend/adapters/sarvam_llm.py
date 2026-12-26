@@ -780,7 +780,7 @@ class SarvamLLMAdapter:
 
         body = raw.json()
         stored = {"segments": parsed.get("segments") or []}
-        req_id = raw.headers.get("x-request-id") or body.get("id")
+        req_id = (raw.headers or {}).get("x-request-id") or body.get("id")
         await self.cache.put(
             cache_key=cache_key,
             product="llm",
@@ -788,11 +788,11 @@ class SarvamLLMAdapter:
             endpoint=endpoint,
             request_json=req_payload,
             response_status=raw.status_code,
-            response_headers=dict(raw.headers),
+            response_headers=dict(raw.headers or {}),
             response_body=stored,
-            ttfa_ms=raw.elapsed.total_seconds() * 1000.0 if raw.elapsed else None,
-            total_latency_ms=raw.elapsed.total_seconds() * 1000.0 if raw.elapsed else None,
-            repro_curl=f"curl -X POST '{endpoint}' -H 'api-subscription-key: $SARVAM_API_KEY' -H 'Content-Type: application/json'",
+            ttfa_ms=raw.ttfa_ms,
+            total_latency_ms=raw.total_latency_ms,
+            repro_curl=raw.repro_curl,
             request_id=req_id,
             is_mock=False,
         )
