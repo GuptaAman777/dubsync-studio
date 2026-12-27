@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Bug, Check, FileDown, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { BugTicket, Segment, TelemetrySummary } from "../types";
@@ -26,6 +26,17 @@ export function BetaXRayDrawer({
   const { t } = useI18n();
   const [selectedSegId, setSelectedSegId] = useState<string>("");
   const [exported, setExported] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportErr, setExportErr] = useState<string | null>(null);
+  const exportedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (exportedTimerRef.current !== null) {
+        window.clearTimeout(exportedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -38,8 +49,6 @@ export function BetaXRayDrawer({
 
   if (!open) return null;
 
-  const [exporting, setExporting] = useState(false);
-  const [exportErr, setExportErr] = useState<string | null>(null);
   const activeSeg = segments.find((s) => s.id === selectedSegId) || segments[0] || null;
 
   const handleExport = async () => {
@@ -49,7 +58,13 @@ export function BetaXRayDrawer({
     try {
       await onExportFeedback();
       setExported(true);
-      setTimeout(() => setExported(false), 2500);
+      if (exportedTimerRef.current !== null) {
+        window.clearTimeout(exportedTimerRef.current);
+      }
+      exportedTimerRef.current = window.setTimeout(() => {
+        exportedTimerRef.current = null;
+        setExported(false);
+      }, 2500);
       const link = document.createElement("a");
       link.href = "/api/feedback/download";
       link.download = "FEEDBACK.md";

@@ -806,12 +806,15 @@ class SarvamLLMAdapter:
                 "messages": [*messages, {"role": "user", "content": retry_note}],
             }
             logger.warning("LLM echoed %d/%d untranslated lines for %s; retrying once.", bad_count, len(aligned_segs), target_language)
-            retry_raw, retry_parsed = await self._call_llm_json(endpoint, retry_payload, model)
-            retry_aligned = _extract_aligned(retry_parsed)
-            if retry_aligned is not None:
-                raw, aligned_segs = retry_raw, retry_aligned
-            else:
-                logger.warning("Untranslated retry broke segment bijection; keeping prior aligned output.")
+            try:
+                retry_raw, retry_parsed = await self._call_llm_json(endpoint, retry_payload, model)
+                retry_aligned = _extract_aligned(retry_parsed)
+                if retry_aligned is not None:
+                    raw, aligned_segs = retry_raw, retry_aligned
+                else:
+                    logger.warning("Untranslated retry broke segment bijection; keeping prior aligned output.")
+            except (LiveBudgetExceededError, json.JSONDecodeError, ValueError, RuntimeError) as exc:
+                logger.warning("Untranslated retry failed (%s); keeping prior aligned output.", exc)
 
         body = raw.json()
         use_tags = supports_emotion_tags(tts_model)

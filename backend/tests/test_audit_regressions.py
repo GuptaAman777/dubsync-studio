@@ -667,3 +667,361 @@ def test_llm_rejects_poisoned_cache_row_on_read(tmp_path: Path) -> None:
         assert [s["dub_text"] for s in res2["segments"]] == ["सही 0", "सही 1", "सही 2"]
 
     asyncio.run(_run())
+
+
+def test_advanced_filters_missing_audio_timestamps_and_float32_wav(tmp_path: Path) -> None:
+    async def _run() -> None:
+        sr = 44100
+        t = np.arange(int(sr * 0.5), dtype=np.float32) / sr
+        f32_wav = tmp_path / "seg_f32.wav"
+        write_wav_float32(f32_wav, (0.3 * np.sin(2 * math.pi * 440.0 * t)).astype(np.float32), sr)
+
+        out_wav = tmp_path / "master_adv.wav"
+        _, updates, qa = await build_master_dubbed_wav(
+            segments=[
+                {"id": "s_missing", "order_index": 0, "start_ms": 0, "end_ms": 1000, "audio_path": None},
+                {"id": "s_valid", "order_index": 1, "start_ms": 2500, "end_ms": 3500, "audio_path": str(f32_wav)},
+            ],
+            video_duration_ms=4000,
+            out_wav_path=out_wav,
+            master_sample_rate=sr,
+            advanced_filters=True,
+        )
+        by_id = {u["id"]: u for u in updates}
+        # Must keep s_missing's own start/end (0..1000), NOT leak s_valid's 2500..3500
+        assert by_id["s_missing"]["scheduled_start_ms"] == 0
+        assert by_id["s_missing"]["scheduled_end_ms"] == 1000
+        assert by_id["s_missing"]["missing_audio"] is True
+        assert out_wav.is_file()
+        assert qa["missing_audio_ids"] == ["s_missing"]
+
+    asyncio.run(_run())
+
+
+def test_trim_clears_stale_stems_previews_and_metadata(tmp_path: Path) -> None:
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=True)
+        await init_db(settings.db_path)
+        pid = "trimproj001"
+        orig_video = settings.uploads_dir / f"{pid}.mp4"
+        orig_video.write_bytes(b"\x00" * 128)
+        stems_dir = settings.uploads_dir / f"{pid}_stems"
+        stems_dir.mkdir(parents=True, exist_ok=True)
+        (stems_dir / "vocals.wav").write_bytes(b"RIFF" + b"\x00" * 60)
+        (stems_dir / "background.wav").write_bytes(b"RIFF" + b"\x00" * 60)
+        spk_preview = settings.uploads_dir / f"{pid}_spk_speaker_0.wav"
+        spk_preview.write_bytes(b"RIFF" + b"\x00" * 60)
+        dub_only = settings.exports_dir / f"{pid}_dub_only.wav"
+        dub_only.write_bytes(b"RIFF" + b"\x00" * 60)
+
+        async with open_db(settings.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO projects (
+                    id, owner_id, title, original_video_path, duration_ms, status,
+                    speaker_map_json, mix_qa_json, cs_job_id, cs_status, created_at
+                ) VALUES (?, 'legacy', 'TrimTest', ?, 5000, 'completed',
+                    '{"detected":[{"label":"speaker_0"}]}', '{"preserve_background_stems":true}',
+                    'cs-old', 'completed', '2026-12-27T00:00:00Z')
+                """,
+                (pid, str(orig_video)),
+            )
+            await db.commit()
+
+        async def _fake_trim(src: Path, dst: Path, start_ms: int, end_ms: int) -> Path:
+            dst.write_bytes(b"\x00" * 128)
+            return dst
+
+        async def _fake_probe(p: Path) -> dict:
+            return {"duration_ms": 2000, "width": 640, "height": 360, "fps": 30.0, "audio_sample_rate": 44100}
+
+        with (
+            patch("backend.main.get_settings", return_value=settings),
+            patch("backend.main.trim_video_lossless", side_effect=_fake_trim),
+            patch("backend.main.probe_video", side_effect=_fake_probe),
+        ):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+                r = await client.post(f"/api/projects/{pid}/trim", json={"start_ms": 500, "end_ms": 2500})
+                assert r.status_code == 200
+                data = r.json()
+                assert data["has_stems"] is False
+                assert data["detected_speakers"] == []
+                assert data["mix_qa"] == {}
+                assert data["cs_status"] == ""
+                assert data["cs_job_id"] is None
+
+        assert not stems_dir.exists()
+        assert not spk_preview.exists()
+        assert not dub_only.exists()
+
+    asyncio.run(_run())
+
+
+def test_cleanup_preserves_active_session_and_referenced_cache(tmp_path: Path) -> None:
+    from datetime import datetime, timedelta, timezone
+    from backend.core.cleanup import cleanup_expired_data
+
+    async def _run() -> None:
+        settings = Settings(
+            DATA_DIR=str(tmp_path / "data"),
+            DRY_RUN=True,
+            PUBLIC_DEMO_MODE=True,
+            SESSION_TTL_HOURS=1,
+            SARVAM_API_KEY="sk_test_fake",
+        )
+        settings.ensure_dirs()
+        await init_db(settings.db_path)
+
+        old_ts = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+        fresh_ts = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+        ref_wav = settings.cache_audio_dir / "ref_key.wav"
+        ref_wav.write_bytes(b"RIFF" + b"\x00" * 64)
+        orphan_wav = settings.cache_audio_dir / "orphan_key.wav"
+        orphan_wav.write_bytes(b"RIFF" + b"\x00" * 64)
+
+        async with open_db(settings.db_path) as db:
+            # Active user: old updated_at, fresh last_seen_at -> MUST survive
+            await db.execute(
+                "INSERT INTO user_sessions (owner_id, encrypted_api_key, dry_run, max_live_api_calls, last_seen_at, updated_at) "
+                "VALUES ('active_u', 'enc_key', 0, 25, ?, ?)",
+                (fresh_ts, old_ts),
+            )
+            # Stale user: old updated_at and old last_seen_at -> MUST be deleted
+            await db.execute(
+                "INSERT INTO user_sessions (owner_id, encrypted_api_key, dry_run, max_live_api_calls, last_seen_at, updated_at) "
+                "VALUES ('stale_u', 'enc_key', 0, 25, ?, ?)",
+                (old_ts, old_ts),
+            )
+            # Fresh project referencing an old api_cache audio row
+            await db.execute(
+                "INSERT INTO projects (id, owner_id, title, original_video_path, duration_ms, status, created_at) "
+                "VALUES ('fresh_p', 'active_u', 'Fresh', '/tmp/x.mp4', 2000, 'completed', ?)",
+                (fresh_ts,),
+            )
+            await db.execute(
+                "INSERT INTO segments (id, project_id, order_index, start_ms, end_ms, source_text, beta_cache_key) "
+                "VALUES ('seg_1', 'fresh_p', 0, 0, 1000, 'hi', 'ref_key')"
+            )
+            await db.execute(
+                "INSERT INTO api_cache (cache_key, owner_id, product, model, endpoint, request_json, audio_path, created_at) "
+                "VALUES ('ref_key', 'active_u', 'tts', 'bulbul:v4-pro', '/tts', '{}', ?, ?)",
+                (str(ref_wav), old_ts),
+            )
+            await db.execute(
+                "INSERT INTO api_cache (cache_key, owner_id, product, model, endpoint, request_json, audio_path, created_at) "
+                "VALUES ('orphan_key', 'stale_u', 'tts', 'bulbul:v4-pro', '/tts', '{}', ?, ?)",
+                (str(orphan_wav), old_ts),
+            )
+            await db.commit()
+
+        await cleanup_expired_data(settings)
+
+        async with open_db(settings.db_path) as db:
+            owners = {r[0] for r in await (await db.execute("SELECT owner_id FROM user_sessions")).fetchall()}
+            keys = {r[0] for r in await (await db.execute("SELECT cache_key FROM api_cache")).fetchall()}
+
+        assert "active_u" in owners
+        assert "stale_u" not in owners
+        assert "ref_key" in keys and ref_wav.is_file()
+        assert "orphan_key" not in keys and not orphan_wav.exists()
+
+    asyncio.run(_run())
+
+
+def test_tts_email_normalization_respects_pro_500_char_limit(tmp_path: Path) -> None:
+    from backend.config import PRO_MAX_CHARS
+
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=True)
+        await init_db(settings.db_path)
+        cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=10, owner_id="legacy")
+        tts = SarvamTTSAdapter(cache, settings)
+        long_prefix = "यह एक बहुत लंबा वाक्य है " * 19
+        text_with_email = f"{long_prefix} संपर्क करें support@example.co.in पर।"
+        assert len(text_with_email) > 450
+
+        _, _, qa = await tts.synthesize_segment(
+            dub_text=text_with_email,
+            language_code="hi-IN",
+            speaker_id="rehan_hi_social",
+            pro_params={"emotion_tag": "happy", "sound_tags": ["LAUGH"]},
+            target="beta",
+        )
+        sent_text = str(qa["raw_request"]["text"])
+        assert len(sent_text) <= PRO_MAX_CHARS
+
+    asyncio.run(_run())
+
+
+def test_validate_speaker_rejects_v4_and_extra_pro_on_v3() -> None:
+    from backend.config import resolve_tts_model_for_speaker, validate_speaker_for_model
+
+    with pytest.raises(ValueError, match="v4 persona"):
+        validate_speaker_for_model("chirag_hi_social", "bulbul:v3")
+    with pytest.raises(ValueError, match="v4 persona"):
+        validate_speaker_for_model("ashis_or_customer", "bulbul:v3")
+    with pytest.raises(ValueError, match="v4 persona"):
+        resolve_tts_model_for_speaker("chirag_hi_social", model_override="bulbul:v3")
+
+
+def test_patch_segment_validation_export_zero_duck_and_indic_filename(tmp_path: Path) -> None:
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=True)
+        await init_db(settings.db_path)
+        pid = "patchproj01"
+        vid = settings.uploads_dir / f"{pid}.mp4"
+        vid.write_bytes(b"\x00" * 64)
+        exp_mp4 = settings.exports_dir / f"{pid}_dubbed.mp4"
+        exp_mp4.write_bytes(b"\x00" * 64)
+
+        async with open_db(settings.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO projects (
+                    id, owner_id, title, original_video_path, exported_mp4_path, duration_ms,
+                    original_duck_volume, mix_qa_json, status, created_at
+                ) VALUES (?, 'legacy', 'हिंदी वीडियो', ?, ?, 3000, 0.0, '{"preserve_background_stems":true}', 'completed', '2026-12-27T00:00:00Z')
+                """,
+                (pid, str(vid), str(exp_mp4)),
+            )
+            await db.execute(
+                """
+                INSERT INTO segments (
+                    id, project_id, order_index, start_ms, end_ms, source_text, dub_text,
+                    speaker_id, tts_model, pro_params_json
+                ) VALUES ('seg_patch_1', ?, 0, 0, 1500, 'Hello', 'नमस्ते', 'rehan_hi_social', 'bulbul:v4-pro', '{}')
+                """,
+                (pid,),
+            )
+            await db.commit()
+
+        captured_duck: list[float] = []
+
+        async def _fake_rebuild(self, project_id: str, **kwargs):
+            captured_duck.append(float(kwargs["original_duck_volume"]))
+            return {}
+
+        with (
+            patch("backend.main.get_settings", return_value=settings),
+            patch.object(JobRunner, "rebuild_and_export", _fake_rebuild),
+        ):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+                # Invalid pro_params rejected with 400
+                r_bad = await client.patch("/api/segments/seg_patch_1", json={"pro_params": {"pace": 9.9}})
+                assert r_bad.status_code == 400
+
+                # Switching speaker to v3-only updates tts_model to bulbul:v3
+                r_ok = await client.patch("/api/segments/seg_patch_1", json={"speaker_id": "shubh"})
+                assert r_ok.status_code == 200
+                assert r_ok.json()["segments"][0]["tts_model"] == "bulbul:v3"
+
+                # Omitting original_duck_volume preserves explicit 0.0 even when preserve_background_stems=True
+                r_exp = await client.post(f"/api/projects/{pid}/export", json={"srt_mode": "dub"})
+                assert r_exp.status_code == 200
+                assert captured_duck == [0.0]
+
+                # Indic title with matras keeps combining marks in Content-Disposition filename
+                from urllib.parse import unquote
+
+                r_dl = await client.get(f"/api/projects/{pid}/export/mp4")
+                assert r_dl.status_code == 200
+                cd_decoded = unquote(r_dl.headers.get("content-disposition", ""))
+                assert "हिंदी" in cd_decoded
+                assert "वीडियो" in cd_decoded
+
+    asyncio.run(_run())
+
+
+def test_stt_chunked_clamps_boundary_timestamp_inversion(tmp_path: Path) -> None:
+    from backend.adapters.sarvam_stt import SarvamSTTAdapter
+
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=True)
+        await init_db(settings.db_path)
+        cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=10, owner_id="legacy")
+        stt = SarvamSTTAdapter(cache, settings)
+        wav = _make_sine_wav(tmp_path / "long.wav", sr=16000, dur_sec=1.0)
+
+        async def _fake_split(path: Path, out_dir: Path, max_chunk_sec: float = 28.0):
+            return [(wav, 0), (wav, 28000)]
+
+        async def _fake_chunk(chunk_path: Path, language_code: str = "unknown", mode: str = "transcribe", offset_ms: int = 0):
+            if offset_ms == 0:
+                return {
+                    "transcript": "First chunk ends late.",
+                    "language_code": "en-IN",
+                    "words": [
+                        {"text": "First", "start": 0.1, "end": 0.5},
+                        {"text": "ends", "start": 27.6, "end": 28.05},
+                        {"text": "late.", "start": 28.06, "end": 28.20},
+                    ],
+                    "cache_hit": False,
+                }
+            return {
+                "transcript": "Second chunk starts early.",
+                "language_code": "en-IN",
+                "words": [
+                    {"text": "Second", "start": 28.00, "end": 28.40},
+                    {"text": "early.", "start": 28.50, "end": 29.00},
+                ],
+                "cache_hit": False,
+            }
+
+        stt.transcribe_chunk = _fake_chunk  # type: ignore[method-assign]
+        with patch("backend.adapters.sarvam_stt.split_audio_on_silence", side_effect=_fake_split):
+            res = await stt.transcribe_file(wav, language_code="en-IN")
+        assert len(res["segments"]) >= 1
+        starts = [w["start"] for w in res["words"]]
+        assert starts == sorted(starts)
+
+    asyncio.run(_run())
+
+
+def test_delete_cancels_active_content_studio_task_and_releases_locks(tmp_path: Path) -> None:
+    from backend.adapters.sarvam_content_studio import _CS_SYNC_LOCKS
+    from backend.core.job_runner import _REBUILD_LOCKS
+    from backend.main import _ACTIVE_CS_TASKS
+
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=True)
+        await init_db(settings.db_path)
+        vid = settings.uploads_dir / "csdel.mp4"
+        vid.write_bytes(b"\x00" * 64)
+        async with open_db(settings.db_path) as db:
+            await db.execute(
+                "INSERT INTO projects (id, owner_id, title, original_video_path, duration_ms, status, cs_status, created_at) "
+                "VALUES ('csdel', 'legacy', 'CS Del', ?, 3000, 'completed', 'processing', '2026-12-27T00:00:00Z')",
+                (str(vid),),
+            )
+            await db.commit()
+
+        cs_cancelled = False
+
+        async def _cs_sleeper():
+            nonlocal cs_cancelled
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cs_cancelled = True
+                raise
+
+        _ACTIVE_CS_TASKS["csdel"] = asyncio.create_task(_cs_sleeper())
+        _REBUILD_LOCKS["csdel"] = asyncio.Lock()
+        _CS_SYNC_LOCKS["csdel"] = asyncio.Lock()
+        await asyncio.sleep(0)
+
+        with patch("backend.main.get_settings", return_value=settings):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+                r = await client.delete("/api/projects/csdel")
+                assert r.status_code == 200
+
+        assert cs_cancelled is True
+        assert "csdel" not in _ACTIVE_CS_TASKS
+        assert "csdel" not in _REBUILD_LOCKS
+        assert "csdel" not in _CS_SYNC_LOCKS
+
+    asyncio.run(_run())
+

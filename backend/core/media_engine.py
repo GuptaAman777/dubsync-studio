@@ -982,7 +982,7 @@ async def build_master_dubbed_wav(
                 )
                 continue
 
-            raw_mono, raw_sr = read_wav_mono_float32(Path(audio_path))
+            raw_mono, raw_sr = _read_wav_mono_float32_any(Path(audio_path))
             raw_sr = raw_sr or master_sample_rate
             raw_dur_ms = int(round(raw_mono.size / raw_sr * 1000.0)) if raw_mono.size else 0
 
@@ -1059,8 +1059,8 @@ async def build_master_dubbed_wav(
                         "recommended_max_words": 0,
                         "overlap_prevented_ms": 0,
                         "hard_faded_ms": 0,
-                        "scheduled_start_ms": int(seg.get("start_ms") or 0),
-                        "scheduled_end_ms": int(seg.get("end_ms") or seg.get("start_ms") or 0),
+                        "scheduled_start_ms": int(entry["start_ms"]),
+                        "scheduled_end_ms": int(entry["end_ms"]),
                     }
                 )
                 continue

@@ -149,7 +149,7 @@ export default function App() {
   } | null>(null);
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const metaReqIdRef = useRef(0);
-  const mixReqIdRef = useRef(0);
+  const mixReqIdByProjRef = useRef<Record<string, number>>({});
   const dubStartingRef = useRef(false);
   const lastSyncedProjIdRef = useRef<string | null>(null);
   const lastSyncedCatalogReadyRef = useRef(false);
@@ -170,7 +170,7 @@ export default function App() {
       ? project.default_tts_model || ttsModel || "bulbul:v4-pro"
       : ttsModel || project?.default_tts_model || "bulbul:v4-pro";
   const activeSttModel = health?.models?.stt || "saaras:v4";
-  const activeTranslateModel = health?.models?.translate || "mayura:v1";
+  const activeTranslateModel = health?.models?.translate || "sarvam-105b";
   const activeEmotionEngine = health?.models?.emotion || "sarvam-prism";
   const activeLlmModel = health?.models?.llm || "sarvam-105b";
 
@@ -182,10 +182,12 @@ export default function App() {
     completedHold: boolean;
     exiting: boolean;
   } | null>(null);
-  const [stemBusyPct, setStemBusyPct] = useState<number | null>(null);
+  const [stemBusyByProj, setStemBusyByProj] = useState<Record<string, number>>({});
+  const stemBusyPct = activeProjectId ? stemBusyByProj[activeProjectId] ?? null : null;
   const [stemVolumeDraft, setStemVolumeDraft] = useState<number>(0.5);
   const stemVolTimerRef = useRef<number | null>(null);
-  const stemProgTimerRef = useRef<number | null>(null);
+  const stemProgTimersRef = useRef<Record<string, number>>({});
+  const stemClearTimersRef = useRef<Record<string, number>>({});
   const [studioRevealId, setStudioRevealId] = useState<string | null>(null);
 
   const activePipelineStages = useMemo(() => {
@@ -912,6 +914,8 @@ export default function App() {
         },
         (progress) => setUploadProgress(progress)
       );
+      // Invalidate any earlier in-flight refreshMeta() so it cannot strip the newly created project tab
+      metaReqIdRef.current += 1;
       setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       setTabs((prev) => {
         if (targetTabId && prev.some((t) => t.id === targetTabId)) {
@@ -943,6 +947,7 @@ export default function App() {
         default_speaker_id: speakerId,
         default_tts_model: ttsModel,
       });
+      metaReqIdRef.current += 1;
       setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       setTabs((prev) => {
         if (targetTabId && prev.some((t) => t.id === targetTabId)) {
@@ -978,6 +983,7 @@ export default function App() {
         },
         (progress) => setUrlProgress(progress)
       );
+      metaReqIdRef.current += 1;
       setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
       setTabs((prev) => {
         if (targetTabId && prev.some((t) => t.id === targetTabId)) {
@@ -1142,28 +1148,46 @@ export default function App() {
       preserve_background_stems?: boolean;
       advanced_filters?: boolean;
       skip_video_mux?: boolean;
-    }
+    },
+    projectIdOverride?: string
   ) => {
-    if (!project) return;
-    const reqId = ++mixReqIdRef.current;
-    if (mastering?.preserve_background_stems !== undefined) {
+    const targetId = projectIdOverride ?? project?.id;
+    if (!targetId) return;
+    const reqId = (mixReqIdByProjRef.current[targetId] ?? 0) + 1;
+    mixReqIdByProjRef.current[targetId] = reqId;
+    if (
+      mastering?.preserve_background_stems !== undefined &&
+      targetId === activeProjectIdRef.current
+    ) {
       setPreserveBgStems(Boolean(mastering.preserve_background_stems));
     }
-    const updated = await api.exportProject(project.id, {
+    const updated = await api.exportProject(targetId, {
       original_duck_volume: duckVolume,
       srt_mode: srtMode,
       ...(mastering ?? {}),
     });
-    if (reqId !== mixReqIdRef.current) return;
+    if (reqId !== mixReqIdByProjRef.current[targetId]) return;
+    if (deletedIdsRef.current.has(updated.id)) return;
     setProjectsById((prev) => ({ ...prev, [updated.id]: updated }));
     if (!mastering?.skip_video_mux) {
       await refreshMeta();
     }
   };
 
+  // Clear pending debounced stem-volume update when switching away from a project tab
+  useEffect(() => {
+    if (stemVolTimerRef.current !== null) {
+      window.clearTimeout(stemVolTimerRef.current);
+      stemVolTimerRef.current = null;
+    }
+  }, [activeProjectId]);
+
   useEffect(() => {
     return () => {
-      if (stemProgTimerRef.current !== null) window.clearInterval(stemProgTimerRef.current);
+      Object.values(stemProgTimersRef.current).forEach((id) => window.clearInterval(id));
+      Object.values(stemClearTimersRef.current).forEach((id) => window.clearTimeout(id));
+      stemProgTimersRef.current = {};
+      stemClearTimersRef.current = {};
       if (stemVolTimerRef.current !== null) window.clearTimeout(stemVolTimerRef.current);
     };
   }, []);
@@ -1178,72 +1202,99 @@ export default function App() {
     const needsFirstStemPass = nextOn && !project.has_stems;
     const isGpu = (health?.active_stem_device ?? "cpu") === "gpu";
 
-    if (stemProgTimerRef.current !== null) {
-      window.clearInterval(stemProgTimerRef.current);
-      stemProgTimerRef.current = null;
+    const clearBusy = () => {
+      setStemBusyByProj((prev) => {
+        if (!(targetProjId in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetProjId];
+        return next;
+      });
+    };
+
+    if (stemProgTimersRef.current[targetProjId] !== undefined) {
+      window.clearInterval(stemProgTimersRef.current[targetProjId]);
+      delete stemProgTimersRef.current[targetProjId];
     }
-    setStemBusyPct(needsFirstStemPass ? 6 : 45);
+    if (stemClearTimersRef.current[targetProjId] !== undefined) {
+      window.clearTimeout(stemClearTimersRef.current[targetProjId]);
+      delete stemClearTimersRef.current[targetProjId];
+    }
+    setStemBusyByProj((prev) => ({ ...prev, [targetProjId]: needsFirstStemPass ? 6 : 45 }));
     if (needsFirstStemPass) {
       const stepPerTick = isGpu ? 4 : 1.2;
-      stemProgTimerRef.current = window.setInterval(() => {
-        if (activeProjectIdRef.current !== targetProjId) {
-          if (stemProgTimerRef.current !== null) {
-            window.clearInterval(stemProgTimerRef.current);
-            stemProgTimerRef.current = null;
-          }
-          setStemBusyPct(null);
-          return;
-        }
-        setStemBusyPct((cur) => {
-          if (cur === null) return null;
-          return Math.min(94, cur + stepPerTick);
+      stemProgTimersRef.current[targetProjId] = window.setInterval(() => {
+        setStemBusyByProj((prev) => {
+          const cur = prev[targetProjId];
+          if (cur === undefined) return prev;
+          return { ...prev, [targetProjId]: Math.min(94, cur + stepPerTick) };
         });
       }, 300);
     }
 
     setError(null);
     try {
-      await handleRebuildExport(nextDuck, project.last_srt_mode ?? "dub", {
-        eq_match_strength: Number(project.mix_qa?.eq_match_strength ?? 0),
-        vocal_suppress_bed: Boolean(project.mix_qa?.vocal_suppress_bed),
-        dynamic_ducking: nextOn ? true : Boolean(project.mix_qa?.dynamic_ducking),
-        preserve_background_stems: nextOn,
-        advanced_filters: Boolean(project.mix_qa?.advanced_filters),
-      });
-      if (stemProgTimerRef.current !== null) {
-        window.clearInterval(stemProgTimerRef.current);
-        stemProgTimerRef.current = null;
+      await handleRebuildExport(
+        nextDuck,
+        project.last_srt_mode ?? "dub",
+        {
+          eq_match_strength: Number(project.mix_qa?.eq_match_strength ?? 0),
+          vocal_suppress_bed: Boolean(project.mix_qa?.vocal_suppress_bed),
+          dynamic_ducking: nextOn ? true : Boolean(project.mix_qa?.dynamic_ducking),
+          preserve_background_stems: nextOn,
+          advanced_filters: Boolean(project.mix_qa?.advanced_filters),
+        },
+        targetProjId
+      );
+      if (stemProgTimersRef.current[targetProjId] !== undefined) {
+        window.clearInterval(stemProgTimersRef.current[targetProjId]);
+        delete stemProgTimersRef.current[targetProjId];
       }
-      if (activeProjectIdRef.current !== targetProjId) return;
-      setStemBusyPct(100);
-      window.setTimeout(() => {
-        if (activeProjectIdRef.current === targetProjId) setStemBusyPct(null);
+      setStemBusyByProj((prev) => ({ ...prev, [targetProjId]: 100 }));
+      stemClearTimersRef.current[targetProjId] = window.setTimeout(() => {
+        delete stemClearTimersRef.current[targetProjId];
+        clearBusy();
       }, 450);
     } catch (e) {
-      if (stemProgTimerRef.current !== null) {
-        window.clearInterval(stemProgTimerRef.current);
-        stemProgTimerRef.current = null;
+      if (stemProgTimersRef.current[targetProjId] !== undefined) {
+        window.clearInterval(stemProgTimersRef.current[targetProjId]);
+        delete stemProgTimersRef.current[targetProjId];
       }
-      if (activeProjectIdRef.current !== targetProjId) return;
-      setStemBusyPct(null);
-      setPreserveBgStems(!nextOn);
-      setError(e instanceof Error ? e.message : "Failed to update background stems");
+      clearBusy();
+      if (activeProjectIdRef.current === targetProjId) {
+        setPreserveBgStems(!nextOn);
+        setError(e instanceof Error ? e.message : "Failed to update background stems");
+      }
     }
   };
 
   const handleStemVolumeChange = (val: number) => {
     setStemVolumeDraft(val);
     if (!project || project.status !== "completed" || !preserveBgStems) return;
+    const targetProjId = project.id;
+    const srtMode = project.last_srt_mode ?? "dub";
+    const eqMatchStrength = Number(project.mix_qa?.eq_match_strength ?? 0);
+    const vocalSuppressBed = Boolean(project.mix_qa?.vocal_suppress_bed);
+    const advFilters = Boolean(project.mix_qa?.advanced_filters);
     if (stemVolTimerRef.current !== null) window.clearTimeout(stemVolTimerRef.current);
     stemVolTimerRef.current = window.setTimeout(() => {
-      void handleRebuildExport(val, project.last_srt_mode ?? "dub", {
-        eq_match_strength: Number(project.mix_qa?.eq_match_strength ?? 0),
-        vocal_suppress_bed: Boolean(project.mix_qa?.vocal_suppress_bed),
-        dynamic_ducking: true,
-        preserve_background_stems: true,
-        advanced_filters: Boolean(project.mix_qa?.advanced_filters),
-        skip_video_mux: true,
-      }).catch((e) => setError(e instanceof Error ? e.message : "Failed to update background level"));
+      stemVolTimerRef.current = null;
+      void handleRebuildExport(
+        val,
+        srtMode,
+        {
+          eq_match_strength: eqMatchStrength,
+          vocal_suppress_bed: vocalSuppressBed,
+          dynamic_ducking: true,
+          preserve_background_stems: true,
+          advanced_filters: advFilters,
+          skip_video_mux: true,
+        },
+        targetProjId
+      ).catch((e) => {
+        if (activeProjectIdRef.current === targetProjId) {
+          setError(e instanceof Error ? e.message : "Failed to update background level");
+        }
+      });
     }, 280);
   };
 

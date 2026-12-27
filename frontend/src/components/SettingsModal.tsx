@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, Lock, PanelLeft, PanelTop, Trash2, Unlock, X } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
@@ -40,7 +40,7 @@ export function SettingsModal({
   const [dryRun, setDryRun] = useState(true);
   const [maxLiveCalls, setMaxLiveCalls] = useState(25);
   const [sttModel, setSttModel] = useState("saaras:v4");
-  const [translateModel, setTranslateModel] = useState("mayura:v1");
+  const [translateModel, setTranslateModel] = useState("sarvam-105b");
   const [emotionEngine, setEmotionEngine] = useState("sarvam-prism");
   const [llmModel, setLlmModel] = useState("sarvam-105b");
   const [baselineModel, setBaselineModel] = useState("bulbul:v4-flash");
@@ -65,13 +65,15 @@ export function SettingsModal({
   const [showCapPassword, setShowCapPassword] = useState(false);
   const [unlockingCap, setUnlockingCap] = useState(false);
   const [capUnlockErr, setCapUnlockErr] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const savedTimerRef = useRef<number | null>(null);
 
   const hydrate = (s: AppSettings) => {
     setSettings(s);
     setDryRun(s.dry_run);
     setMaxLiveCalls(s.max_live_api_calls);
     setSttModel(s.sarvam_stt_model);
-    setTranslateModel(s.sarvam_translate_model || "mayura:v1");
+    setTranslateModel(s.sarvam_translate_model || "sarvam-105b");
     setEmotionEngine(s.sarvam_emotion_engine || "sarvam-prism");
     setLlmModel(s.sarvam_llm_model);
     setBaselineModel(s.sarvam_tts_baseline_model);
@@ -96,16 +98,28 @@ export function SettingsModal({
     setError(null);
     api
       .getSettings()
-      .then(hydrate)
+      .then((s) => {
+        if (mountedRef.current) hydrate(s);
+      })
       .catch((e) => {
+        if (!mountedRef.current) return;
         setSettings(null);
         setError(e instanceof Error ? e.message : "Failed to load settings");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (mountedRef.current) setLoading(false);
+      });
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     loadSettings();
+    return () => {
+      mountedRef.current = false;
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
   }, []);
 
   const handleStemDeviceChange = async (next: "gpu" | "cpu") => {
@@ -141,18 +155,30 @@ export function SettingsModal({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (maxLiveCalls < 0 || maxLiveCalls > 1000000 || Number.isNaN(maxLiveCalls)) {
+    if (!Number.isFinite(maxLiveCalls) || maxLiveCalls < 0 || maxLiveCalls > 1000000) {
       setError("Max live API calls must be between 0 and 1,000,000 (0 = hard lock).");
       return;
     }
     if (
-      ttsTimeout < 10 || ttsTimeout > 300 ||
-      sttTimeout < 10 || sttTimeout > 300 ||
-      llmTimeout < 10 || llmTimeout > 300 ||
-      concurrency < 1 || concurrency > 8
+      !Number.isFinite(ttsTimeout) || ttsTimeout < 10 || ttsTimeout > 300 ||
+      !Number.isFinite(sttTimeout) || sttTimeout < 10 || sttTimeout > 300 ||
+      !Number.isFinite(llmTimeout) || llmTimeout < 10 || llmTimeout > 300 ||
+      !Number.isFinite(concurrency) || concurrency < 1 || concurrency > 8
     ) {
       setShowAdvanced(true);
       setError("Check Advanced settings: timeouts must be 10–300s and parallelism 1–8.");
+      return;
+    }
+    if (
+      !settings?.public_demo_mode &&
+      (
+        !Number.isFinite(maxUploadMb) || maxUploadMb < 0 || maxUploadMb > 10000 ||
+        !Number.isFinite(maxDurationSec) || maxDurationSec < 0 || maxDurationSec > 86400 ||
+        !Number.isFinite(sessionTtlHours) || sessionTtlHours < 0 || sessionTtlHours > 8760
+      )
+    ) {
+      setShowAdvanced(true);
+      setError("Check Upload & Cleanup Limits: MB (0–10000), Duration (0–86400s), TTL (0–8760h).");
       return;
     }
     setSaving(true);
@@ -160,7 +186,7 @@ export function SettingsModal({
       const updated = await api.updateSettings({
         sarvam_api_key: apiKeyInput.trim() ? apiKeyInput.trim() : undefined,
         dry_run: dryRun,
-        max_live_api_calls: Number(maxLiveCalls),
+        max_live_api_calls: Math.round(Number(maxLiveCalls)),
         sarvam_stt_model: sttModel,
         sarvam_translate_model: translateModel,
         sarvam_emotion_engine: emotionEngine,
@@ -172,21 +198,28 @@ export function SettingsModal({
         sarvam_tts_timeout_sec: Number(ttsTimeout),
         sarvam_stt_timeout_sec: Number(sttTimeout),
         sarvam_llm_timeout_sec: Number(llmTimeout),
-        tts_max_concurrency: Number(concurrency),
+        tts_max_concurrency: Math.round(Number(concurrency)),
         ...(settings?.public_demo_mode
           ? {}
           : {
-              max_upload_mb: Number(maxUploadMb),
-              max_video_duration_sec: Number(maxDurationSec),
-              session_ttl_hours: Number(sessionTtlHours),
+              max_upload_mb: Math.round(Number(maxUploadMb)),
+              max_video_duration_sec: Math.round(Number(maxDurationSec)),
+              session_ttl_hours: Math.round(Number(sessionTtlHours)),
             }),
       });
+      if (!mountedRef.current) return;
       hydrate(updated);
       setApiKeyInput("");
       setShowKey(false);
       setSavedOk(true);
       onSaved(updated);
-      window.setTimeout(() => setSavedOk(false), 2000);
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+      savedTimerRef.current = window.setTimeout(() => {
+        savedTimerRef.current = null;
+        if (mountedRef.current) setSavedOk(false);
+      }, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
@@ -876,7 +909,13 @@ export function SettingsModal({
                       </div>
 
                       {/* Streaming Toggle */}
-                      <label className="flex cursor-pointer items-center justify-between rounded-lg border border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-xs">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enableStreaming}
+                        onClick={() => setEnableStreaming((v) => !v)}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-left text-xs transition hover:border-white/[0.16]"
+                      >
                         <div>
                           <div className="font-semibold text-[#E4E6F2]">
                             HTTP Streaming (<code className="text-[#E96C2F]">v4-pro</code>)
@@ -885,17 +924,15 @@ export function SettingsModal({
                             Uses <code>/text-to-speech/stream</code> if enabled on your account
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setEnableStreaming((v) => !v)}
-                          aria-pressed={enableStreaming}
+                        <span
+                          aria-hidden="true"
                           className={`flex h-5 w-9 shrink-0 items-center rounded-full border border-white/[0.10] p-0.5 transition ${
                             enableStreaming ? "justify-end bg-[#E96C2F]" : "justify-start bg-white/[0.08]"
                           }`}
                         >
                           <span className="h-3.5 w-3.5 rounded-full bg-[#E4E6F2]" />
-                        </button>
-                      </label>
+                        </span>
+                      </button>
 
                       {/* Timeouts & Concurrency */}
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

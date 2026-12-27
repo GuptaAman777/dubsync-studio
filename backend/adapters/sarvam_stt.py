@@ -889,14 +889,29 @@ class SarvamSTTAdapter:
                 if on_progress:
                     await on_progress(idx, total_chunks)
 
+        # Defensively clamp minor backward timestamp jumps across chunk boundaries
+        monotonic_words: List[Dict[str, Any]] = []
+        prev_start = 0.0
+        for w in all_words:
+            try:
+                ws = max(0.0, float(w.get("start") or 0.0))
+                we = max(ws, float(w.get("end") or ws))
+            except (TypeError, ValueError):
+                continue
+            if monotonic_words and ws < prev_start:
+                ws = prev_start
+                we = max(ws, we)
+            prev_start = ws
+            monotonic_words.append({**w, "start": round(ws, 3), "end": round(we, 3)})
+
         full_transcript = " ".join(transcripts).strip()
         segments = group_words_into_segments(
-            all_words, fallback_transcript=full_transcript, fallback_duration_ms=total_ms
+            monotonic_words, fallback_transcript=full_transcript, fallback_duration_ms=total_ms
         )
         return {
             "language_code": detected_lang,
             "transcript": full_transcript,
-            "words": all_words,
+            "words": monotonic_words,
             "segments": segments,
             "cache_hit": any_cache_hit,
         }

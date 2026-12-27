@@ -37,6 +37,13 @@ logger = logging.getLogger("dubsync.runner")
 _REBUILD_LOCKS: Dict[str, asyncio.Lock] = {}
 
 
+def release_rebuild_lock(project_id: str) -> None:
+    """Drop an idle per-project rebuild lock when its project is deleted."""
+    lock = _REBUILD_LOCKS.get(project_id)
+    if lock is not None and not lock.locked():
+        _REBUILD_LOCKS.pop(project_id, None)
+
+
 class ProjectDeletedError(RuntimeError):
     """Raised internally to abort a background dub job cleanly if its project was deleted."""
 
@@ -244,6 +251,7 @@ class JobRunner:
           slice per-speaker preview clips -> pause at `status="awaiting_voices"`.
         """
         current_step = "Starting pipeline"
+        phase_b_started = False
         try:
             proj = await self._get_project(project_id)
             tgt_lang = target_language or proj["target_language"]
@@ -469,6 +477,7 @@ class JobRunner:
                     await db.commit()
                 return
 
+            phase_b_started = True
             await self._run_phase_b_from_enriched(
                 project_id=project_id,
                 proj=proj,
@@ -484,18 +493,21 @@ class JobRunner:
             logger.info("Auto-dub job for project %s cancelled/aborted.", project_id)
             raise
         except Exception as exc:
-            err_text = str(exc).strip() or type(exc).__name__
-            await self._set_progress(project_id, "error", "Failed", 0, error=f"[{current_step}] {err_text}")
+            if not phase_b_started:
+                err_text = str(exc).strip() or type(exc).__name__
+                await self._set_progress(project_id, "error", "Failed", 0, error=f"[{current_step}] {err_text}")
             raise
 
     async def run_phase_b_dub(self, project_id: str) -> None:
         """Phase B for multi-speaker projects: translate -> emotion -> localize -> TTS -> autofit -> mux."""
         current_step = "Preparing multi-speaker dub"
+        phase_b_started = False
         try:
             proj = await self._get_project(project_id)
             segs = await self._get_segments(project_id)
             if not segs:
                 raise RuntimeError("No transcribed segments found for this project.")
+            phase_b_started = True
             await self._run_phase_b_from_enriched(
                 project_id=project_id,
                 proj=proj,
@@ -511,8 +523,9 @@ class JobRunner:
             logger.info("Phase-B dub job for project %s cancelled/aborted.", project_id)
             raise
         except Exception as exc:
-            err_text = str(exc).strip() or type(exc).__name__
-            await self._set_progress(project_id, "error", "Failed", 0, error=f"[{current_step}] {err_text}")
+            if not phase_b_started:
+                err_text = str(exc).strip() or type(exc).__name__
+                await self._set_progress(project_id, "error", "Failed", 0, error=f"[{current_step}] {err_text}")
             raise
 
     async def _run_phase_b_from_enriched(
@@ -928,7 +941,13 @@ class JobRunner:
 
         improved_any = False
 
-        def accept_batch(rows: Any, sent: List[Dict[str, Any]], staged: Dict[str, Any], pass_number: int) -> None:
+        def accept_batch(
+            rows: Any,
+            sent: List[Dict[str, Any]],
+            staged: Dict[str, Any],
+            pass_number: int,
+            active_slots: Dict[str, int],
+        ) -> None:
             nonlocal improved_any
             allowed = {str(s["id"]) for s in sent}
             rows_list = list(rows)
@@ -956,7 +975,7 @@ class JobRunner:
                     ms = round(count * 1000 / rate)
                 except (OSError, EOFError, ValueError, wave.Error):
                     continue
-                old_ms, slot = wav_ms_by_id[sid], slot_by_id[sid]
+                old_ms, slot = wav_ms_by_id[sid], active_slots[sid]
                 if pass_number == 2:
                     original, text, pace = staged[sid]
                 else:
@@ -1088,7 +1107,7 @@ class JobRunner:
                 p2_res = await self.pipeline.synthesize_batch(
                     pass2_candidates, target_language=target_language, on_progress=_on_fit_prog
                 )
-                accept_batch(p2_res, pass2_candidates, staged_p2, 2)
+                accept_batch(p2_res, pass2_candidates, staged_p2, 2, slot_by_id)
             except Exception as exc:
                 logger.warning("Pass-2 native pace fit stopped cleanly (%s); keeping best available audio.", exc)
                 return "failed"
@@ -1142,7 +1161,7 @@ class JobRunner:
                 await set_step(f"Dubbing — Fine-tuning pace on {len(stragglers)} lines", 92)
                 try:
                     p3_res = await self.pipeline.synthesize_batch(stragglers, target_language=target_language)
-                    accept_batch(p3_res, stragglers, staged_p3, 3)
+                    accept_batch(p3_res, stragglers, staged_p3, 3, post_p2_slot_by_id)
                 except Exception as exc:
                     logger.warning("Pass-3 native pace polish stopped cleanly (%s); keeping Pass-2 audio.", exc)
                     return "completed" if improved_any else "failed"

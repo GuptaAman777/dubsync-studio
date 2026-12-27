@@ -590,23 +590,9 @@ export function DubConfigBar({
         const controlsLocked = isProcessing || stemBusy;
         return (
           <div
-            role="switch"
-            aria-checked={preserveStems}
-            aria-disabled={controlsLocked}
             aria-busy={stemBusy || undefined}
-            tabIndex={controlsLocked ? -1 : 0}
-            onClick={() => {
-              if (!controlsLocked) onPreserveStemsChange(!preserveStems);
-            }}
-            onKeyDown={(e) => {
-              if (controlsLocked) return;
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onPreserveStemsChange(!preserveStems);
-              }
-            }}
-            className={`relative mt-3 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3 transition select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
-              controlsLocked ? "cursor-wait" : "cursor-pointer"
+            className={`relative mt-3 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3 transition select-none ${
+              controlsLocked ? "cursor-wait" : ""
             } ${
               isProcessing && !stemBusy ? "pointer-events-none opacity-60" : ""
             } ${
@@ -651,10 +637,7 @@ export function DubConfigBar({
                   </span>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenSettings?.();
-                    }}
+                    onClick={() => onOpenSettings?.()}
                     title="Switch stem separation GPU / CPU compute in Settings"
                     className="font-mono-num inline-flex items-center gap-1 rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#B8BCD4] transition hover:border-white/[0.18] hover:text-[#E4E6F2]"
                   >
@@ -676,11 +659,7 @@ export function DubConfigBar({
 
             <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-3">
               {!stemBusy && preserveStems && projectStatus === "completed" && onStemVolumeChange && (
-                <div
-                  className="flex items-center gap-2"
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.stopPropagation()}
-                >
+                <div className="flex items-center gap-2">
                   <input
                     type="range"
                     aria-label="Original background stem level"
@@ -702,7 +681,17 @@ export function DubConfigBar({
                   {clampedPct}%
                 </span>
               ) : (
-                <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Preserve Original Background"
+                  aria-checked={preserveStems}
+                  disabled={controlsLocked}
+                  onClick={() => {
+                    if (!controlsLocked) onPreserveStemsChange(!preserveStems);
+                  }}
+                  className="flex items-center gap-2.5 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] disabled:cursor-wait"
+                >
                   <span
                     className={`font-mono-num text-[11px] font-semibold uppercase tracking-wide ${
                       preserveStems ? "text-[#6FD39C]" : "text-[#7C80A3]"
@@ -724,7 +713,7 @@ export function DubConfigBar({
                       }`}
                     />
                   </span>
-                </div>
+                </button>
               )}
             </div>
           </div>

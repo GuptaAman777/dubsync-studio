@@ -154,6 +154,8 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
     prevStepIdRef.current = stepId;
     pauseBoth();
     setCurrentTime(0);
+    setAudioDuration(0);
+    setVideoDuration(manifest?.steps?.[stepId]?.duration_sec ?? 19.5);
     setPlayError(null);
     lastSyncSeekAtRef.current = 0;
     const v = videoRef.current;
@@ -161,7 +163,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
       v.currentTime = 0;
       v.load();
     }
-  }, [stepId, pauseBoth]);
+  }, [stepId, pauseBoth, manifest]);
 
   // Track fullscreen state cleanly
   useEffect(() => {
@@ -244,15 +246,22 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
         setCurrentTime(totalDurationRef.current);
       }
     };
+    const onAudioError = () => {
+      if (token !== reloadTokenRef.current) return;
+      audioPlayInFlightRef.current = false;
+      setPlayError("Demo voiceover track failed to load.");
+    };
 
     a.addEventListener("loadedmetadata", onLoadedMeta);
     // Fire only once per source reload — re-running on every seek's canplay creates an infinite seeking loop
     a.addEventListener("canplay", onCanPlay, { once: true });
     a.addEventListener("ended", onAudioEnded);
+    a.addEventListener("error", onAudioError);
     return () => {
       a.removeEventListener("loadedmetadata", onLoadedMeta);
       a.removeEventListener("canplay", onCanPlay);
       a.removeEventListener("ended", onAudioEnded);
+      a.removeEventListener("error", onAudioError);
     };
   }, [audioSrc]);
 
@@ -360,7 +369,15 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
       try {
         if (clamped < (a.duration || 0) - 0.05) {
           a.currentTime = clamped;
-          if (wantPlayRef.current && a.paused) void a.play().catch(() => {});
+          if (wantPlayRef.current && a.paused && !audioPlayInFlightRef.current) {
+            audioPlayInFlightRef.current = true;
+            void a
+              .play()
+              .catch(() => {})
+              .finally(() => {
+                audioPlayInFlightRef.current = false;
+              });
+          }
         } else {
           a.pause();
         }
@@ -488,7 +505,15 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             onEnded={handleVideoEnded}
             className="h-full w-full cursor-pointer object-contain [transform:translateZ(0)]"
           />
-          <audio ref={audioRef} preload="auto" />
+          <audio
+            ref={audioRef}
+            preload="auto"
+            onTimeUpdate={(e) => {
+              if (holdAfterVideoRef.current) {
+                setCurrentTime(e.currentTarget.currentTime);
+              }
+            }}
+          />
 
           {!playing && currentTime < 0.15 && (
             <button

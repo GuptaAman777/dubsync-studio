@@ -8,8 +8,10 @@ interface ModalProps {
   allowOverflowVisible?: boolean;
 }
 
-// Simple global stack so pressing Escape closes ONLY the topmost open modal.
+// Simple global stack so pressing Escape closes ONLY the topmost open modal,
+// and body overflow is captured once (0 -> 1) and restored once (1 -> 0) even if modals close out of order.
 const modalStack: symbol[] = [];
+let savedBodyOverflow: string | null = null;
 
 export function Modal({
   ariaLabel,
@@ -26,13 +28,12 @@ export function Modal({
 
   useEffect(() => {
     const token = tokenRef.current;
-    modalStack.push(token);
-    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const prevOverflow = document.body.style.overflow;
-    if (modalStack.length === 1) {
+    if (modalStack.length === 0) {
+      savedBodyOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
     }
+    modalStack.push(token);
+    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const focusTimer = window.setTimeout(() => {
       const container = dialogRef.current;
@@ -61,7 +62,8 @@ export function Modal({
       const idx = modalStack.lastIndexOf(token);
       if (idx >= 0) modalStack.splice(idx, 1);
       if (modalStack.length === 0) {
-        document.body.style.overflow = prevOverflow;
+        document.body.style.overflow = savedBodyOverflow ?? "";
+        savedBodyOverflow = null;
       }
       prevFocusRef.current?.focus();
     };

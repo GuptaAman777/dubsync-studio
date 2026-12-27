@@ -266,20 +266,20 @@ class SarvamTTSAdapter:
         validate_speaker_for_model(speaker, model)
         use_pro_tags = supports_emotion_tags(model)
 
+        # Normalize raw ASCII emails BEFORE length truncation so expansion never exceeds PRO_MAX_CHARS
+        normalized_dub_text = normalize_spoken_tokens_for_tts(dub_text, language_code)
+
         if use_pro_tags:
-            text_to_send = format_tagged_text(dub_text, params)
+            text_to_send = format_tagged_text(normalized_dub_text, params)
             if not text_to_send:
                 raise ValueError("Cannot synthesize empty text on bulbul:v4-pro (returns 400).")
         else:
-            text_to_send = strip_pro_tags(dub_text)
+            text_to_send = strip_pro_tags(normalized_dub_text)
             if len(text_to_send) > BASELINE_MAX_CHARS:
                 head = text_to_send[:BASELINE_MAX_CHARS]
                 text_to_send = head.rsplit(" ", 1)[0] if " " in head else head
             if not text_to_send:
                 raise ValueError(f"Cannot synthesize empty text on {model}.")
-
-        # Normalize raw ASCII emails for natural Indic spoken delivery without altering stored dub_text/SRT
-        text_to_send = normalize_spoken_tokens_for_tts(text_to_send, language_code)
 
         use_stream = bool(use_pro_tags and self.settings.enable_pro_streaming)
         default_sr = 24000 if use_stream else 44100

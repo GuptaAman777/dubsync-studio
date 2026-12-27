@@ -34,7 +34,7 @@ GPU_PROVIDER_LABELS: Tuple[Tuple[str, str], ...] = (
 )
 
 _SEPARATOR_LOCK = threading.Lock()
-_INFERENCE_LOCK = threading.Lock()
+_INFERENCE_LOCK = threading.RLock()
 _ACTIVE_SEPARATOR: Any = None
 _ACTIVE_PROVIDER: Optional[str] = None
 _ACTIVE_ACTUAL_DEVICE: Optional[str] = None
@@ -134,19 +134,20 @@ def get_active_stem_device(fallback: str = "cpu") -> str:
 def release_separator() -> None:
     """Unload any held audio-separator session and reclaim host/runtime references cleanly."""
     global _ACTIVE_SEPARATOR, _ACTIVE_PROVIDER, _ACTIVE_ACTUAL_DEVICE
-    with _SEPARATOR_LOCK:
-        sep = _ACTIVE_SEPARATOR
-        _ACTIVE_SEPARATOR = None
-        _ACTIVE_PROVIDER = None
-        _ACTIVE_ACTUAL_DEVICE = None
-    if sep is not None:
-        try:
-            if hasattr(sep, "model_instance"):
-                sep.model_instance = None
-        except Exception:
-            pass
-        del sep
-    gc.collect()
+    with _INFERENCE_LOCK:
+        with _SEPARATOR_LOCK:
+            sep = _ACTIVE_SEPARATOR
+            _ACTIVE_SEPARATOR = None
+            _ACTIVE_PROVIDER = None
+            _ACTIVE_ACTUAL_DEVICE = None
+        if sep is not None:
+            try:
+                if hasattr(sep, "model_instance"):
+                    sep.model_instance = None
+            except Exception:
+                pass
+            del sep
+        gc.collect()
 
 
 def write_wav_float32(path: Path, samples: np.ndarray, sr: int = STEM_SAMPLE_RATE) -> Path:

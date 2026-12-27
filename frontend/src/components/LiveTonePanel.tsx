@@ -97,6 +97,13 @@ export function LiveTonePanel({
       }
     } catch (e) {
       if (seq === seqRef.current) {
+        isDirtyRef.current = false;
+        setAdvancedFilters(Boolean(project.mix_qa?.advanced_filters));
+        setPreserveStems(Boolean(project.mix_qa?.preserve_background_stems));
+        setEqMatch(project.mix_qa?.eq_match_strength ?? 0.0);
+        setDuckVolume(project.original_duck_volume ?? 0.0);
+        setVocalSuppress(Boolean(project.mix_qa?.vocal_suppress_bed));
+        setDynamicDuck(Boolean(project.mix_qa?.dynamic_ducking));
         setApplyErr(e instanceof Error ? e.message : "Failed to update audio mode");
       }
     } finally {

@@ -53,6 +53,7 @@ export function DualVideoPlayer({
   const reloadTokenRef = useRef(0);
   const reloadInFlightRef = useRef(false);
   const playInFlightRef = useRef(false);
+  const waitingOnAudioRef = useRef(false);
   const retryCleanupRef = useRef<(() => void) | null>(null);
 
   const uniqueModels = Array.from(
@@ -191,6 +192,7 @@ export function DualVideoPlayer({
     if (!a || !v) return;
 
     const token = ++reloadTokenRef.current;
+    waitingOnAudioRef.current = false;
     setMediaError(null);
 
     if (!dubTrackSrc) {
@@ -302,6 +304,7 @@ export function DualVideoPlayer({
   // Pause video + dubbed audio when a segment preview starts or tab changes
   useEffect(() => {
     if (pauseSignal <= 0) return;
+    waitingOnAudioRef.current = false;
     videoRef.current?.pause();
     dubAudioRef.current?.pause();
     setPlaying(false);
@@ -362,6 +365,13 @@ export function DualVideoPlayer({
     const v = videoRef.current;
     if (!v) return;
     setMediaError(null);
+    if (waitingOnAudioRef.current) {
+      waitingOnAudioRef.current = false;
+      v.pause();
+      void syncDubToVideo(false);
+      setPlaying(false);
+      return;
+    }
     if (v.paused) {
       onPlaybackStart();
       await resumeAudioGraphIfNeeded();
@@ -425,11 +435,12 @@ export function DualVideoPlayer({
     if (!a || v.paused || reloadInFlightRef.current || a.seeking || a.readyState < 2) {
       return;
     }
-    if (a.paused && !playInFlightRef.current && !mediaError) {
+    const audioHasRemaining = !a.ended && (!Number.isFinite(a.duration) || v.currentTime < a.duration - 0.05);
+    if (a.paused && audioHasRemaining && !playInFlightRef.current && !mediaError) {
       void syncDubToVideo(true);
       return;
     }
-    if (Math.abs(a.currentTime - v.currentTime) > 0.12) {
+    if (audioHasRemaining && Math.abs(a.currentTime - v.currentTime) > 0.12) {
       try {
         a.currentTime = v.currentTime;
       } catch {
@@ -574,6 +585,7 @@ export function DualVideoPlayer({
             void syncDubToVideo(true);
           }}
           onPause={() => {
+            if (waitingOnAudioRef.current) return;
             setPlaying(false);
             void syncDubToVideo(false);
           }}
@@ -596,6 +608,7 @@ export function DualVideoPlayer({
             }
           }}
           onEnded={() => {
+            waitingOnAudioRef.current = false;
             void syncDubToVideo(false);
             setPlaying(false);
           }}
@@ -608,16 +621,47 @@ export function DualVideoPlayer({
           onWaiting={() => {
             const v = videoRef.current;
             if (v && !v.paused && !reloadInFlightRef.current) {
+              waitingOnAudioRef.current = true;
               v.pause();
             }
           }}
           onStalled={() => {
             const v = videoRef.current;
             if (v && !v.paused && !reloadInFlightRef.current) {
+              waitingOnAudioRef.current = true;
               v.pause();
             }
           }}
+          onCanPlay={() => {
+            const v = videoRef.current;
+            const a = dubAudioRef.current;
+            if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
+            waitingOnAudioRef.current = false;
+            if (v.paused && !v.ended) {
+              try {
+                if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
+                  a.currentTime = v.currentTime;
+                }
+              } catch {
+                // ignore transient seek
+              }
+              void v.play().catch(() => {
+                setPlaying(false);
+              });
+            }
+          }}
+          onPlaying={() => {
+            const v = videoRef.current;
+            if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v) return;
+            waitingOnAudioRef.current = false;
+            if (v.paused && !v.ended) {
+              void v.play().catch(() => {
+                setPlaying(false);
+              });
+            }
+          }}
           onEnded={() => {
+            waitingOnAudioRef.current = false;
             const a = dubAudioRef.current;
             if (a && !a.paused) a.pause();
           }}

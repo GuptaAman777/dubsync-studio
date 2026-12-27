@@ -84,6 +84,7 @@ export function PixelSelect({
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
+  const focusTimer = useRef<number | null>(null);
 
   const selected = useMemo(
     () => options.find((o) => o.value === value) ?? null,
@@ -106,6 +107,10 @@ export function PixelSelect({
 
   const closeMenu = () => {
     if (!open || closing) return;
+    if (focusTimer.current) {
+      window.clearTimeout(focusTimer.current);
+      focusTimer.current = null;
+    }
     setClosing(true);
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
     closeTimer.current = window.setTimeout(() => {
@@ -143,7 +148,11 @@ export function PixelSelect({
     const idx = Math.max(0, options.findIndex((o) => o.value === value && !o.disabled));
     setActiveIdx(idx);
     if (searchable) {
-      window.setTimeout(() => searchRef.current?.focus(), 30);
+      if (focusTimer.current) window.clearTimeout(focusTimer.current);
+      focusTimer.current = window.setTimeout(() => {
+        focusTimer.current = null;
+        searchRef.current?.focus();
+      }, 30);
     }
   };
 
@@ -155,8 +164,21 @@ export function PixelSelect({
   useEffect(() => {
     return () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current);
+      if (focusTimer.current) window.clearTimeout(focusTimer.current);
     };
   }, []);
+
+  // Keep activeIdx pointing at a valid non-disabled filtered item when query/options change
+  useEffect(() => {
+    if (!open || filtered.length === 0) return;
+    const cur = filtered[activeIdx];
+    if (!cur || cur.disabled) {
+      const firstEnabled = filtered.findIndex((o) => !o.disabled);
+      if (firstEnabled >= 0 && firstEnabled !== activeIdx) {
+        setActiveIdx(firstEnabled);
+      }
+    }
+  }, [open, filtered, activeIdx]);
 
   useEffect(() => {
     if (!open) return;

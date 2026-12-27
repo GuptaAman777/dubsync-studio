@@ -45,6 +45,13 @@ _MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024  # 512 MB safety cap
 _MAX_CONSECUTIVE_POLL_5XX = 5
 _CS_SYNC_LOCKS: Dict[str, asyncio.Lock] = {}
 
+
+def release_cs_sync_lock(project_id: str) -> None:
+    """Drop an idle Content Studio sync lock when its project is deleted."""
+    lock = _CS_SYNC_LOCKS.get(project_id)
+    if lock is not None and not lock.locked():
+        _CS_SYNC_LOCKS.pop(project_id, None)
+
 # Verified Pay-As-You-Go rates from docs.sarvam.ai (INR / credits, excl. GST; 1 credit = Rs 1)
 CS_RATE_PER_MIN_INR = 80.0          # editor_flow=false (regular rate from 1 Jan 2027)
 CS_EDITOR_RATE_PER_MIN_INR = 160.0  # editor_flow=true (interactive editor flow — 2x cost)
@@ -547,6 +554,7 @@ class SarvamContentStudioAdapter:
         mode = "video" if input_mode == "video" else "audio"
         temp_m4a: Optional[Path] = None
         slot_id = 0
+        remote_created = False
         try:
             async with open_db(self.settings.db_path) as db:
                 db.row_factory = aiosqlite.Row
@@ -709,6 +717,7 @@ class SarvamContentStudioAdapter:
                     raise RuntimeError(
                         f"Content Studio did not return job_id/upload_url: {r_create.text[:300]}"
                     )
+                remote_created = True
 
                 # Step 2: Stream upload directly from disk with explicit Content-Length (never leak API key!)
                 _validate_https_url(upload_url, label="upload")
@@ -793,6 +802,10 @@ class SarvamContentStudioAdapter:
                                 f"Content Studio returned HTTP {r_live.status_code} repeatedly ({consecutive_transient}x). "
                                 "Click Sync Status later to recover this job without re-billing."
                             )
+                    elif r_live.status_code >= 400:
+                        raise RuntimeError(
+                            f"Content Studio live-status failed (HTTP {r_live.status_code}): {r_live.text[:240]}"
+                        )
                     elif r_live.status_code < 400:
                         try:
                             live = _extract_data(r_live.json())
@@ -841,6 +854,11 @@ class SarvamContentStudioAdapter:
                 )
             await self.cache.finalize_live_slot(slot_id, status="ok")
 
+        except asyncio.CancelledError:
+            if slot_id:
+                await self.cache.finalize_live_slot(slot_id, status="failed" if remote_created else "cancelled")
+            logger.info("Content Studio job for project %s cancelled.", project_id)
+            raise
         except LiveBudgetExceededError as exc:
             await self._set_cs_progress(
                 project_id, status="error", mode=mode, step="Limit reached", pct=0, error=str(exc)

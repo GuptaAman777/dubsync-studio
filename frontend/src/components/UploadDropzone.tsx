@@ -1011,7 +1011,7 @@ export function UploadDropzone({
                 key={step.no}
                 type="button"
                 onClick={() => openStepModal(idx)}
-                className="studio-card group flex flex-col gap-3 p-5 text-left transition-all duration-150 hover:-translate-y-1 hover:border-[#FFB053] hover: active:translate-y-0 active:"
+                className="studio-card group flex flex-col gap-3 p-5 text-left transition-all duration-150 hover:-translate-y-1 hover:border-[#FFB053] active:translate-y-0"
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <div className="flex items-center gap-3">

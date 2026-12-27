@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -25,11 +26,12 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from backend.adapters.sarvam_content_studio import (
     SarvamContentStudioAdapter,
     estimate_dubbing_costs,
+    release_cs_sync_lock,
 )
 from backend.adapters.sarvam_tts import format_tagged_text, strip_pro_tags
 from backend.config import (
@@ -46,6 +48,8 @@ from backend.config import (
     SUPPORTED_LANGUAGES,
     check_ffmpeg_binaries,
     get_settings,
+    is_flash_only_speaker,
+    is_v3_only_speaker,
     parse_enabled_tts_models,
     resolve_tts_model_for_speaker,
     sanitize_secret,
@@ -58,7 +62,7 @@ from backend.core.cleanup import (
     periodic_cleanup_loop,
     wipe_owner_session,
 )
-from backend.core.job_runner import JobRunner, new_project_id
+from backend.core.job_runner import JobRunner, new_project_id, release_rebuild_lock
 from backend.core.media_engine import MediaEngineError, probe_video, trim_video_lossless
 from backend.core.url_import import UrlImportError, _cleanup_stem_files, download_video_from_url
 from backend.core.security import (
@@ -86,6 +90,7 @@ from backend.db.models import (
     BugTicketRequest,
     ExportRequest,
     FromUrlRequest,
+    ProParams,
     RedubRequest,
     SegmentUpdateRequest,
     TrimVideoRequest,
@@ -1084,6 +1089,9 @@ async def trim_project_video(
             SET original_video_path=?, duration_ms=?, width=?, height=?, fps=?, audio_sample_rate=?,
                 stt_wav_path=NULL, original_wav_path=NULL, dubbed_wav_path=NULL,
                 exported_mp4_path=NULL, exported_srt_path=NULL,
+                speaker_map_json='{}', mix_qa_json='{}',
+                cs_job_id=NULL, cs_status='', cs_progress_pct=0, cs_progress_step='',
+                cs_error_message=NULL, cs_video_path=NULL, cs_audio_path=NULL, cs_srt_path=NULL,
                 status='uploaded', progress_step='Trimmed', progress_pct=0, error_message=NULL
             WHERE id=? AND owner_id=?
             """,
@@ -1100,16 +1108,46 @@ async def trim_project_video(
         )
         await db.commit()
 
-    # Best-effort remove previous upload only if it differs and lives inside uploads_dir
+    # Best-effort remove previous upload, extracted audio, stems, preview WAVs, and exports
     try:
         if src_path.resolve() != trimmed_path.resolve() and src_path.resolve().is_relative_to(settings.uploads_dir.resolve()):
             src_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    for col in (
+        "stt_wav_path",
+        "original_wav_path",
+        "dubbed_wav_path",
+        "exported_mp4_path",
+        "exported_srt_path",
+        "cs_video_path",
+        "cs_audio_path",
+        "cs_srt_path",
+    ):
+        old_val = proj.get(col)
+        if old_val:
+            try:
+                Path(old_val).unlink(missing_ok=True)
+            except OSError:
+                pass
+    stems_dir = settings.uploads_dir / f"{project_id}_stems"
+    if stems_dir.is_dir():
+        shutil.rmtree(stems_dir, ignore_errors=True)
+    for spk_wav in settings.uploads_dir.glob(f"{project_id}_spk_*.wav"):
+        try:
+            spk_wav.unlink(missing_ok=True)
+        except OSError:
+            pass
+    dub_only_wav = settings.exports_dir / f"{project_id}_dub_only.wav"
+    try:
+        dub_only_wav.unlink(missing_ok=True)
     except OSError:
         pass
     return await _serialize_project(project_id, owner_id)
 
 
 _ACTIVE_DUB_TASKS: Dict[str, asyncio.Task[Any]] = {}
+_ACTIVE_CS_TASKS: Dict[str, asyncio.Task[Any]] = {}
 
 
 def _spawn_dub_task(project_id: str, coro: Any) -> asyncio.Task[Any]:
@@ -1131,6 +1169,22 @@ async def _run_tracked_dub(project_id: str, coro: Any) -> None:
         await task
     except asyncio.CancelledError:
         logger.info("Tracked dub task cancelled for project %s", project_id)
+
+
+async def _run_tracked_cs(project_id: str, coro: Any) -> None:
+    """Wrap a Content Studio coroutine in a cancellable Task tracked by project_id."""
+    task = asyncio.create_task(coro)
+    _ACTIVE_CS_TASKS[project_id] = task
+
+    def _cleanup(done: asyncio.Task[Any]) -> None:
+        if _ACTIVE_CS_TASKS.get(project_id) is done:
+            _ACTIVE_CS_TASKS.pop(project_id, None)
+
+    task.add_done_callback(_cleanup)
+    try:
+        await task
+    except asyncio.CancelledError:
+        logger.info("Tracked Content Studio task cancelled for project %s", project_id)
 
 
 @app.post("/api/projects/{project_id}/dub")
@@ -1326,15 +1380,18 @@ async def start_content_studio_dub(
             detail="A Content Studio job is already running for this video.",
         )
     background_tasks.add_task(
-        adapter.run_dub_job,
+        _run_tracked_cs,
         project_id,
-        input_mode=body.input_mode,
-        source_language=body.source_language,
-        target_language=body.target_language,
-        voice_cloning=body.voice_cloning,
-        voice_id=body.voice_id,
-        num_speakers=body.num_speakers,
-        register=body.translation_style,
+        adapter.run_dub_job(
+            project_id,
+            input_mode=body.input_mode,
+            source_language=body.source_language,
+            target_language=body.target_language,
+            voice_cloning=body.voice_cloning,
+            voice_id=body.voice_id,
+            num_speakers=body.num_speakers,
+            register=body.translation_style,
+        ),
     )
     return {"project_id": project_id, "cs_status": "processing", "cs_mode": body.input_mode}
 
@@ -1365,16 +1422,19 @@ async def get_project(project_id: str, request: Request) -> Dict[str, Any]:
 @app.delete("/api/projects/{project_id}")
 async def delete_project(project_id: str, request: Request) -> Dict[str, Any]:
     owner_id = _owner_id(request)
-    # Verify ownership before cancelling any active dub task
+    # Verify ownership before cancelling any active dub or Content Studio tasks
     await _serialize_project(project_id, owner_id)
-    task = _ACTIVE_DUB_TASKS.pop(project_id, None)
-    if task is not None and not task.done():
-        task.cancel()
-        try:
-            await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
-        except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
-            pass
+    for task_map in (_ACTIVE_DUB_TASKS, _ACTIVE_CS_TASKS):
+        task = task_map.pop(project_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                pass
     deleted = await delete_project_and_files(get_settings().db_path, project_id, owner_id)
+    release_rebuild_lock(project_id)
+    release_cs_sync_lock(project_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Project not found")
     return {"deleted": project_id}
@@ -1434,13 +1494,44 @@ async def update_segment(
             raise HTTPException(status_code=404, detail="Segment not found")
         seg = dict(row)
         cur_params = json.loads(seg["pro_params_json"] or "{}")
-        new_params = {**cur_params, **(body.pro_params or {})}
+        merged_params = {**cur_params, **(body.pro_params or {})}
+        if body.pro_params is not None:
+            try:
+                new_params = ProParams(**merged_params).model_dump()
+            except (ValidationError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        else:
+            new_params = merged_params
+
+        next_speaker = body.speaker_id if body.speaker_id is not None else seg["speaker_id"]
+        next_model = seg.get("tts_model") or "bulbul:v4-pro"
+        if body.speaker_id is not None:
+            eff = await resolve_effective_settings(settings, owner_id)
+            if is_v3_only_speaker(next_speaker):
+                override_m: Optional[str] = "bulbul:v3"
+            elif is_flash_only_speaker(next_speaker):
+                override_m = "bulbul:v4-flash"
+            else:
+                override_m = next_model if next_model != "bulbul:v3" else None
+            try:
+                next_model = resolve_tts_model_for_speaker(
+                    next_speaker,
+                    target="beta",
+                    model_override=override_m,
+                    beta_model=eff.sarvam_tts_beta_model,
+                    baseline_model=eff.sarvam_tts_baseline_model,
+                    enabled_models=eff.enabled_tts_models_list,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+
         await db.execute(
-            "UPDATE segments SET dub_text=?, emotion_label=?, speaker_id=?, pro_params_json=? WHERE id=?",
+            "UPDATE segments SET dub_text=?, emotion_label=?, speaker_id=?, tts_model=?, pro_params_json=? WHERE id=?",
             (
                 body.dub_text if body.dub_text is not None else seg["dub_text"],
                 body.emotion_label if body.emotion_label is not None else seg["emotion_label"],
-                body.speaker_id if body.speaker_id is not None else seg["speaker_id"],
+                next_speaker,
+                next_model,
                 json.dumps(new_params, ensure_ascii=False),
                 segment_id,
             ),
@@ -1537,8 +1628,9 @@ async def rebuild_export(
         if body.preserve_background_stems is None
         else bool(body.preserve_background_stems)
     )
+    raw_duck = proj_view.get("original_duck_volume")
     eff_duck = (
-        float(proj_view.get("original_duck_volume") or 0.5 if eff_preserve else 0.0)
+        ((float(raw_duck) if raw_duck is not None else 0.5) if eff_preserve else 0.0)
         if body.original_duck_volume is None
         else float(body.original_duck_volume)
     )
@@ -1612,7 +1704,13 @@ async def download_export(project_id: str, fmt: str, request: Request) -> Respon
         row = await cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
-    safe_title = "".join(c if c.isalnum() or c in "-_" else "_" for c in row["title"])[:40]
+    safe_title = (
+        "".join(
+            c if (c.isalnum() or c in "-_" or unicodedata.category(c).startswith("M")) else "_"
+            for c in unicodedata.normalize("NFC", str(row["title"] or ""))
+        )[:40].strip("_")
+        or "dubsync"
+    )
     if fmt == "mp4":
         p = row["exported_mp4_path"]
         if not p or not Path(p).exists():
@@ -2094,8 +2192,6 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
             enable_pro_streaming=body.enable_pro_streaming,
             stem_device=body.stem_device,
         )
-        if body.stem_device is not None:
-            release_separator()
         return await _build_settings_response(owner_id)
 
     # Local single-user mode: update .env (0600) directly
@@ -2138,7 +2234,7 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         updates["ENABLE_PRO_STREAMING"] = "true" if body.enable_pro_streaming else "false"
     if body.stem_device is not None:
         updates["STEM_DEVICE"] = body.stem_device
-        release_separator()
+        await asyncio.to_thread(release_separator)
     if body.max_upload_mb is not None:
         updates["MAX_UPLOAD_MB"] = str(int(body.max_upload_mb))
     if body.max_video_duration_sec is not None:

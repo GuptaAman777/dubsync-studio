@@ -174,15 +174,24 @@ async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
 
     async with open_db(settings.db_path) as db:
         cur_c = await db.execute(
-            "SELECT cache_key, audio_path FROM api_cache WHERE created_at < ?",
+            """
+            SELECT cache_key, audio_path FROM api_cache
+            WHERE created_at < ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM segments s
+                  WHERE s.beta_cache_key = api_cache.cache_key
+                     OR s.baseline_cache_key = api_cache.cache_key
+              )
+            """,
             (cutoff,),
         )
         old_cache = await cur_c.fetchall()
         deleted_cache_files += _unlink_many([r[1] for r in old_cache])
-        await db.execute("DELETE FROM api_cache WHERE created_at < ?", (cutoff,))
+        for row_c in old_cache:
+            await db.execute("DELETE FROM api_cache WHERE cache_key = ?", (row_c[0],))
 
         cur_s = await db.execute(
-            "DELETE FROM user_sessions WHERE updated_at < ?",
+            "DELETE FROM user_sessions WHERE COALESCE(last_seen_at, updated_at) < ?",
             (cutoff,),
         )
         deleted_sessions += cur_s.rowcount or 0

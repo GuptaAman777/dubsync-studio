@@ -290,8 +290,8 @@ export function ProjectTabBar({
           <button
             type="button"
             onClick={onNewHomeTab}
-            title="New Home tab"
-            aria-label="New Home tab"
+            title={t("tabs.newHome")}
+            aria-label={t("tabs.newHome")}
             className={`flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.11] bg-transparent py-2 text-xs font-medium text-[#7C80A3] transition hover:border-white/[0.20] hover:bg-[#1C1F38]/70 hover:text-[#E4E6F2] focus-visible:outline-none ${
               collapsed ? "px-0" : "px-3"
             }`}
@@ -302,7 +302,7 @@ export function ProjectTabBar({
         </div>
 
         {/* Vertical Tab List */}
-        <div className="flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-3">
+        <div role="tablist" aria-orientation="vertical" aria-label="Open tabs" className="flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-3">
           {tabs.map((tab) => {
             const active = tab.id === activeTabId;
             const isHome = tab.kind === "home";
@@ -338,6 +338,8 @@ export function ProjectTabBar({
                 {collapsed ? (
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => onSelectTab(tab.id)}
                     title={label}
                     aria-label={label}
@@ -401,13 +403,15 @@ export function ProjectTabBar({
                             else if (e.key === "Escape") cancelRename();
                           }}
                           onBlur={() => commitRename(tab.id)}
-                          placeholder={isHome ? "Home" : isLibrary ? t("drop.savedVideos") : proj?.title || "Video"}
-                          aria-label="Rename tab"
+                          placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
+                          aria-label={t("tabs.renamePlaceholder")}
                           className="w-full rounded border border-[#FFB053] bg-[#101223] px-1.5 py-0.5 text-xs font-medium text-[#E4E6F2] outline-none"
                         />
                       ) : (
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={active}
                           onClick={() => onSelectTab(tab.id)}
                           title={`${label} (double-click to rename)`}
                           className="block w-full text-left focus-visible:outline-none"

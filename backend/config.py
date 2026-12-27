@@ -317,6 +317,12 @@ def validate_speaker_for_model(speaker_id: str, model: str) -> None:
             f"Speaker '{speaker_id}' is a classic bulbul:v3 voice and cannot be sent to {model}. "
             "Enable bulbul:v3 in Studio Settings or pick a v4 voice."
         )
+    if "v3" in m_low and not is_v3_only_speaker(speaker_id) and (
+        speaker_id in ALL_KNOWN_PRO_SPEAKERS or speaker_id in FLASH_ONLY_SPEAKER_IDS
+    ):
+        raise ValueError(
+            f"Speaker '{speaker_id}' is a v4 persona and cannot be used with {model}. Pick a Classic v3 voice."
+        )
 
 
 def supports_emotion_tags(model: str) -> bool:
@@ -344,7 +350,9 @@ def resolve_tts_model_for_speaker(
             raise ValueError(
                 f"Model '{chosen}' is currently disabled in Studio Settings. Enable it there to use it."
             )
-        if chosen == "bulbul:v3" and not is_v3_only_speaker(speaker_id) and speaker_id in SPEAKER_BY_ID:
+        if chosen == "bulbul:v3" and not is_v3_only_speaker(speaker_id) and (
+            speaker_id in SPEAKER_BY_ID or speaker_id in EXTRA_PRO_SPEAKER_IDS
+        ):
             raise ValueError(
                 f"Speaker '{speaker_id}' is a v4 persona and cannot be used with bulbul:v3. Pick a Classic v3 voice."
             )

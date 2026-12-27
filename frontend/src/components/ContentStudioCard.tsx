@@ -182,12 +182,17 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
   );
 
   const csStatus = project.cs_status || "";
+  const [csRunSeq, setCsRunSeq] = useState(0);
   const [expanded, setExpanded] = useState(
     () => project.cs_status === "processing" || project.cs_status === "error"
   );
   useEffect(() => {
     if (project.cs_status === "processing" || project.cs_status === "error") {
       setExpanded(true);
+    }
+    if (project.cs_status === "completed") {
+      setLocalError(null);
+      setCsRunSeq((n) => n + 1);
     }
   }, [project.cs_status]);
   const isBusy = starting || csStatus === "processing";
@@ -555,7 +560,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
         <div className="space-y-2.5">
           <video
             ref={csVideoRef}
-            src={`${project.cs_video_url}?${new URLSearchParams({ j: project.cs_job_id || project.cs_mode || "cs" }).toString()}`}
+            src={`${project.cs_video_url}?${new URLSearchParams({ j: project.cs_job_id || project.cs_mode || "cs", r: String(csRunSeq) }).toString()}`}
             controls
             onPlay={onVideoPlay}
             onError={() => setLocalError("Content Studio video failed to load.")}

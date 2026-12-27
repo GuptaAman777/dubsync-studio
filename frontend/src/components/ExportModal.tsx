@@ -52,6 +52,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
   };
 
   const mixQa = project.mix_qa;
+  const revQuery = mixQa?.revision ? `?v=${encodeURIComponent(mixQa.revision)}` : "";
 
   return (
     <Modal ariaLabel={t("export.title")} onClose={onClose} maxWidthClass="max-w-lg">
@@ -155,7 +156,9 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
             </div>
             {!advancedFilters ? (
               <p className="text-[11px] text-[#7C80A3]">
-                Exports unmodified generated Bulbul audio directly — zero EQ, trimming, time-stretch, limiting, or bed mixing.
+                {preserveStems
+                  ? "Exports unmodified Bulbul voice mixed with your AI-separated background stem (−4.5 dB lookahead ducking)."
+                  : "Exports unmodified generated Bulbul audio directly — zero EQ, trimming, time-stretch, limiting, or bed mixing."}
               </p>
             ) : (
               <>
@@ -239,7 +242,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
           <div className="grid gap-2.5 border-t border-white/[0.09] pt-4 sm:grid-cols-3">
             {project.exported_mp4_url ? (
               <a
-                href={project.exported_mp4_url}
+                href={`${project.exported_mp4_url}${revQuery}`}
                 download
                 className="flex flex-col items-center gap-1.5 rounded-lg border border-white/[0.10] bg-[#232746] p-3 text-center text-xs font-semibold text-[#E4E6F2] transition hover:bg-[#3133A3]"
               >
@@ -254,7 +257,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
             )}
             {project.dubbed_audio_url ? (
               <a
-                href={`/api/projects/${project.id}/export/wav`}
+                href={`/api/projects/${project.id}/export/wav${revQuery}`}
                 download
                 className="flex flex-col items-center gap-1.5 rounded-lg border border-white/[0.10] bg-[#232746] p-3 text-center text-xs font-semibold text-[#E4E6F2] transition hover:bg-[#3133A3]"
               >
@@ -269,7 +272,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
             )}
             {project.exported_srt_url ? (
               <a
-                href={project.exported_srt_url}
+                href={`${project.exported_srt_url}${revQuery}`}
                 download
                 className="flex flex-col items-center gap-1.5 rounded-lg border border-white/[0.10] bg-[#232746] p-3 text-center text-xs font-semibold text-[#E4E6F2] transition hover:bg-[#3133A3]"
               >
