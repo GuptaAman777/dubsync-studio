@@ -19,6 +19,7 @@ interface DubConfigBarProps {
   onOpenSpeakers?: () => void;
   preserveStems?: boolean;
   onPreserveStemsChange?: (next: boolean) => void;
+  stemSeparatorAvailable?: boolean;
   activeStemDevice?: "gpu" | "cpu";
   stemBusyPct?: number | null;
   stemVolume?: number;
@@ -112,6 +113,7 @@ export function DubConfigBar({
   onOpenSpeakers,
   preserveStems = true,
   onPreserveStemsChange,
+  stemSeparatorAvailable = true,
   activeStemDevice = "cpu",
   stemBusyPct = null,
   stemVolume = 0.5,
@@ -585,20 +587,24 @@ export function DubConfigBar({
       </div>
 
       {onPreserveStemsChange && (() => {
-        const stemBusy = stemBusyPct !== null && stemBusyPct !== undefined;
+        const stemsUnavailable = stemSeparatorAvailable === false;
+        const effectivePreserveStems = stemsUnavailable ? false : preserveStems;
+        const stemBusy = !stemsUnavailable && stemBusyPct !== null && stemBusyPct !== undefined;
         const clampedPct = Math.min(100, Math.max(0, Math.round(stemBusyPct ?? 0)));
-        const controlsLocked = isProcessing || stemBusy;
+        const controlsLocked = isProcessing || stemBusy || stemsUnavailable;
         return (
           <div
             aria-busy={stemBusy || undefined}
             className={`relative mt-3 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3 transition select-none ${
-              controlsLocked ? "cursor-wait" : ""
+              isProcessing || stemBusy ? "cursor-wait" : ""
             } ${
               isProcessing && !stemBusy ? "pointer-events-none opacity-60" : ""
             } ${
               stemBusy
                 ? "border-[#E96C2F]/45 bg-[#1C1F38]"
-                : preserveStems
+                : stemsUnavailable
+                ? "border-[#FFB053]/25 bg-[#101223]/70"
+                : effectivePreserveStems
                 ? "border-[#6FD39C]/35 bg-[#6FD39C]/[0.06] hover:border-[#6FD39C]/50 hover:bg-[#6FD39C]/[0.08]"
                 : "border-white/[0.09] bg-[#101223]/70 hover:border-white/[0.18] hover:bg-[#1C1F38]/60"
             }`}
@@ -616,7 +622,9 @@ export function DubConfigBar({
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
                   stemBusy
                     ? "border-[#E96C2F]/40 bg-[#E96C2F]/[0.14] text-[#FFB053]"
-                    : preserveStems
+                    : stemsUnavailable
+                    ? "border-[#FFB053]/30 bg-[#FFB053]/[0.10] text-[#FFB053]"
+                    : effectivePreserveStems
                     ? "border-[#6FD39C]/35 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
                     : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3]"
                 }`}
@@ -632,13 +640,26 @@ export function DubConfigBar({
                   <span className="text-[13px] font-semibold text-[#E4E6F2]">
                     Preserve Original Background
                   </span>
-                  <span className="font-mono-num rounded bg-[#8196F8]/[0.12] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#8196F8]">
-                    AI Stems
-                  </span>
+                  {stemsUnavailable ? (
+                    <span
+                      title="AI stem weights are not installed on this CPU-only host (Mid/Side STFT fallback disabled to avoid center-panned vocal bleed)"
+                      className="font-mono-num rounded bg-[#FFB053]/[0.14] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#FFB053]"
+                    >
+                      CPU-only · Fallback
+                    </span>
+                  ) : (
+                    <span className="font-mono-num rounded bg-[#8196F8]/[0.12] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#8196F8]">
+                      AI Stems
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => onOpenSettings?.()}
-                    title="Switch stem separation GPU / CPU compute in Settings"
+                    title={
+                      stemsUnavailable
+                        ? "View local stem separation setup in Settings"
+                        : "Switch stem separation GPU / CPU compute in Settings"
+                    }
                     className="font-mono-num inline-flex items-center gap-1 rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#B8BCD4] transition hover:border-white/[0.18] hover:text-[#E4E6F2]"
                   >
                     <Cpu className="h-3 w-3 text-[#7C80A3]" />
@@ -646,19 +667,27 @@ export function DubConfigBar({
                   </button>
                 </div>
                 <p className="mt-0.5 text-xs text-[#7C80A3]">
-                  {stemBusy
-                    ? clampedPct >= 100
+                  {stemsUnavailable ? (
+                    <>
+                      Disabled on this CPU-only host to avoid Mid/Side vocal bleed. Install{" "}
+                      <span className="font-mono-num text-[#FFB053]">requirements-ml.txt</span>{" "}
+                      locally with a GPU for MDX-Net AI stems.
+                    </>
+                  ) : stemBusy ? (
+                    clampedPct >= 100
                       ? "Background stems mixed into audio track"
                       : `Separating & mixing background stems (${activeStemDevice.toUpperCase()}) — ${clampedPct}%`
-                    : preserveStems
-                    ? "Keeps music & SFX separated via MDX-Net (0 credits) & feeds clean vocals to STT"
-                    : "Not enabled — outputs raw dubbed voice only (original music and ambience are muted)"}
+                  ) : effectivePreserveStems ? (
+                    "Keeps music & SFX separated via MDX-Net (0 credits) & feeds clean vocals to STT"
+                  ) : (
+                    "Not enabled — outputs raw dubbed voice only (original music and ambience are muted)"
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-3">
-              {!stemBusy && preserveStems && projectStatus === "completed" && onStemVolumeChange && (
+              {!stemBusy && effectivePreserveStems && projectStatus === "completed" && onStemVolumeChange && (
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
@@ -685,31 +714,44 @@ export function DubConfigBar({
                   type="button"
                   role="switch"
                   aria-label="Preserve Original Background"
-                  aria-checked={preserveStems}
+                  aria-checked={effectivePreserveStems}
                   disabled={controlsLocked}
+                  title={
+                    stemsUnavailable
+                      ? "Unavailable on CPU-only host — install requirements-ml.txt locally with a GPU for MDX-Net AI stems"
+                      : undefined
+                  }
                   onClick={() => {
-                    if (!controlsLocked) onPreserveStemsChange(!preserveStems);
+                    if (!controlsLocked) onPreserveStemsChange(!effectivePreserveStems);
                   }}
-                  className="flex items-center gap-2.5 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] disabled:cursor-wait"
+                  className={`flex items-center gap-2.5 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
+                    stemsUnavailable
+                      ? "cursor-not-allowed opacity-60"
+                      : "disabled:cursor-wait"
+                  }`}
                 >
                   <span
                     className={`font-mono-num text-[11px] font-semibold uppercase tracking-wide ${
-                      preserveStems ? "text-[#6FD39C]" : "text-[#7C80A3]"
+                      stemsUnavailable
+                        ? "text-[#FFB053]"
+                        : effectivePreserveStems
+                        ? "text-[#6FD39C]"
+                        : "text-[#7C80A3]"
                     }`}
                   >
-                    {preserveStems ? "ON" : "NOT ENABLED"}
+                    {stemsUnavailable ? "LOCKED OFF" : effectivePreserveStems ? "ON" : "NOT ENABLED"}
                   </span>
                   <span
                     aria-hidden="true"
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
-                      preserveStems
+                      effectivePreserveStems
                         ? "border-[#6FD39C]/60 bg-[#6FD39C]"
                         : "border-white/[0.12] bg-[#232746]"
                     }`}
                   >
                     <span
                       className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                        preserveStems ? "translate-x-[22px]" : "translate-x-[3px]"
+                        effectivePreserveStems ? "translate-x-[22px]" : "translate-x-[3px]"
                       }`}
                     />
                   </span>

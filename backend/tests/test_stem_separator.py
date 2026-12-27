@@ -281,3 +281,82 @@ def test_run_separation_once_survives_deleted_pty_eio(
         assert v_dst.is_file() and b_dst.is_file()
     finally:
         stem_separator.release_separator()
+
+
+@pytest.mark.asyncio
+async def test_rebuild_does_not_auto_enable_stems_from_duck_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.config import Settings
+    from backend.core.cache import RequestCache
+    from backend.core.job_runner import JobRunner
+    from backend.db.database import init_db, open_db
+
+    settings = Settings(
+        DATA_DIR=str(tmp_path / "data"),
+        DRY_RUN=True,
+        PUBLIC_DEMO_MODE=False,
+    )
+    settings.ensure_dirs()
+    await init_db(settings.db_path)
+
+    pid = "ducknostem01"
+    sr = 44100
+    orig_wav = settings.uploads_dir / f"{pid}_original.wav"
+    sig_orig = _sine(180.0, 0.8, sr, amp=0.5)
+    write_wav_float32(orig_wav, np.stack([sig_orig, sig_orig], axis=1), sr)
+
+    # Pre-populate cached stems to verify even cached stems are NOT auto-enabled when preserve_background_stems=False
+    stems_dir = settings.uploads_dir / f"{pid}_stems"
+    write_wav_float32(stems_dir / "vocals.wav", np.stack([sig_orig, sig_orig], axis=1), sr)
+    write_wav_float32(stems_dir / "background.wav", np.stack([sig_orig * 0.6, sig_orig * 0.6], axis=1), sr)
+
+    seg_key = "seg_duck_test_key"
+    cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=10, owner_id="legacy")
+    seg_wav = cache.audio_file_path(seg_key, "wav")
+    seg_wav.parent.mkdir(parents=True, exist_ok=True)
+    _write_pcm16_mono(seg_wav, _sine(440.0, 0.5, sr, amp=0.4), sr)
+
+    fake_video = settings.uploads_dir / f"{pid}.mp4"
+    fake_video.write_bytes(b"\x00" * 64)
+
+    async with open_db(settings.db_path) as db:
+        await db.execute(
+            """
+            INSERT INTO projects (
+                id, owner_id, title, original_video_path, original_wav_path,
+                duration_ms, audio_sample_rate, original_duck_volume, status, created_at
+            ) VALUES (?, 'legacy', 'NoAutoStem', ?, ?, 800, 44100, 0.5, 'completed', '2026-12-27T00:00:00Z')
+            """,
+            (pid, str(fake_video), str(orig_wav)),
+        )
+        await db.execute(
+            """
+            INSERT INTO segments (
+                id, project_id, order_index, start_ms, end_ms,
+                source_text, dub_text, speaker_id, tts_model, beta_cache_key
+            ) VALUES ('seg1', ?, 0, 0, 500, 'Hi', 'नमस्ते', 'rehan_hi_social', 'bulbul:v4-pro', ?)
+            """,
+            (pid, seg_key),
+        )
+        await db.commit()
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("separate_voice_and_bed must not run when preserve_background_stems=False")
+
+    monkeypatch.setattr(stem_separator, "separate_voice_and_bed", _boom)
+
+    runner = JobRunner(cache, settings)
+    res = await runner.rebuild_and_export(
+        pid,
+        original_duck_volume=0.5,
+        preserve_background_stems=False,
+        advanced_filters=False,
+        skip_video_mux=True,
+    )
+    assert res["mix_qa"]["preserve_background_stems"] is False
+    assert res["mix_qa"]["bed_source"] == "none"
+
+    proj_after = await runner._get_project(pid)
+    assert float(proj_after["original_duck_volume"]) == 0.0
+

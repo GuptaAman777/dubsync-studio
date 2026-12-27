@@ -304,19 +304,36 @@ class JobRunner:
                 prev_mix_qa = json.loads(proj.get("mix_qa_json") or "{}")
             except (TypeError, ValueError):
                 prev_mix_qa = {}
-            want_stems = (
-                bool(preserve_background_stems)
-                if preserve_background_stems is not None
-                else bool(
-                    prev_mix_qa["preserve_background_stems"]
-                    if "preserve_background_stems" in prev_mix_qa
-                    else (not self.settings.dry_run)
-                )
+            from backend.core.stem_separator import (
+                is_stem_separator_available,
+                resolve_active_stem_device,
+                separate_voice_and_bed,
             )
+
+            stem_sep_available = is_stem_separator_available()
             stems_dir = self.settings.uploads_dir / f"{project_id}_stems"
             cached_vocals = stems_dir / "vocals.wav"
             cached_bg = stems_dir / "background.wav"
-            if preserve_background_stems is not None or "preserve_background_stems" not in prev_mix_qa:
+            has_cached_stems = (
+                cached_vocals.is_file()
+                and cached_vocals.stat().st_size > 44
+                and cached_bg.is_file()
+                and cached_bg.stat().st_size > 44
+            )
+            if preserve_background_stems is not None:
+                want_stems = bool(preserve_background_stems)
+            elif "preserve_background_stems" in prev_mix_qa:
+                want_stems = bool(prev_mix_qa["preserve_background_stems"]) and (
+                    stem_sep_available or has_cached_stems
+                )
+            else:
+                want_stems = (not self.settings.dry_run) and stem_sep_available
+
+            if (
+                preserve_background_stems is not None
+                or "preserve_background_stems" not in prev_mix_qa
+                or bool(prev_mix_qa.get("preserve_background_stems")) != want_stems
+            ):
                 had_stem_pref = "preserve_background_stems" in prev_mix_qa
                 prev_mix_qa["preserve_background_stems"] = want_stems
                 raw_duck = proj.get("original_duck_volume")
@@ -325,7 +342,7 @@ class JobRunner:
                 next_duck = (
                     (0.5 if cur_duck <= 0.001 or is_legacy_default else cur_duck)
                     if want_stems
-                    else cur_duck
+                    else 0.0
                 )
                 async with open_db(self.settings.db_path) as db:
                     await db.execute(
@@ -337,35 +354,23 @@ class JobRunner:
                 proj["original_duck_volume"] = next_duck
 
             await self._ensure_project_exists(project_id)
-            if want_stems and not (
-                cached_vocals.is_file()
-                and cached_vocals.stat().st_size > 44
-                and cached_bg.is_file()
-                and cached_bg.stat().st_size > 44
-            ):
-                from backend.core.stem_separator import (
-                    is_stem_separator_available,
-                    resolve_active_stem_device,
-                    separate_voice_and_bed,
-                )
-
-                if is_stem_separator_available():
-                    stem_dev = resolve_active_stem_device(self.settings.effective_stem_device)
-                    current_step = f"Separating Background Stems (MDX-Net · {stem_dev.upper()})"
-                    await self._set_progress(project_id, "processing", current_step, 22)
-                    try:
-                        await asyncio.to_thread(
-                            separate_voice_and_bed,
-                            orig_wav,
-                            stems_dir,
-                            self.settings.effective_stem_device,
-                        )
-                    except Exception as exc:
-                        logger.warning(
-                            "Inline stem separation failed for %s (%s); continuing without stems.",
-                            project_id,
-                            exc,
-                        )
+            if want_stems and not has_cached_stems and stem_sep_available:
+                stem_dev = resolve_active_stem_device(self.settings.effective_stem_device)
+                current_step = f"Separating Background Stems (MDX-Net · {stem_dev.upper()})"
+                await self._set_progress(project_id, "processing", current_step, 22)
+                try:
+                    await asyncio.to_thread(
+                        separate_voice_and_bed,
+                        orig_wav,
+                        stems_dir,
+                        self.settings.effective_stem_device,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Inline stem separation failed for %s (%s); continuing without stems.",
+                        project_id,
+                        exc,
+                    )
 
             # Step 2 + Step 3: Transcribe (Saaras) + Prosody DSP
             # Prefer clean AI-separated vocals.wav when already cached for this project
@@ -1366,13 +1371,19 @@ class JobRunner:
 
         cached_bg = stems_dir / "background.wav"
         cached_voc = stems_dir / "vocals.wav"
-        want_stems = bool(preserve_background_stems or (original_duck_volume > 0.001 and cached_bg.is_file()))
+        # Only load/separate stems when explicitly requested; never let a stale original_duck_volume auto-enable them.
+        want_stems = bool(preserve_background_stems)
+        effective_duck_volume = (
+            float(original_duck_volume)
+            if (preserve_background_stems or advanced_filters)
+            else 0.0
+        )
         if want_stems:
             preferred_dev = self.settings.effective_stem_device
             active_stem_device = resolve_active_stem_device(preferred_dev)
             if cached_bg.is_file() and cached_voc.is_file() and cached_bg.stat().st_size > 44:
                 bg_stem_path = cached_bg
-            elif preserve_background_stems and orig_wav_path and orig_wav_path.is_file():
+            elif orig_wav_path and orig_wav_path.is_file():
                 try:
                     _, bg_stem_path = await asyncio.to_thread(
                         separate_voice_and_bed,
@@ -1393,7 +1404,7 @@ class JobRunner:
             video_duration_ms=int(proj["duration_ms"]),
             out_wav_path=master_wav,
             original_wav_path=orig_wav_path,
-            original_duck_volume=original_duck_volume,
+            original_duck_volume=effective_duck_volume,
             master_sample_rate=master_sr,
             dub_only_wav_path=dub_only_wav,
             eq_match_strength=eq_match_strength,
@@ -1466,7 +1477,7 @@ class JobRunner:
                     (
                         str(master_wav),
                         json.dumps(mix_qa, ensure_ascii=False),
-                        original_duck_volume,
+                        effective_duck_volume,
                         project_id,
                     ),
                 )
@@ -1484,7 +1495,7 @@ class JobRunner:
                         str(out_srt),
                         srt_mode,
                         json.dumps(mix_qa, ensure_ascii=False),
-                        original_duck_volume,
+                        effective_duck_volume,
                         project_id,
                     ),
                 )

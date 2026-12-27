@@ -20,6 +20,7 @@ import { SpeakerAssignModal } from "./components/SpeakerAssignModal";
 import { TopBar } from "./components/TopBar";
 import { UploadDropzone } from "./components/UploadDropzone";
 import type {
+  AppSettings,
   BugTicket,
   ConfigCatalog,
   HealthInfo,
@@ -88,6 +89,7 @@ export default function App() {
   const { t } = useI18n();
   const [catalog, setCatalog] = useState<ConfigCatalog | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySummary | null>(null);
   const [bugs, setBugs] = useState<BugTicket[]>([]);
 
@@ -176,6 +178,9 @@ export default function App() {
   const activeTranslateModel = health?.models?.translate || "sarvam-105b";
   const activeEmotionEngine = health?.models?.emotion || "sarvam-prism";
   const activeLlmModel = health?.models?.llm || "sarvam-105b";
+  const stemSeparatorAvailable =
+    appSettings?.stem_separator_available ?? health?.stem_separator_available;
+  const stemsUnavailable = stemSeparatorAvailable === false;
 
   // Paced loading-screen playback so super-fast/cached steps still animate cleanly (~600ms/step)
   // before vanishing (750ms) to reveal the Video Studio Window. Never delays backend processing!
@@ -197,7 +202,7 @@ export default function App() {
     const stages: Array<{ key: string; pct: number; label: string }> = [
       { key: "Extracting", pct: 12, label: "Extracting Audio (FFmpeg)" },
     ];
-    if (preserveBgStems) {
+    if (preserveBgStems && !stemsUnavailable) {
       stages.push({
         key: "Separating",
         pct: 22,
@@ -226,6 +231,7 @@ export default function App() {
     return stages;
   }, [
     preserveBgStems,
+    stemsUnavailable,
     project?.mix_qa?.preserve_background_stems,
     health?.active_stem_device,
     activeSttModel,
@@ -412,14 +418,16 @@ export default function App() {
   const refreshMeta = useCallback(async () => {
     const reqId = ++metaReqIdRef.current;
     try {
-      const [h, t, b, list] = await Promise.all([
+      const [h, s, t, b, list] = await Promise.all([
         api.health(),
+        api.getSettings().catch(() => null),
         api.telemetry(),
         api.listBugs(),
         api.listProjects(),
       ]);
       if (reqId !== metaReqIdRef.current) return;
       setHealth(h);
+      if (s) setAppSettings(s);
       setTelemetry(t);
       setBugs(b);
       setSavedProjects(list);
@@ -846,7 +854,9 @@ export default function App() {
     setTargetLang(project.target_language || "hi-IN");
     setDubStyle(project.localization_style || "hinglish_creator");
     setNumSpeakers(Math.min(4, Math.max(1, project.num_speakers || 1)));
-    setPreserveBgStems(project.mix_qa?.preserve_background_stems ?? true);
+    setPreserveBgStems(
+      stemsUnavailable ? false : (project.mix_qa?.preserve_background_stems ?? true)
+    );
     setStemVolumeDraft(
       project.original_duck_volume && project.original_duck_volume > 0.01
         ? project.original_duck_volume
@@ -867,7 +877,14 @@ export default function App() {
     } else if (project.default_speaker_id) {
       setSpeakerId(project.default_speaker_id);
     }
-  }, [project?.id, catalog]);
+  }, [project?.id, catalog, stemsUnavailable]);
+
+  // Force Preserve Original Background off whenever host reports ML stem separator unavailable
+  useEffect(() => {
+    if (stemsUnavailable) {
+      setPreserveBgStems(false);
+    }
+  }, [stemsUnavailable]);
 
   // Automatically open voice assignment prompt once when a multi-speaker job pauses at awaiting_voices.
   useEffect(() => {
@@ -1022,13 +1039,14 @@ export default function App() {
     stopAllAudio();
     setError(null);
     try {
+      const effectivePreserveStems = stemsUnavailable ? false : preserveBgStems;
       await api.startDub(project.id, {
         target_language: targetLang,
         localization_style: dubStyle,
         default_speaker_id: speakerId,
         default_tts_model: ttsModel,
         num_speakers: numSpeakers,
-        preserve_background_stems: preserveBgStems,
+        preserve_background_stems: effectivePreserveStems,
       });
       dismissedSpeakerPromptRef.current.delete(project.id);
       setSpeakerModalOpen(false);
@@ -1045,7 +1063,7 @@ export default function App() {
             num_speakers: numSpeakers,
             mix_qa: {
               ...(cur.mix_qa ?? {}),
-              preserve_background_stems: preserveBgStems,
+              preserve_background_stems: effectivePreserveStems,
             },
             status: "processing",
             progress_step: "Starting pipeline...",
@@ -1198,6 +1216,10 @@ export default function App() {
 
   // Top-bar toggle: pre-dub just flips preference; completed video shows inline % ONLY on that toggle (no full-screen animation)
   const handleTogglePreserveStems = async (nextOn: boolean) => {
+    if (stemsUnavailable) {
+      setPreserveBgStems(false);
+      return;
+    }
     setPreserveBgStems(nextOn);
     if (!project || project.status !== "completed") return;
     const targetProjId = project.id;
@@ -1431,9 +1453,10 @@ export default function App() {
               if (project) dismissedSpeakerPromptRef.current.delete(project.id);
               setSpeakerModalOpen(true);
             }}
-            preserveStems={preserveBgStems}
+            preserveStems={stemsUnavailable ? false : preserveBgStems}
             onPreserveStemsChange={handleTogglePreserveStems}
-            activeStemDevice={health?.active_stem_device ?? "cpu"}
+            stemSeparatorAvailable={stemSeparatorAvailable}
+            activeStemDevice={appSettings?.active_stem_device ?? health?.active_stem_device ?? "cpu"}
             stemBusyPct={stemBusyPct}
             stemVolume={stemVolumeDraft}
             onStemVolumeChange={handleStemVolumeChange}
@@ -1527,8 +1550,8 @@ export default function App() {
               }
               allDone={animDone}
               exiting={Boolean(pipelineAnim?.exiting)}
-              preserveBackgroundStems={preserveBgStems}
-              stemDevice={health?.active_stem_device ?? "cpu"}
+              preserveBackgroundStems={preserveBgStems && !stemsUnavailable}
+              stemDevice={appSettings?.active_stem_device ?? health?.active_stem_device ?? "cpu"}
             />
           </div>
         ) : project.status === "awaiting_voices" ? (
