@@ -255,7 +255,7 @@ export function ProjectTabBar({
           collapsed ? "w-[58px]" : "w-[244px]"
         }`}
       >
-        <div className="flex h-full max-h-[calc(100vh-56px)] flex-col md:sticky md:top-[56px]">
+        <div className="flex h-full flex-col md:sticky md:top-[57px] md:h-[calc(100vh-57px)] md:max-h-[calc(100vh-57px)]">
         {/* Sidebar Header */}
         <div
           className={`flex items-center border-b border-white/[0.08] px-3 py-2.5 ${

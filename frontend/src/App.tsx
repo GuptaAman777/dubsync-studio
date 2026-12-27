@@ -1400,6 +1400,7 @@ export default function App() {
           onRenameTab={handleRenameTab}
         />
 
+        <div className="flex min-w-0 flex-1 flex-col">
         <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 pt-4 pb-8 sm:px-5 sm:pt-4 sm:pb-10">
         {health?.public_demo_mode && !warnDismissed && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FFB053]/35 bg-[#FFB053]/10 px-4 py-2.5 text-xs text-[#FFB053]">
@@ -1753,6 +1754,8 @@ export default function App() {
           </div>
         )}
       </main>
+      <Footer models={health?.models} />
+      </div>
       </div>
 
       {speakerModalOpen && project && (
@@ -1879,7 +1882,6 @@ export default function App() {
         </div>
       )}
 
-      <Footer models={health?.models} />
     </div>
   );
 }
