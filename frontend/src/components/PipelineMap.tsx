@@ -87,9 +87,9 @@ function edgeStroke(status: NodeStatus): { color: string; dash: string; width: n
     case "active":
       return { color: "#E96C2F", dash: "6 5", width: 2.2, opacity: 1 };
     case "skipped":
-      return { color: "#7C80A3", dash: "3 5", width: 1.25, opacity: 0.25 };
+      return { color: "#8E93B8", dash: "3 5", width: 1.25, opacity: 0.25 };
     default:
-      return { color: "#7C80A3", dash: "4 5", width: 1.35, opacity: 0.3 };
+      return { color: "#8E93B8", dash: "4 5", width: 1.35, opacity: 0.3 };
   }
 }
 
@@ -169,8 +169,8 @@ function EdgeLabel({
 function NodeStatusIconHtml({ state }: { state: NodeStatus }) {
   if (state === "done") return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#6FD39C]" />;
   if (state === "active") return <Loader2 className="h-3.5 w-3.5 shrink-0 text-[#FFB053] motion-safe:animate-spin" />;
-  if (state === "skipped") return <MinusCircle className="h-3.5 w-3.5 shrink-0 text-[#7C80A3]" />;
-  return <Circle className="h-3.5 w-3.5 shrink-0 text-[#7C80A3]/45" />;
+  if (state === "skipped") return <MinusCircle className="h-3.5 w-3.5 shrink-0 text-[#8E93B8]" />;
+  return <Circle className="h-3.5 w-3.5 shrink-0 text-[#8E93B8]/45" />;
 }
 
 export function PipelineMap({
@@ -586,13 +586,13 @@ export function PipelineMap({
               : overrideStepLabel || project?.progress_step || "Processing..."}
           </span>
           {!isCompleted && (
-            <span className="font-mono-num hidden rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-[#7C80A3] sm:inline-block">
+            <span className="font-mono-num hidden rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-[#8E93B8] sm:inline-block">
               Step {stepNum} of {activeStageOrder.length}
             </span>
           )}
         </div>
         <div className="flex items-center gap-4">
-          <div className="hidden items-center gap-3 text-[11px] text-[#7C80A3] md:flex">
+          <div className="hidden items-center gap-3 text-[11px] text-[#8E93B8] md:flex">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-[#6FD39C]" />
               Local · 0 cr
@@ -774,7 +774,7 @@ export function PipelineMap({
               ? "rgba(129,150,248,0.14)"
               : "rgba(111,211,156,0.14)";
             const badgeFg = isSkip
-              ? "#7C80A3"
+              ? "#8E93B8"
               : n.badge === "API"
               ? "#A8B8FF"
               : "#6FD39C";
@@ -847,8 +847,8 @@ export function PipelineMap({
                   </g>
                 ) : isSkip ? (
                   <g transform={`translate(${n.x + n.w - 17}, ${n.y + 7})`}>
-                    <circle cx="5.5" cy="6" r="5.5" fill="none" stroke="#7C80A3" strokeWidth="1" />
-                    <line x1="3.1" y1="6" x2="7.9" y2="6" stroke="#7C80A3" strokeWidth="1.3" strokeLinecap="round" />
+                    <circle cx="5.5" cy="6" r="5.5" fill="none" stroke="#8E93B8" strokeWidth="1" />
+                    <line x1="3.1" y1="6" x2="7.9" y2="6" stroke="#8E93B8" strokeWidth="1.3" strokeLinecap="round" />
                   </g>
                 ) : showNodePct && subProgress ? (
                   <g>
@@ -899,7 +899,7 @@ export function PipelineMap({
                   x={n.x + n.w / 2}
                   y={n.y + n.h * 0.59}
                   textAnchor="middle"
-                  fill={isSkip ? "#7C80A3" : "#E4E6F2"}
+                  fill={isSkip ? "#8E93B8" : "#E4E6F2"}
                   fontSize="11.5"
                   fontWeight="600"
                   fontFamily="Figtree, system-ui, sans-serif"
@@ -911,7 +911,7 @@ export function PipelineMap({
                   x={n.x + n.w / 2}
                   y={n.y + n.h - (showNodePct ? 11.5 : 8.5)}
                   textAnchor="middle"
-                  fill={isAct ? "#FFB053" : isDone ? "#6FD39C" : "#7C80A3"}
+                  fill={isAct ? "#FFB053" : isDone ? "#6FD39C" : "#8E93B8"}
                   fontSize="8.2"
                   fontFamily="JetBrains Mono, ui-monospace, monospace"
                 >
@@ -973,10 +973,10 @@ export function PipelineMap({
                 <NodeStatusIconHtml state={n.status} />
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold text-[#E4E6F2]">{n.label}</p>
-                  <p className="font-mono-num truncate text-[11px] text-[#7C80A3]">{n.sub}</p>
+                  <p className="font-mono-num truncate text-[11px] text-[#8E93B8]">{n.sub}</p>
                 </div>
               </div>
-              <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[#7C80A3]">
+              <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] font-medium uppercase text-[#8E93B8]">
                 {showPct && subProgress
                   ? `${subProgress.pct}%`
                   : n.status === "skipped"

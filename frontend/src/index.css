@@ -15,7 +15,7 @@
   --ink: #e4e6f2;
   --ink-2: #b8bcd4;
   --ink-dark: #131313;
-  --mute: #7c80a3;
+  --mute: #8e93b8;
   --line: rgba(180, 183, 214, 0.11);
   --border-subtle: rgba(180, 183, 214, 0.07);
   --border-default: rgba(180, 183, 214, 0.11);
@@ -45,6 +45,18 @@
     font-family: "Figtree", system-ui, sans-serif;
     font-size: 15px;
     line-height: 1.5;
+    caret-color: var(--or);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   button:focus-visible,
@@ -84,11 +96,6 @@
 }
 
 @layer components {
-  .font-pixel {
-    font-family: "Silkscreen", ui-monospace, monospace;
-    letter-spacing: 0.02em;
-  }
-
   .font-mono-num {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
@@ -121,7 +128,8 @@
 
   .studio-btn-primary {
     background-color: var(--or);
-    color: #ffffff;
+    color: #131313;
+    font-weight: 600;
     border: 1px solid rgba(255, 255, 255, 0.14);
   }
   .studio-btn-primary:hover:not(:disabled) {
@@ -147,71 +155,6 @@
   .studio-btn-ghost:hover:not(:disabled) {
     background-color: var(--surface-3);
     color: var(--ink);
-    border-color: var(--border-strong);
-  }
-
-  /* Refined studio surfaces preserving legacy class names across modals/screens */
-  .pixel-card {
-    background-color: var(--surface-1);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-panel);
-  }
-
-  .pixel-card-beta {
-    background-color: var(--surface-2);
-    border: 1px solid rgba(233, 108, 47, 0.55);
-    border-radius: var(--radius-card);
-    box-shadow: 0 8px 24px -10px rgba(233, 108, 47, 0.25);
-  }
-
-  .pixel-modal {
-    background-color: var(--surface-1);
-    border: 1px solid var(--border-strong);
-    border-radius: 14px;
-    box-shadow: 0 24px 64px -12px rgba(4, 5, 16, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  }
-
-  .pixel-bar {
-    background-color: var(--surface-1);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-panel);
-  }
-
-  .pixel-badge {
-    border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .pixel-btn-pri {
-    background-color: var(--or);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-control);
-    font-weight: 600;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-    transition: background-color 140ms ease, transform 80ms ease, filter 120ms ease;
-  }
-  .pixel-btn-pri:hover:not(:disabled) {
-    background-color: #f27a3f;
-  }
-  .pixel-btn-pri:active:not(:disabled) {
-    transform: translateY(1px);
-  }
-
-  .pixel-btn-sec {
-    background-color: var(--surface-2);
-    color: var(--ink);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-control);
-    font-weight: 500;
-    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-  }
-  .pixel-btn-sec:hover:not(:disabled) {
-    background-color: var(--surface-3);
     border-color: var(--border-strong);
   }
 
@@ -340,6 +283,12 @@
   transition: height 120ms ease;
 }
 
+.studio-range:focus-visible {
+  outline: 2px solid var(--ind2);
+  outline-offset: 5px;
+  border-radius: 9999px;
+}
+
 .studio-range:hover {
   height: 6px;
 }
@@ -347,8 +296,8 @@
 .studio-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 9999px;
   background: var(--or);
   cursor: pointer;
@@ -358,12 +307,12 @@
 }
 
 .studio-range:hover::-webkit-slider-thumb {
-  transform: scale(1.18);
+  transform: scale(1.15);
 }
 
 .studio-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 9999px;
   background: var(--or);
   cursor: pointer;
@@ -373,7 +322,7 @@
 }
 
 .studio-range:hover::-moz-range-thumb {
-  transform: scale(1.18);
+  transform: scale(1.15);
 }
 
 @keyframes pipe-edge-dash {
@@ -423,10 +372,33 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .pixel-blink,
+  .pipe-edge-flow {
+    animation: none !important;
+  }
+  .pixel-drop-in,
+  .pixel-drop-out,
+  .step-backdrop-in,
+  .step-backdrop-out,
+  .step-scale-in,
+  .step-scale-out,
+  .pipe-screen-exit,
+  .pipe-studio-enter {
+    animation-duration: 120ms !important;
+    animation-name: step-backdrop-in !important;
+  }
+  .step-backdrop-out,
+  .pixel-drop-out,
+  .pipe-screen-exit {
+    animation-name: step-backdrop-out !important;
+  }
+  .accordion-grid {
+    transition: opacity 120ms ease;
+  }
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+    transition-property: color, background-color, border-color, opacity, box-shadow !important;
   }
 }

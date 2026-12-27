@@ -59,17 +59,17 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
       <div className="overflow-y-auto p-6">
         <div className="mb-5 flex items-center justify-between border-b border-white/[0.09] pb-3">
           <div>
-            <div className="font-mono-num text-[10px] uppercase text-[#E96C2F]">
+            <div className="font-mono-num text-[11px] uppercase text-[#E96C2F]">
               {t("export.kicker")}
             </div>
             <h3 className="text-lg font-bold text-[#E4E6F2]">{t("export.title")}</h3>
-            <p className="text-xs text-[#7C80A3]">{t("export.subtitle")}</p>
+            <p className="text-xs text-[#8E93B8]">{t("export.subtitle")}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close export dialog"
-            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1.5 text-[#7C80A3] hover:border-white/[0.10] hover:text-[#E4E6F2]"
+            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1.5 text-[#8E93B8] hover:border-white/[0.10] hover:text-[#E4E6F2]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -92,7 +92,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                 className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
                   srtMode === "dub"
                     ? "border-[#E96C2F] bg-[#1C1F38] text-[#FFB053]"
-                    : "border-white/[0.09] bg-[#101223] text-[#7C80A3] hover:border-white/[0.10]"
+                    : "border-white/[0.09] bg-[#101223] text-[#8E93B8] hover:border-white/[0.10]"
                 }`}
               >
                 {t("export.srtDub")}
@@ -104,7 +104,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                 className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
                   srtMode === "bilingual"
                     ? "border-[#8196F8] bg-[#232746] text-[#E4E6F2]"
-                    : "border-white/[0.09] bg-[#101223] text-[#7C80A3] hover:border-white/[0.10]"
+                    : "border-white/[0.09] bg-[#101223] text-[#8E93B8] hover:border-white/[0.10]"
                 }`}
               >
                 {t("export.srtBilingual")}
@@ -113,8 +113,8 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
           </div>
 
           {mixQa && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#6FD39C]/50 bg-[#6FD39C]/10 px-3 py-2 text-[10px]">
-              <span className="font-mono-num rounded border border-[#6FD39C]/50 bg-[#101223] px-1.5 py-0.5 text-[10px] leading-none text-[#6FD39C]">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#6FD39C]/50 bg-[#6FD39C]/10 px-3 py-2 text-[11px]">
+              <span className="font-mono-num rounded border border-[#6FD39C]/50 bg-[#101223] px-1.5 py-0.5 text-[11px] leading-none text-[#6FD39C]">
                 {mixQa.advanced_filters ? "FILTERS ON" : "0 FILTERS · RAW"}
               </span>
               {mixQa.sample_rate != null && (
@@ -123,12 +123,12 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                 </span>
               )}
               {mixQa.master_peak_dbfs != null && (
-                <span className="font-mono text-[#7C80A3]">
+                <span className="font-mono text-[#8E93B8]">
                   Peak: {mixQa.master_peak_dbfs.toFixed(1)} dB
                 </span>
               )}
               {mixQa.export_stale && (
-                <span className="ml-auto rounded border border-[#FFB053]/45 bg-[#FFB053]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FFB053]">
+                <span className="ml-auto rounded border border-[#FFB053]/45 bg-[#FFB053]/15 px-1.5 py-0.5 text-[11px] font-semibold text-[#FFB053]">
                   Audio updated — rebuild MP4/SRT
                 </span>
               )}
@@ -138,24 +138,24 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
           {/* Advanced Audio Processing (OFF by default — pure unmodified Bulbul voice!) */}
           <div className="space-y-3 rounded-lg border border-white/[0.09] bg-[#101223] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-mono-num text-[9px] uppercase text-[#6FD39C]">
+              <span className="font-mono-num text-[11px] uppercase text-[#6FD39C]">
                 {advancedFilters ? "Advanced Audio Processing" : "Exact Clean Voice (0 filters)"}
               </span>
               <button
                 type="button"
                 aria-pressed={advancedFilters}
                 onClick={() => setAdvancedFilters((v) => !v)}
-                className={`rounded-lg border px-2.5 py-1 text-[10px] font-semibold transition ${
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                   advancedFilters
                     ? "border-[#FFB053] bg-[#FFB053]/[0.12] text-[#FFB053]"
-                    : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-[#8196F8] hover:text-[#E4E6F2]"
+                    : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-[#8196F8] hover:text-[#E4E6F2]"
                 }`}
               >
                 {advancedFilters ? "Advanced: ON" : "Advanced: OFF"}
               </button>
             </div>
             {!advancedFilters ? (
-              <p className="text-[11px] text-[#7C80A3]">
+              <p className="text-[11px] text-[#8E93B8]">
                 {preserveStems
                   ? "Exports unmodified Bulbul voice mixed with your AI-separated background stem (−4.5 dB lookahead ducking)."
                   : "Exports unmodified generated Bulbul audio directly — zero EQ, trimming, time-stretch, limiting, or bed mixing."}
@@ -177,14 +177,14 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                     onChange={(e) => setDuckVolume(Number(e.target.value))}
                     className="studio-range w-full"
                   />
-                  <div className="mt-1.5 flex justify-between text-[10px] text-[#7C80A3]">
+                  <div className="mt-1.5 flex justify-between text-[11px] text-[#8E93B8]">
                     <span>{t("export.duck0")}</span>
                     <span>{t("export.duck8")}</span>
                     <span>50%</span>
                   </div>
                 </div>
                 <label className="block space-y-1">
-                  <div className="flex justify-between text-[11px] text-[#7C80A3]">
+                  <div className="flex justify-between text-[11px] text-[#8E93B8]">
                     <span>Mic &amp; Room Tone Match (FIR EQ)</span>
                     <span className="font-mono text-[#E4E6F2]">{eqMatch === 0 ? "Off" : `${Math.round(eqMatch * 100)}%`}</span>
                   </div>
@@ -207,7 +207,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                     className={`rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
                       vocalSuppress
                         ? "border-[#6FD39C] bg-[#6FD39C]/10 text-[#6FD39C]"
-                        : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3]"
+                        : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8]"
                     }`}
                   >
                     {vocalSuppress ? "✓ " : ""}Cut Original Ghost Voice
@@ -219,7 +219,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                     className={`rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
                       dynamicDuck
                         ? "border-[#8196F8] bg-[#8196F8]/[0.12] text-[#A8B8FF]"
-                        : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3]"
+                        : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8]"
                     }`}
                   >
                     {dynamicDuck ? "✓ " : ""}Dynamic Speech Ducking
@@ -250,7 +250,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                 {t("export.mp4")}
               </a>
             ) : (
-              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#101223] p-3 text-center text-xs font-semibold text-[#7C80A3]/50">
+              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#101223] p-3 text-center text-xs font-semibold text-[#8E93B8]/50">
                 <Download className="h-4 w-4" />
                 {t("export.mp4")}
               </span>
@@ -265,7 +265,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                 {t("export.wav")}
               </a>
             ) : (
-              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#101223] p-3 text-center text-xs font-semibold text-[#7C80A3]/50">
+              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#101223] p-3 text-center text-xs font-semibold text-[#8E93B8]/50">
                 <FileAudio className="h-4 w-4" />
                 {t("export.wav")}
               </span>
@@ -280,7 +280,7 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
                 {t("export.srt")}
               </a>
             ) : (
-              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#101223] p-3 text-center text-xs font-semibold text-[#7C80A3]/50">
+              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#101223] p-3 text-center text-xs font-semibold text-[#8E93B8]/50">
                 <FileText className="h-4 w-4" />
                 {t("export.srt")}
               </span>

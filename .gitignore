@@ -31,3 +31,7 @@ data/*.db-wal
 .DS_Store
 Thumbs.db
 docs/demo_v2_master/
+
+# Impeccable local state
+.impeccable/config.local.json
+.impeccable/shots/

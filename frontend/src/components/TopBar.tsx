@@ -81,14 +81,14 @@ export function TopBar({
             <span
               className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
                 isChecking
-                  ? "animate-pulse bg-[#8196F8]"
+                  ? "bg-[#8196F8]"
                   : isDry
                   ? "bg-[#6FD39C]"
-                  : "animate-pulse bg-[#E96C2F]"
+                  : "bg-[#E96C2F]"
               }`}
             />
             {isChecking ? (
-              <span className="text-[#7C80A3]">{t("top.connecting")}</span>
+              <span className="text-[#8E93B8]">{t("top.connecting")}</span>
             ) : (
               <>
                 <span className={isDry ? "text-[#6FD39C]" : "text-[#FFB053]"}>
@@ -97,9 +97,9 @@ export function TopBar({
                 {ledger && (
                   <span className="hidden items-center gap-1.5 xl:inline-flex">
                     <span className="font-semibold text-[#E4E6F2]">{ledger.live_calls}</span>
-                    <span className="text-[#7C80A3]">/{ledger.max_live_calls}</span>
+                    <span className="text-[#8E93B8]">/{ledger.max_live_calls}</span>
                     <span className="text-white/15">|</span>
-                    <span className="text-[#7C80A3]">{t("top.cache")}</span>
+                    <span className="text-[#8E93B8]">{t("top.cache")}</span>
                     <span className="font-semibold text-[#6FD39C]">{ledger.cache_hits}</span>
                   </span>
                 )}

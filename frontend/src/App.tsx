@@ -11,6 +11,7 @@ import { ExportModal } from "./components/ExportModal";
 import { FlagQuirkModal } from "./components/FlagQuirkModal";
 import { Footer } from "./components/Footer";
 import { LiveTonePanel } from "./components/LiveTonePanel";
+import { Modal } from "./components/Modal";
 import { PipelineMap } from "./components/PipelineMap";
 import { ProjectTabBar, type TabItem, type TabLayout } from "./components/ProjectTabBar";
 import { SavedVideosLibrary } from "./components/SavedVideosLibrary";
@@ -1373,6 +1374,12 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#101223] text-[#E4E6F2]">
+      <a
+        href="#main-content"
+        className="fixed start-3 top-3 z-[100] -translate-y-24 rounded-lg bg-[#E96C2F] px-3.5 py-2 text-xs font-semibold text-[#131313] shadow-lg transition-transform focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8196F8]"
+      >
+        Skip to main content
+      </a>
       <TopBar
         health={health}
         activeTtsModel={activeTtsModel}
@@ -1401,7 +1408,7 @@ export default function App() {
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
-        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 pt-4 pb-8 sm:px-5 sm:pt-4 sm:pb-10">
+        <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 pt-4 pb-8 outline-none sm:px-5 sm:pt-4 sm:pb-10">
         {health?.public_demo_mode && !warnDismissed && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FFB053]/35 bg-[#FFB053]/10 px-4 py-2.5 text-xs text-[#FFB053]">
             <div className="flex items-center gap-2">
@@ -1524,7 +1531,7 @@ export default function App() {
             }
           />
         ) : !project ? (
-          <div className="py-16 text-center text-sm text-[#7C80A3]">{t("app.loadingProject")}</div>
+          <div className="py-16 text-center text-sm text-[#8E93B8]">{t("app.loadingProject")}</div>
         ) : showPipelineScreen ? (
           <div className="mx-auto max-w-5xl py-6">
             <PipelineMap
@@ -1568,7 +1575,7 @@ export default function App() {
                     ? "speaker detected"
                     : "speakers detected"}
                 </h2>
-                <p className="mx-auto max-w-md text-xs leading-relaxed text-[#7C80A3]">
+                <p className="mx-auto max-w-md text-xs leading-relaxed text-[#8E93B8]">
                   Transcription and diarization are complete. Preview each detected speaker clip and assign a dubbing voice to continue.
                 </p>
               </div>
@@ -1625,7 +1632,7 @@ export default function App() {
                 <h2 className="truncate text-sm font-semibold text-[#E4E6F2]">
                   {project.title}
                 </h2>
-                <span className="font-mono-num shrink-0 rounded-md bg-[#1C1F38] px-2 py-0.5 text-[11px] text-[#7C80A3]">
+                <span className="font-mono-num shrink-0 rounded-md bg-[#1C1F38] px-2 py-0.5 text-[11px] text-[#8E93B8]">
                   {formatTimecodeMs(project.duration_ms, true)}
                 </span>
                 <span className="shrink-0 rounded-md bg-[#8196F8]/[0.12] px-2 py-0.5 text-[11px] font-medium text-[#8196F8]">
@@ -1687,7 +1694,7 @@ export default function App() {
                   }
                   aria-label={t("app.deleteVideo")}
                   title={t("app.deleteVideo")}
-                  className="studio-btn studio-btn-secondary h-8 w-8 p-0 text-[#7C80A3] hover:border-[#FF8A80]/40 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80]"
+                  className="studio-btn studio-btn-secondary h-8 w-8 p-0 text-[#8E93B8] hover:border-[#FF8A80]/40 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -1843,20 +1850,16 @@ export default function App() {
       />
 
       {confirmState && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={confirmState.title}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setConfirmState(null);
-          }}
-          className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#101223]/85 p-4 backdrop-blur-sm"
+        <Modal
+          ariaLabel={confirmState.title}
+          onClose={() => setConfirmState(null)}
+          maxWidthClass="max-w-sm"
         >
-          <div className="studio-card border-white/[0.10] shadow-2xl shadow-black/60 step-scale-in w-full max-w-sm space-y-4 p-5">
+          <div className="space-y-4 p-5">
             <div>
-              <div className="font-mono-num text-[9px] uppercase text-[#FF8A80]">Confirm Action</div>
+              <div className="font-mono-num text-[11px] uppercase text-[#FF8A80]">Confirm Action</div>
               <h3 className="mt-1 text-base font-bold text-[#E4E6F2]">{confirmState.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#7C80A3]">{confirmState.body}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[#8E93B8]">{confirmState.body}</p>
             </div>
             <div className="flex justify-end gap-2">
               <button
@@ -1873,13 +1876,13 @@ export default function App() {
                   setConfirmState(null);
                   await fn();
                 }}
-                className="rounded-full border border-[#FF8A80] bg-[#FF8A80] px-4 py-1.5 text-xs font-bold text-[#131313] transition hover:brightness-105"
+                className="rounded-lg border border-[#FF8A80] bg-[#FF8A80] px-4 py-1.5 text-xs font-bold text-[#131313] transition hover:brightness-105"
               >
                 {confirmState.confirmLabel}
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
     </div>

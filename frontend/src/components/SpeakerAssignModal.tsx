@@ -122,7 +122,7 @@ export function SpeakerAssignModal({
             <h2 className="text-base font-semibold text-[#E4E6F2]">
               {isReassign ? "Reassign Speaker Voices" : "Assign Voices to Detected Speakers"}
             </h2>
-            <p className="mt-0.5 text-xs text-[#7C80A3]">
+            <p className="mt-0.5 text-xs text-[#8E93B8]">
               Detected{" "}
               <span className="font-mono-num text-[#E4E6F2]">{detected.length}</span>{" "}
               {detected.length === 1 ? "speaker" : "speakers"} in{" "}
@@ -135,7 +135,7 @@ export function SpeakerAssignModal({
           type="button"
           onClick={handleClose}
           aria-label="Close speaker assignment"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] transition hover:border-white/[0.16] hover:text-[#E4E6F2]"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] transition hover:border-white/[0.16] hover:text-[#E4E6F2]"
         >
           <X className="h-4 w-4" />
         </button>
@@ -154,7 +154,7 @@ export function SpeakerAssignModal({
         )}
 
         {detected.length === 0 ? (
-          <div className="rounded-lg border border-white/[0.08] bg-[#16182D] px-4 py-8 text-center text-xs text-[#7C80A3]">
+          <div className="rounded-lg border border-white/[0.08] bg-[#16182D] px-4 py-8 text-center text-xs text-[#8E93B8]">
             No speakers were detected for this project.
           </div>
         ) : (
@@ -189,7 +189,7 @@ export function SpeakerAssignModal({
                         <span className={`h-1.5 w-1.5 rounded-full ${style.dotCls}`} />
                         {sp.display_name || style.label}
                       </span>
-                      <span className="font-mono-num text-[11px] text-[#7C80A3]">
+                      <span className="font-mono-num text-[11px] text-[#8E93B8]">
                         {sp.segment_count} {sp.segment_count === 1 ? "line" : "lines"} ·{" "}
                         {formatTimecodeMs(sp.total_duration_ms, true)}
                       </span>
@@ -222,7 +222,7 @@ export function SpeakerAssignModal({
                   {/* Right: Gender Filter + Voice Selector */}
                   <div className="w-full shrink-0 space-y-1.5 sm:w-[270px]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-[#7C80A3]">
+                      <span className="text-[11px] font-medium text-[#8E93B8]">
                         Assigned Voice
                       </span>
                       <div
@@ -246,10 +246,10 @@ export function SpeakerAssignModal({
                               onClick={() =>
                                 setGenderFilters((prev) => ({ ...prev, [sp.label]: g.id }))
                               }
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold transition ${
                                 active
                                   ? "bg-[#232746] text-[#E4E6F2]"
-                                  : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                                  : "text-[#8E93B8] hover:text-[#B8BCD4]"
                               }`}
                             >
                               {g.label}
@@ -285,7 +285,7 @@ export function SpeakerAssignModal({
 
       {/* Footer */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] bg-[#121428] px-5 py-3.5">
-        <p className="text-[11px] text-[#7C80A3]">
+        <p className="text-[11px] text-[#8E93B8]">
           {isReassign
             ? "Transcript stays cached — only translation, LLM, TTS, and mix re-run."
             : "Mixed male/female voices are automatically split by gender for accurate verbs."}

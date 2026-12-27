@@ -184,7 +184,7 @@ export function ABCompareModal({
               <GitCompare className="h-4 w-4 text-[#131313]" />
             </div>
             <div>
-              <div className="font-mono-num text-[9px] uppercase text-[#FFB053]">
+              <div className="font-mono-num text-[11px] uppercase text-[#FFB053]">
                 {t("ab.kicker")}
               </div>
               <h3 className="text-sm font-bold text-[#E4E6F2]">{t("ab.title")}</h3>
@@ -194,7 +194,7 @@ export function ABCompareModal({
             type="button"
             onClick={onClose}
             aria-label="Close A/B Compare"
-            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1 text-[#7C80A3] hover:border-white/[0.10] hover:text-[#E4E6F2]"
+            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1 text-[#8E93B8] hover:border-white/[0.10] hover:text-[#E4E6F2]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -202,8 +202,8 @@ export function ABCompareModal({
 
         {/* Body */}
         <div className="space-y-4 p-5">
-          <div className="rounded-lg border border-white/[0.09] bg-[#101223] px-3 py-2 text-xs text-[#7C80A3]">
-            <div className="font-mono-num mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#8196F8]">
+          <div className="rounded-lg border border-white/[0.09] bg-[#101223] px-3 py-2 text-xs text-[#8E93B8]">
+            <div className="font-mono-num mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#8196F8]">
               Comparing against current take ({mainModel} · {segment.speaker_id})
             </div>
             <p className="truncate text-[#E4E6F2]">{segment.dub_text}</p>
@@ -217,7 +217,7 @@ export function ABCompareModal({
 
           {/* Step 1: Model */}
           <div className="space-y-1">
-            <span className="font-mono-num text-[9px] uppercase text-[#FFB053]">{t("ab.step1")}</span>
+            <span className="font-mono-num text-[11px] uppercase text-[#FFB053]">{t("ab.step1")}</span>
             <div className="grid grid-cols-3 gap-2">
               {ALL_MODELS.map((m) => {
                 const active = selectedModel === m;
@@ -235,7 +235,7 @@ export function ABCompareModal({
                           : m === "bulbul:v4-flash"
                           ? "border-[#8196F8] bg-[#8196F8]/[0.12] text-[#A8B8FF]"
                           : "border-[#6FD39C] bg-[#6FD39C]/10 text-[#6FD39C]"
-                        : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-white/[0.14]"
+                        : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-white/[0.14]"
                     }`}
                   >
                     {short}
@@ -247,7 +247,7 @@ export function ABCompareModal({
 
           {/* Step 2: Language (dynamically scoped to selected model) */}
           <div className="space-y-1">
-            <span className="font-mono-num text-[9px] uppercase text-[#FFB053]">{t("ab.step2")}</span>
+            <span className="font-mono-num text-[11px] uppercase text-[#FFB053]">{t("ab.step2")}</span>
             <PixelSelect
               ariaLabel="Compare Language"
               value={selectedLang}
@@ -258,7 +258,7 @@ export function ABCompareModal({
 
           {/* Step 3: Gender Filter + Voice Name */}
           <div className="space-y-2">
-            <span className="font-mono-num text-[9px] uppercase text-[#FFB053]">
+            <span className="font-mono-num text-[11px] uppercase text-[#FFB053]">
               {t("ab.step3")}
             </span>
             <div
@@ -298,7 +298,7 @@ export function ABCompareModal({
             />
           </div>
 
-          <p className="rounded-lg border border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-[11px] text-[#7C80A3]">
+          <p className="rounded-lg border border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-[11px] text-[#8E93B8]">
             {supportsTags
               ? "Emotion & sound tags are sent on bulbul:v4-pro."
               : `Tags are automatically stripped on ${selectedModel} so they are never read aloud.`}

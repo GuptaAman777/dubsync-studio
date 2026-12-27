@@ -1,0 +1,418 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-27T15:35:00.000Z",
+  "title": "Design System: DubSync Studio",
+  "extensions": {
+    "colorMeta": {
+      "studio-void": {
+        "role": "neutral",
+        "displayName": "Studio Void",
+        "canonical": "#101223",
+        "tonalRamp": [
+          "#090a18",
+          "#101223",
+          "#1c1f38",
+          "#2d3256",
+          "#444b78",
+          "#656d9c",
+          "#949bc4",
+          "#d6daf0"
+        ]
+      },
+      "console-topbar": {
+        "role": "neutral",
+        "displayName": "Console Topbar",
+        "canonical": "#121428",
+        "tonalRamp": [
+          "#0b0d1c",
+          "#121428",
+          "#1e213d",
+          "#30355a",
+          "#474d7a",
+          "#676e9e",
+          "#979dc7",
+          "#d8dcf0"
+        ]
+      },
+      "surface-panel": {
+        "role": "neutral",
+        "displayName": "Surface Panel",
+        "canonical": "#16182d",
+        "tonalRamp": [
+          "#0d0f20",
+          "#16182d",
+          "#222644",
+          "#343961",
+          "#4c5382",
+          "#6c73a4",
+          "#9ca2cb",
+          "#dcdfef"
+        ]
+      },
+      "surface-inset": {
+        "role": "neutral",
+        "displayName": "Surface Inset",
+        "canonical": "#1c1f38",
+        "tonalRamp": [
+          "#111326",
+          "#1c1f38",
+          "#272c4d",
+          "#3a406b",
+          "#535a8d",
+          "#747bae",
+          "#a4aad1",
+          "#e0e3f4"
+        ]
+      },
+      "surface-elevated": {
+        "role": "neutral",
+        "displayName": "Surface Elevated",
+        "canonical": "#232746",
+        "tonalRamp": [
+          "#15182e",
+          "#232746",
+          "#31365e",
+          "#444b7a",
+          "#5d659a",
+          "#7f86b7",
+          "#adb3d8",
+          "#e5e7f5"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink Primary",
+        "canonical": "#e4e6f2",
+        "tonalRamp": [
+          "#20222f",
+          "#34384c",
+          "#505673",
+          "#72799c",
+          "#969dc0",
+          "#bbc0db",
+          "#d7dae9",
+          "#eef0f8"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#b8bcd4",
+        "tonalRamp": [
+          "#1d1f2e",
+          "#32354a",
+          "#4d526e",
+          "#6e7496",
+          "#9197b8",
+          "#b8bcd4",
+          "#d5d8e8",
+          "#eceef6"
+        ]
+      },
+      "ink-mute": {
+        "role": "neutral",
+        "displayName": "Ink Mute",
+        "canonical": "#8e93b8",
+        "tonalRamp": [
+          "#1b1d2c",
+          "#2d3147",
+          "#464b6b",
+          "#646b93",
+          "#8e93b8",
+          "#a9aecb",
+          "#ccd0e2",
+          "#e8eaf4"
+        ]
+      },
+      "ink-on-accent": {
+        "role": "neutral",
+        "displayName": "Ink on Accent",
+        "canonical": "#131313",
+        "tonalRamp": [
+          "#131313",
+          "#262626",
+          "#3d3d3d",
+          "#595959",
+          "#787878",
+          "#9c9c9c",
+          "#c4c4c4",
+          "#ebebeb"
+        ]
+      },
+      "cue-orange": {
+        "role": "primary",
+        "displayName": "Cue Orange",
+        "canonical": "#e96c2f",
+        "tonalRamp": [
+          "#361508",
+          "#5c250e",
+          "#8e3a16",
+          "#c25321",
+          "#e96c2f",
+          "#f28e5c",
+          "#f8b999",
+          "#fde3d6"
+        ]
+      },
+      "cue-orange-hover": {
+        "role": "primary",
+        "displayName": "Cue Orange Hover",
+        "canonical": "#f27a3f",
+        "tonalRamp": [
+          "#381709",
+          "#612910",
+          "#964019",
+          "#cc5b27",
+          "#f27a3f",
+          "#f59868",
+          "#f9c0a2",
+          "#fee7da"
+        ]
+      },
+      "signal-amber": {
+        "role": "primary",
+        "displayName": "Signal Amber",
+        "canonical": "#ffb053",
+        "tonalRamp": [
+          "#3b2207",
+          "#633b0c",
+          "#965b14",
+          "#cb7d20",
+          "#ffb053",
+          "#ffc37b",
+          "#ffd9ab",
+          "#ffefd9"
+        ]
+      },
+      "signal-indigo": {
+        "role": "secondary",
+        "displayName": "Signal Indigo",
+        "canonical": "#8196f8",
+        "tonalRamp": [
+          "#11173b",
+          "#1e2a66",
+          "#2e4199",
+          "#4b62cf",
+          "#8196f8",
+          "#9fb0fa",
+          "#c7d1fc",
+          "#eaeefe"
+        ]
+      },
+      "signal-indigo-deep": {
+        "role": "secondary",
+        "displayName": "Signal Indigo Deep",
+        "canonical": "#3133a3",
+        "tonalRamp": [
+          "#0d0e30",
+          "#171952",
+          "#232578",
+          "#3133a3",
+          "#4c4fc0",
+          "#7679d4",
+          "#abaee6",
+          "#e0e1f7"
+        ]
+      },
+      "status-ok": {
+        "role": "semantic",
+        "displayName": "Status OK",
+        "canonical": "#6fd39c",
+        "tonalRamp": [
+          "#0f2c1c",
+          "#184a2f",
+          "#267349",
+          "#3ba16a",
+          "#6fd39c",
+          "#91dfb4",
+          "#bcebcf",
+          "#e3f8ec"
+        ]
+      },
+      "status-alert": {
+        "role": "semantic",
+        "displayName": "Status Alert",
+        "canonical": "#ff8a80",
+        "tonalRamp": [
+          "#3d1411",
+          "#69221c",
+          "#9e342b",
+          "#d64d41",
+          "#ff8a80",
+          "#ffa8a1",
+          "#ffcbc7",
+          "#ffecea"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles, library heading, empty-state headers."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Panel headings, toolbar clip title, card headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Segment transcript lines, explanations, dialog prose."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, tabs, buttons, and status chips."
+      },
+      "numeric": {
+        "displayName": "Numeric / Code",
+        "purpose": "Tabular timecodes, dBFS peaks, percentages, counts, and model IDs."
+      }
+    },
+    "shadows": [
+      {
+        "name": "panel-ambient",
+        "value": "0 8px 24px -8px rgba(4, 5, 16, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.03)",
+        "purpose": "Subtle elevation for .studio-card panels."
+      },
+      {
+        "name": "menu-portal",
+        "value": "0 18px 40px -10px rgba(4, 5, 16, 0.85)",
+        "purpose": "Floating PixelSelect dropdown menus."
+      },
+      {
+        "name": "modal-overlay",
+        "value": "0 24px 64px -12px rgba(4, 5, 16, 0.82)",
+        "purpose": "Dialogs and modal containers."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-control",
+        "value": "140ms ease",
+        "purpose": "Hover, border, and background shifts on interactive controls."
+      },
+      {
+        "name": "ease-enter",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Dropdowns, accordions, and studio panel reveals."
+      },
+      {
+        "name": "ease-exit",
+        "value": "110ms ease-in",
+        "purpose": "Menu dismissal and collapse feedback."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-priority action button (Auto-Dub, Re-Dub Line, Download Video).",
+      "html": "<button class=\"ds-btn-primary\">Re-Dub Line</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 14px; border-radius: var(--radius-control, 8px); background: var(--or, #e96c2f); color: #131313; font-family: Figtree, system-ui, sans-serif; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,0.14); cursor: pointer; transition: background-color 140ms ease; } .ds-btn-primary:hover { background: #f27a3f; } .ds-btn-primary:focus-visible { outline: 2px solid var(--ind2, #8196f8); outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default console action button on panels and toolbars.",
+      "html": "<button class=\"ds-btn-secondary\">Expand All</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-control, 8px); background: var(--surface-2, #1c1f38); color: var(--ink-2, #b8bcd4); font-family: Figtree, system-ui, sans-serif; font-size: 12px; font-weight: 500; border: 1px solid var(--border-default, rgba(180,183,214,0.11)); cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; } .ds-btn-secondary:hover { background: var(--surface-3, #232746); color: var(--ink, #e4e6f2); border-color: var(--border-strong, rgba(180,183,214,0.2)); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--ind2, #8196f8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Select Trigger",
+      "kind": "input",
+      "refersTo": "select-trigger",
+      "description": "Portaled PixelSelect trigger for languages, styles, and voices.",
+      "html": "<button class=\"ds-select\"><span>Hindi</span><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"m6 9 6 6 6-6\"/></svg></button>",
+      "css": ".ds-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; min-width: 160px; padding: 0 12px; border-radius: var(--radius-control, 8px); background: var(--surface-2, #1c1f38); color: var(--ink, #e4e6f2); font-family: Figtree, system-ui, sans-serif; font-size: 12px; font-weight: 600; border: 1px solid var(--border-default, rgba(180,183,214,0.11)); cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; } .ds-select:hover { background: var(--surface-3, #232746); border-color: rgba(180,183,214,0.2); } .ds-select:focus-visible { outline: 2px solid var(--ind2, #8196f8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Studio Panel Card",
+      "kind": "card",
+      "refersTo": "panel-card",
+      "description": "Primary surface container for player, timeline, and config bar.",
+      "html": "<div class=\"ds-panel\"><div class=\"ds-panel-title\">Timeline</div><div class=\"ds-panel-meta\">00:12.4 – 00:16.8 · PRO</div></div>",
+      "css": ".ds-panel { padding: 14px 16px; border-radius: var(--radius-card, 12px); background: var(--surface-1, #16182d); border: 1px solid var(--border-default, rgba(180,183,214,0.11)); box-shadow: 0 8px 24px -8px rgba(4,5,16,0.5), inset 0 1px 0 rgba(255,255,255,0.03); color: var(--ink, #e4e6f2); font-family: Figtree, system-ui, sans-serif; } .ds-panel-title { font-size: 14px; font-weight: 600; } .ds-panel-meta { margin-top: 4px; font-family: \"JetBrains Mono\", ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 11px; color: var(--mute, #8e93b8); }"
+    },
+    {
+      "name": "Model Status Badge",
+      "kind": "chip",
+      "description": "Compact label identifying synthesis model or status.",
+      "html": "<span class=\"ds-badge-pro\">PRO</span>",
+      "css": ".ds-badge-pro { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 6px; background: rgba(129,150,248,0.12); color: #8196f8; font-family: \"JetBrains Mono\", ui-monospace, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }"
+    },
+    {
+      "name": "Segmented Audio Toggle",
+      "kind": "nav",
+      "description": "Track switcher / mode toggle group used in DualVideoPlayer and LiveTonePanel.",
+      "html": "<div class=\"ds-seg\"><button class=\"ds-seg-btn\">Original</button><button class=\"ds-seg-btn ds-seg-active\">Dubbed</button></div>",
+      "css": ".ds-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg, #101223); border: 1px solid rgba(255,255,255,0.08); } .ds-seg-btn { padding: 4px 10px; border-radius: 6px; border: none; background: transparent; color: var(--mute, #8e93b8); font-family: Figtree, system-ui, sans-serif; font-size: 12px; font-weight: 500; cursor: pointer; } .ds-seg-active { background: var(--surface-3, #232746); color: var(--ink, #e4e6f2); } .ds-seg-btn:focus-visible { outline: 2px solid var(--ind2, #8196f8); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Mastering Desk",
+    "overview": "DubSync Studio is built for focused, extended audio-video dubbing sessions in dim rooms. Instead of pitch-black glare or loud neon chrome, it layers calm midnight-indigo surfaces separated by quiet translucent hairlines (`rgba(180, 183, 214, 0.11)`). Color is reserved for real state and audio cues: warm cue orange marks primary actions and live dubbing activity, amber highlights expressive prosody or warnings, mint confirms clean/ready states, periwinkle-indigo carries structural controls and keyboard focus, and soft coral flags errors or overflows.\n\nEvery number that shifts — timecodes, peak dBFS, progress percentages, character counts, API credit tallies, and model counts — uses tabular monospace numerals so lines never jitter during playback or polling.",
+    "keyCharacteristics": [
+      "Softened midnight-indigo tonal surfaces (`#101223` → `#16182d` → `#1c1f38` → `#232746`) instead of pure black.",
+      "Hairline translucent borders rather than heavy drop shadows or hard offset outlines.",
+      "High-contrast functional legibility: muted text `#8e93b8` clears WCAG AA (≥ 4.84:1) on every elevated surface; dark `#131313` ink on orange primary buttons clears 5.88:1.",
+      "Tabular `JetBrains Mono` strictly for data, measurements, codes, and timecodes — never as decorative costume.",
+      "Purposeful, interruptible motion paired with an intentional `prefers-reduced-motion` fallback that keeps state feedback intact."
+    ],
+    "rules": [
+      {
+        "name": "The Quiet Console Rule",
+        "body": "Surfaces stay in the midnight-indigo ramp (`#101223`–`#232746`); bright signal colors appear only on active state, actionable CTAs, focus rings, and real QA status.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dark-Ink-on-Orange Rule",
+        "body": "Solid Cue Orange (`#e96c2f`) controls always pair with dark `#131313` text (5.88:1 AA), never pure white (3.16:1).",
+        "section": "colors"
+      },
+      {
+        "name": "The 11px Floor Rule",
+        "body": "Interactive and functional labels never render below `11px`; descriptive captions render at `12px` or larger.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do reuse `.studio-card`, `.studio-card-inset`, `.studio-btn-*`, `.pixel-select`, `.studio-range`, and `.font-mono-num` tokens instead of inventing one-off surface classes.",
+      "Do keep `ink-mute` (`#8e93b8`) or lighter for any readable text on dark surfaces so contrast stays ≥ 4.5:1.",
+      "Do use `font-mono-num` (`JetBrains Mono` tabular) for timecodes, dBFS levels, percentages, counts, and model/language codes.",
+      "Do provide visible `focus-visible` rings (`#8196f8`), accessible `aria-label`/`aria-pressed`/`aria-expanded` attributes, and safe RTL logical padding (`ps-`/`pe-`/`start-`/`end-`) on icon-adorned inputs.",
+      "Do guard every interactive media/API control with clear loading, disabled, empty, and error states."
+    ],
+    "donts": [
+      "Don't put white text on `#e96c2f` Cue Orange buttons — use `#131313` ink (5.88:1 AA).",
+      "Don't use decorative `animate-pulse` status dots for steady-state indicators.",
+      "Don't render functional UI labels below `11px` or descriptive captions below `12px`.",
+      "Don't add one-sided `border-l-2` bars onto rounded card containers.",
+      "Don't suppress focus outlines without providing an equivalent `focus-visible` ring or `focus-within` container indicator."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "839cf64d857d40d216fd777e42899f6dd3c70469088b54b0eec20c486c057223"
+  }
+}

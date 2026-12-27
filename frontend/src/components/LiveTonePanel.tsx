@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Check, Loader2, RotateCcw, X } from "lucide-react";
 import type { Project } from "../types";
 import { syncNotice, type FitState } from "../utils/drift";
 
@@ -46,6 +46,46 @@ export function LiveTonePanel({
   const debounceRef = useRef<number | null>(null);
   const seqRef = useRef(0);
   const isDirtyRef = useRef(false);
+  const latestProjectRef = useRef(project);
+  latestProjectRef.current = project;
+  const lastAdvancedRef = useRef<{
+    eqMatch: number;
+    duckVolume: number;
+    vocalSuppress: boolean;
+    dynamicDuck: boolean;
+  }>({
+    eqMatch: project.mix_qa?.eq_match_strength ?? 0.0,
+    duckVolume: project.original_duck_volume ?? 0.0,
+    vocalSuppress: Boolean(project.mix_qa?.vocal_suppress_bed),
+    dynamicDuck: Boolean(project.mix_qa?.dynamic_ducking),
+  });
+  const lastAttemptedRef = useRef<{
+    advancedFilters: boolean;
+    preserveStems: boolean;
+    eqMatch: number;
+    duckVolume: number;
+    vocalSuppress: boolean;
+    dynamicDuck: boolean;
+  } | null>(null);
+
+  // Cancel pending debounced commit when switching projects (fixes cross-project leak)
+  useEffect(() => {
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    seqRef.current += 1;
+    isDirtyRef.current = false;
+    setApplyErr(null);
+    setApplying(false);
+    lastAttemptedRef.current = null;
+    lastAdvancedRef.current = {
+      eqMatch: latestProjectRef.current.mix_qa?.eq_match_strength ?? 0.0,
+      duckVolume: latestProjectRef.current.original_duck_volume ?? 0.0,
+      vocalSuppress: Boolean(latestProjectRef.current.mix_qa?.vocal_suppress_bed),
+      dynamicDuck: Boolean(latestProjectRef.current.mix_qa?.dynamic_ducking),
+    };
+  }, [project.id]);
 
   // Sync local sliders when switching projects or when ExportModal updates the server mix
   useEffect(() => {
@@ -81,10 +121,11 @@ export function LiveTonePanel({
     dynamicDuck: boolean;
   }) => {
     const seq = ++seqRef.current;
+    lastAttemptedRef.current = next;
     setApplying(true);
     setApplyErr(null);
     try {
-      await onApplyLive(next.duckVolume, project.last_srt_mode ?? "dub", {
+      await onApplyLive(next.duckVolume, latestProjectRef.current.last_srt_mode ?? "dub", {
         advanced_filters: next.advancedFilters,
         preserve_background_stems: next.preserveStems,
         eq_match_strength: next.eqMatch,
@@ -97,13 +138,14 @@ export function LiveTonePanel({
       }
     } catch (e) {
       if (seq === seqRef.current) {
+        const snap = latestProjectRef.current;
         isDirtyRef.current = false;
-        setAdvancedFilters(Boolean(project.mix_qa?.advanced_filters));
-        setPreserveStems(Boolean(project.mix_qa?.preserve_background_stems));
-        setEqMatch(project.mix_qa?.eq_match_strength ?? 0.0);
-        setDuckVolume(project.original_duck_volume ?? 0.0);
-        setVocalSuppress(Boolean(project.mix_qa?.vocal_suppress_bed));
-        setDynamicDuck(Boolean(project.mix_qa?.dynamic_ducking));
+        setAdvancedFilters(Boolean(snap.mix_qa?.advanced_filters));
+        setPreserveStems(Boolean(snap.mix_qa?.preserve_background_stems));
+        setEqMatch(snap.mix_qa?.eq_match_strength ?? 0.0);
+        setDuckVolume(snap.original_duck_volume ?? 0.0);
+        setVocalSuppress(Boolean(snap.mix_qa?.vocal_suppress_bed));
+        setDynamicDuck(Boolean(snap.mix_qa?.dynamic_ducking));
         setApplyErr(e instanceof Error ? e.message : "Failed to update audio mode");
       }
     } finally {
@@ -180,7 +222,7 @@ export function LiveTonePanel({
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FF8A80]" />
           <p>
             <strong className="font-semibold text-[#FF8A80]">Master mix is silent: </strong>
-            peak is {masterPeak.toFixed(1)} dBFS. Re-dub affected lines or rebuild the mix.
+            peak is <span className="font-mono-num">{masterPeak.toFixed(1)} dBFS</span>. Re-dub affected lines or rebuild the mix.
           </p>
         </div>
       )}
@@ -196,6 +238,9 @@ export function LiveTonePanel({
               type="button"
               aria-pressed={!advancedFilters}
               onClick={() => {
+                if (advancedFilters) {
+                  lastAdvancedRef.current = { eqMatch, duckVolume, vocalSuppress, dynamicDuck };
+                }
                 const next = {
                   advancedFilters: false,
                   preserveStems,
@@ -211,10 +256,10 @@ export function LiveTonePanel({
                 setDynamicDuck(preserveStems);
                 scheduleCommit(next, true);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 !advancedFilters
                   ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                  : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                  : "text-[#8E93B8] hover:text-[#B8BCD4]"
               }`}
             >
               {!advancedFilters && (
@@ -226,21 +271,26 @@ export function LiveTonePanel({
               type="button"
               aria-pressed={advancedFilters}
               onClick={() => {
+                const prev = lastAdvancedRef.current;
                 const next = {
                   advancedFilters: true,
                   preserveStems,
-                  eqMatch,
-                  duckVolume,
-                  vocalSuppress,
-                  dynamicDuck,
+                  eqMatch: prev.eqMatch,
+                  duckVolume: preserveStems ? duckVolume : prev.duckVolume,
+                  vocalSuppress: prev.vocalSuppress,
+                  dynamicDuck: prev.dynamicDuck,
                 };
                 setAdvancedFilters(true);
+                setEqMatch(next.eqMatch);
+                if (!preserveStems) setDuckVolume(next.duckVolume);
+                setVocalSuppress(next.vocalSuppress);
+                setDynamicDuck(next.dynamicDuck);
                 scheduleCommit(next, true);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 advancedFilters
                   ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                  : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                  : "text-[#8E93B8] hover:text-[#B8BCD4]"
               }`}
             >
               {advancedFilters && (
@@ -250,23 +300,39 @@ export function LiveTonePanel({
             </button>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 text-xs text-[#6FD39C]">
+          <span
+            role="status"
+            aria-live="polite"
+            className={`inline-flex items-center gap-1.5 text-xs ${
+              applying
+                ? "text-[#FFB053]"
+                : advancedFilters
+                ? "text-[#FFB053]"
+                : "text-[#6FD39C]"
+            }`}
+          >
             {applying ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin text-[#FFB053]" />
-                <span className="text-[#FFB053]">Applying…</span>
+                <Loader2 className="h-3 w-3 motion-safe:animate-spin text-[#FFB053]" />
+                <span>Applying…</span>
               </>
             ) : (
               <>
-                <span className="h-1.5 w-1.5 rounded-full bg-[#6FD39C]" />
-                <span>{advancedFilters ? "Transparent Sync" : "Raw Bulbul · 0 filters"}</span>
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    advancedFilters ? "bg-[#E96C2F]" : "bg-[#6FD39C]"
+                  }`}
+                />
+                <span>
+                  {advancedFilters ? "Level-matched mix · 0 cr" : "Unprocessed voice · 0 filters"}
+                </span>
               </>
             )}
           </span>
         </div>
 
         {mixQa && (
-          <div className="font-mono-num flex items-center gap-2 text-[11px] text-[#7C80A3]">
+          <div className="font-mono-num flex items-center gap-2 text-[11px] text-[#8E93B8]">
             {mixQa.sample_rate && (
               <span>
                 {(mixQa.sample_rate / 1000).toFixed(mixQa.sample_rate % 1000 === 0 ? 0 : 1)} kHz
@@ -276,21 +342,51 @@ export function LiveTonePanel({
               <span className="text-white/20">·</span>
             )}
             {mixQa.master_peak_dbfs != null && (
-              <span>Peak {mixQa.master_peak_dbfs.toFixed(1)} dB</span>
+              <span className={mixQa.master_peak_dbfs > -0.3 ? "font-semibold text-[#FF8A80]" : undefined}>
+                Peak {mixQa.master_peak_dbfs.toFixed(1)} dB
+              </span>
             )}
           </div>
         )}
       </div>
 
       {mixQa?.stem_warning && (
-        <div className="border-t border-[#FFB053]/25 bg-[#FFB053]/10 px-3.5 py-1.5 text-[11px] text-[#FFE0B5]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="border-t border-[#FFB053]/25 bg-[#FFB053]/10 px-3.5 py-2 text-xs text-[#FFE0B5]"
+        >
           {mixQa.stem_warning}
         </div>
       )}
 
       {applyErr && (
-        <div className="border-t border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-xs text-[#FF8A80]">
-          {applyErr}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-xs text-[#FFD0CC]"
+        >
+          <span className="min-w-0 flex-1">{applyErr}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {lastAttemptedRef.current && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (lastAttemptedRef.current) void commit(lastAttemptedRef.current);
+                }}
+                className="min-h-[26px] rounded-lg border border-[#FF8A80]/45 bg-[#FF8A80]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFD0CC] transition hover:bg-[#FF8A80]/25"
+              >
+                Retry
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setApplyErr(null)}
+              aria-label="Dismiss audio update error"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#FFD0CC]/80 transition hover:bg-white/[0.08] hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -315,19 +411,46 @@ export function LiveTonePanel({
                   : "text-[#8196F8]"
             }`}
           />
-          <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
-            <p>{notice.message}</p>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0">{notice.message}</p>
+            {notice.action === "refresh" && (
+              <button
+                type="button"
+                disabled={applying}
+                onClick={() => {
+                  scheduleCommit(
+                    { advancedFilters, preserveStems, eqMatch, duckVolume, vocalSuppress, dynamicDuck },
+                    true
+                  );
+                }}
+                className="min-h-[26px] shrink-0 rounded-lg border border-[#8196F8]/45 bg-[#8196F8]/15 px-2.5 py-1 text-[11px] font-semibold text-[#D8E0FF] transition hover:bg-[#8196F8]/25 disabled:opacity-50"
+              >
+                Refresh Preview
+              </button>
+            )}
             {notice.action === "preview_sync" && !advancedFilters && (
               <button
                 type="button"
                 onClick={() => {
+                  const prev = lastAdvancedRef.current;
                   setAdvancedFilters(true);
+                  setEqMatch(prev.eqMatch);
+                  if (!preserveStems) setDuckVolume(prev.duckVolume);
+                  setVocalSuppress(prev.vocalSuppress);
+                  setDynamicDuck(prev.dynamicDuck);
                   scheduleCommit(
-                    { advancedFilters: true, preserveStems, eqMatch, duckVolume, vocalSuppress, dynamicDuck },
+                    {
+                      advancedFilters: true,
+                      preserveStems,
+                      eqMatch: prev.eqMatch,
+                      duckVolume: preserveStems ? duckVolume : prev.duckVolume,
+                      vocalSuppress: prev.vocalSuppress,
+                      dynamicDuck: prev.dynamicDuck,
+                    },
                     true
                   );
                 }}
-                className="shrink-0 rounded-md border border-[#FFB053]/45 bg-[#FFB053]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#FFB053]/25"
+                className="min-h-[26px] shrink-0 rounded-lg border border-[#FFB053]/45 bg-[#FFB053]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#FFB053]/25"
               >
                 Switch to Advanced
               </button>
@@ -336,7 +459,7 @@ export function LiveTonePanel({
               <button
                 type="button"
                 onClick={onRedub}
-                className="shrink-0 rounded-md border border-[#E96C2F]/50 bg-[#E96C2F]/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#E96C2F]/30"
+                className="min-h-[26px] shrink-0 rounded-lg border border-[#E96C2F]/50 bg-[#E96C2F]/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#E96C2F]/30"
               >
                 Re-Dub Video
               </button>
@@ -351,8 +474,8 @@ export function LiveTonePanel({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-medium text-[#E4E6F2]">
-                Mic &amp; Room Tone Match{" "}
-                <span className="font-normal text-[#7C80A3]">(FIR EQ · live)</span>
+                Room tone match{" "}
+                <span className="font-normal text-[#8E93B8]">(live · 0 credits)</span>
               </span>
               <span className="font-mono-num text-[11px] font-semibold text-[#6FD39C]">
                 {eqMatch === 0 ? "OFF" : `${Math.round(eqMatch * 100)}%`}
@@ -360,7 +483,8 @@ export function LiveTonePanel({
             </div>
             <input
               type="range"
-              aria-label="Mic and Room Tone Match"
+              aria-label="Room tone match"
+              aria-valuetext={eqMatch === 0 ? "Off" : `${Math.round(eqMatch * 100)}%`}
               min={0}
               max={1}
               step={0.05}
@@ -368,37 +492,63 @@ export function LiveTonePanel({
               onChange={(e) => {
                 const val = Number(e.target.value);
                 setEqMatch(val);
+                lastAdvancedRef.current = { ...lastAdvancedRef.current, eqMatch: val };
                 scheduleCommit({ advancedFilters: true, preserveStems, eqMatch: val, duckVolume, vocalSuppress, dynamicDuck });
               }}
               className="studio-range w-full"
             />
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {EQ_PRESETS.map((p) => {
-                const active = Math.abs(eqMatch - p.val) < 0.02;
-                return (
-                  <button
-                    key={p.label}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setEqMatch(p.val);
-                      scheduleCommit(
-                        { advancedFilters: true, preserveStems, eqMatch: p.val, duckVolume, vocalSuppress, dynamicDuck },
-                        true
-                      );
-                    }}
-                    className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                      active
-                        ? "border-[#6FD39C]/50 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
-                        : "border-white/10 bg-[#16182D] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
+              <div role="group" aria-label="Room tone match presets" className="flex flex-wrap items-center gap-1.5">
+                {EQ_PRESETS.map((p) => {
+                  const active = Math.abs(eqMatch - p.val) < 0.02;
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setEqMatch(p.val);
+                        lastAdvancedRef.current = { ...lastAdvancedRef.current, eqMatch: p.val };
+                        scheduleCommit(
+                          { advancedFilters: true, preserveStems, eqMatch: p.val, duckVolume, vocalSuppress, dynamicDuck },
+                          true
+                        );
+                      }}
+                      className={`min-h-[26px] rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? "border-[#6FD39C]/50 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
+                          : "border-white/10 bg-[#16182D] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const reset = {
+                    eqMatch: 0.0,
+                    duckVolume: preserveStems ? duckVolume : 0.0,
+                    vocalSuppress: false,
+                    dynamicDuck: preserveStems,
+                  };
+                  lastAdvancedRef.current = reset;
+                  setEqMatch(reset.eqMatch);
+                  setDuckVolume(reset.duckVolume);
+                  setVocalSuppress(reset.vocalSuppress);
+                  setDynamicDuck(reset.dynamicDuck);
+                  scheduleCommit({ advancedFilters: true, preserveStems, ...reset }, true);
+                }}
+                title="Reset mastering controls to defaults"
+                className="inline-flex min-h-[26px] items-center gap-1 rounded-lg border border-white/10 bg-transparent px-2 py-1 text-[11px] font-medium text-[#8E93B8] transition hover:border-white/[0.18] hover:text-[#E4E6F2]"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset
+              </button>
               {mixQa?.loudness_gain_db != null && (
-                <span className="font-mono-num ml-auto text-[11px] text-[#7C80A3]">
+                <span className="font-mono-num ms-auto text-[11px] text-[#8E93B8]">
                   Gain {mixQa.loudness_gain_db >= 0 ? "+" : ""}
                   {mixQa.loudness_gain_db.toFixed(1)} dB
                 </span>
@@ -407,21 +557,22 @@ export function LiveTonePanel({
           </div>
 
           {preserveStems ? (
-            <p className="border-t border-white/10 pt-2.5 text-[11px] text-[#7C80A3]">
-              AI Stems active — background level and −4.5 dB lookahead ducking are controlled by the switch above.
+            <p className="border-t border-white/10 pt-2.5 text-xs text-[#8E93B8]">
+              AI Stems active — background level and auto-ducking are controlled by Preserve Original Background in the top config bar.
             </p>
           ) : (
             <div className="grid gap-2.5 border-t border-white/10 pt-2.5 sm:grid-cols-2">
               <div className="space-y-1 sm:col-span-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#B8BCD4]">Original Bed Ducking</span>
+                  <span className="text-[#B8BCD4]">Original bed level</span>
                   <span className="font-mono-num text-[11px] font-semibold text-[#E96C2F]">
                     {Math.round(duckVolume * 100)}%
                   </span>
                 </div>
                 <input
                   type="range"
-                  aria-label="Original Bed Ducking"
+                  aria-label="Original bed level"
+                  aria-valuetext={`${Math.round(duckVolume * 100)}%`}
                   min={0}
                   max={MAX_DUCK_VOLUME}
                   step={0.01}
@@ -429,6 +580,7 @@ export function LiveTonePanel({
                   onChange={(e) => {
                     const val = Number(e.target.value);
                     setDuckVolume(val);
+                    lastAdvancedRef.current = { ...lastAdvancedRef.current, duckVolume: val };
                     scheduleCommit({ advancedFilters: true, preserveStems, eqMatch, duckVolume: val, vocalSuppress, dynamicDuck });
                   }}
                   className="studio-range w-full"
@@ -440,15 +592,17 @@ export function LiveTonePanel({
                 onClick={() => {
                   const val = !vocalSuppress;
                   setVocalSuppress(val);
+                  lastAdvancedRef.current = { ...lastAdvancedRef.current, vocalSuppress: val };
                   scheduleCommit({ advancedFilters: true, preserveStems, eqMatch, duckVolume, vocalSuppress: val, dynamicDuck }, true);
                 }}
-                className={`rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs font-medium transition ${
                   vocalSuppress
                     ? "border-[#6FD39C]/45 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
-                    : "border-white/10 bg-[#16182D] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                    : "border-white/10 bg-[#16182D] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
                 }`}
               >
-                {vocalSuppress ? "✓ " : ""}Cut Ghost Voice
+                {vocalSuppress && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                <span>Reduce original voice bleed</span>
               </button>
               <button
                 type="button"
@@ -456,22 +610,26 @@ export function LiveTonePanel({
                 onClick={() => {
                   const val = !dynamicDuck;
                   setDynamicDuck(val);
+                  lastAdvancedRef.current = { ...lastAdvancedRef.current, dynamicDuck: val };
                   scheduleCommit({ advancedFilters: true, preserveStems, eqMatch, duckVolume, vocalSuppress, dynamicDuck: val }, true);
                 }}
-                className={`rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs font-medium transition ${
                   dynamicDuck
                     ? "border-[#8196F8]/45 bg-[#8196F8]/15 text-[#A8B8FF]"
-                    : "border-white/10 bg-[#16182D] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                    : "border-white/10 bg-[#16182D] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
                 }`}
               >
-                {dynamicDuck ? "✓ " : ""}Dynamic Ducking
+                {dynamicDuck && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                <span>Auto-dip under speech</span>
               </button>
             </div>
           )}
           {mixQa && (mixQa.spectral_rmse_vs_orig_db != null || ((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0) && (
-            <div className="font-mono-num flex flex-wrap items-center gap-3 border-t border-white/10 pt-2 text-[11px] text-[#7C80A3]">
+            <div className="font-mono-num flex flex-wrap items-center gap-3 border-t border-white/10 pt-2 text-[11px] text-[#8E93B8]">
               {mixQa.spectral_rmse_vs_orig_db != null && (
-                <span>Match {mixQa.spectral_rmse_vs_orig_db.toFixed(2)} dB</span>
+                <span title="Lower dB means dubbed tone matches the original recording more closely">
+                  Tone diff {mixQa.spectral_rmse_vs_orig_db.toFixed(2)} dB (lower = closer)
+                </span>
               )}
               {((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0 && (
                 <span className="text-[#FFB053]">

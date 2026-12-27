@@ -11,11 +11,11 @@
 **1280×720 · 60 fps H.264/AAC · English narration with `bulbul:v4-pro` (`aparna_en_companion`, `en-IN`)**
 *(Inside the live app, the built-in demo player also streams synced walkthrough narration across **12 languages**.)*
 
-| Step | Preview | Video |
-| --- | --- | --- |
-| **1 · Upload your clip** | [![Step 1 — Upload your clip](backend/static/demos/step1_poster.jpg)](docs/demo/step1-upload-en.mp4) | [▶️ Watch / Download `step1-upload-en.mp4` (19.5s, 2.9 MB)](docs/demo/step1-upload-en.mp4) |
-| **2 · Fix just 1 line** | [![Step 2 — Fix just 1 line](backend/static/demos/step2_poster.jpg)](docs/demo/step2-fix-line-en.mp4) | [▶️ Watch / Download `step2-fix-line-en.mp4` (19.5s, 3.3 MB)](docs/demo/step2-fix-line-en.mp4) |
-| **3 · Compare & export** | [![Step 3 — Compare & export](backend/static/demos/step3_poster.jpg)](docs/demo/step3-compare-export-en.mp4) | [▶️ Watch / Download `step3-compare-export-en.mp4` (19.5s, 3.0 MB)](docs/demo/step3-compare-export-en.mp4) |
+| Step | Video |
+| --- | --- |
+| **1 · Upload your clip** | [▶️ Watch / Download `step1-upload-en.mp4` (19.5s, 2.9 MB)](docs/demo/step1-upload-en.mp4) |
+| **2 · Fix just 1 line** | [▶️ Watch / Download `step2-fix-line-en.mp4` (19.5s, 3.3 MB)](docs/demo/step2-fix-line-en.mp4) |
+| **3 · Compare & export** | [▶️ Watch / Download `step3-compare-export-en.mp4` (19.5s, 3.0 MB)](docs/demo/step3-compare-export-en.mp4) |
 
 - Pre-configured server-side `SARVAM_API_KEY` (never exposed to the browser) with a `100`-call session cap, **`Max 50 MB · Max 120s`**, optional Fernet-encrypted BYOK override, and automatic session wipe on close.
 - **1-click `Try Sample Video`** bundled right on the home screen (`Andrew Bond — Sample Test Reel`, `73.7s`, `13.5 MB`) — or paste a **Video URL** (`yt-dlp`), or switch to **`DRY RUN`** in Settings for `0` credits.
@@ -99,33 +99,9 @@ Normal AI dubbing tools have three big issues for Indian creators, podcasters, a
 - **39 New Dec 2026 `bulbul:v4-flash` Regional Voices**: 12 Odia, 10 Telugu, 7 Kannada, 6 Tamil, and 4 Malayalam voices verified from Sarvam's OpenAPI spec, with automatic model validation so Flash-only voices never burn failed `v4-pro` calls.
 - **URL Video Import (`yt-dlp`) + Live SSE Progress**: SSRF-hardened URL import with real-time `validating → metadata → downloading → merging → probing` progress, speed, and ETA.
 - **Strict 1:1 LLM Bijection & Default `sarvam-105b` Translation**: Prevents LLM line splits/merges with automatic retry/chunking, cache poisoning protection, and language-aware code-mix prompts.
-- **Interactive UI Upgrades**: Animated branching SVG **`PipelineMap`** with live sub-step percentages, 12-language in-app **`DemoVideoPlayer`**, searchable **`SavedVideosLibrary`**, TopBar **`Export FEEDBACK.md`** + direct **`Download Video`** button, and **24/24 UI locales** with RTL support (`ur`, `ks`, `sd`).
+- **Interactive UI Upgrades**: Animated branching SVG **`PipelineMap`** with live sub-step percentages, 12-language in-app **`DemoVideoPlayer`**, searchable **`SavedVideosLibrary`**, TopBar **`Export FEEDBACK.md`** + direct **`Download Video`** button, **24/24 UI locales** with RTL support (`ur`, `ks`, `sd`), and WCAG AA contrast / keyboard focus-trap polish across the Studio Workspace.
 - **Hosted Security & Session Isolation**: Server-side hosted key mode (`PUBLIC_DEMO_SHARED_KEY=true`), per-session Fernet-encrypted BYOK override via signed `HttpOnly` cookies, automatic session-end wipe (`POST /api/session/end`), and rate-limited password-gated admin cap unlock.
 - **Verified Test Suite**: **`86/86` backend `pytest` tests passing** + clean `tsc --noEmit && vite build`.
-
----
-
-## Screenshots
-
-Captured from the live Railway deployment in `DRY RUN` mode (`0` live credits) using the bundled sample reel.
-
-### Home, Upload & Sample Video
-![Home Landing](docs/screenshots/01-home-landing.png)
-
-### Studio Workspace (Player, Dub Settings & Expanded Segment Editor)
-![Studio Workspace](docs/screenshots/02-studio-workspace.png)
-
-### Live Tone & Mix (FIR EQ Mic Match, Ducking & Content Studio Benchmark)
-![Live Tone & Mix](docs/screenshots/06-live-tone-mix.png)
-
-### Lossless Export Studio (`0 OVERLAPS`, Acoustic Match, `.MP4` / `.WAV` / `.SRT`)
-![Export Studio Modal](docs/screenshots/03-export-modal.png)
-
-### Beta X-Ray Telemetry & Sanitized Repro Drawer
-![Beta X-Ray Drawer](docs/screenshots/04-beta-xray-drawer.png)
-
-### Studio Settings (Hosted Key, Credit Guard, Admin Unlock & Pipeline Models)
-![Studio Settings Modal](docs/screenshots/05-studio-settings-modal.png)
 
 ---
 
@@ -145,6 +121,8 @@ Captured from the live Railway deployment in `DRY RUN` mode (`0` live credits) u
 | Frontend | React + Vite + Tailwind + TypeScript | 24 locales, animated SVG pipeline DAG, browser-style project tabs, live audio remix; design language credited to [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon#tracks) |
 
 Technical docs:
+- [`PRODUCT.md`](PRODUCT.md) — Product truth, users, capabilities, constraints, and principles.
+- [`DESIGN.md`](DESIGN.md) — Design system tokens, typography, layout, elevation, and component rules.
 - [`docs/bulbul_v4_pro.md`](docs/bulbul_v4_pro.md) — Captured Sarvam preview docs for `bulbul:v4-pro`.
 - [`docs/SCHEMA_NOTES.md`](docs/SCHEMA_NOTES.md) — Endpoints, headers, model strings, tags, language codes, and speaker catalog.
 

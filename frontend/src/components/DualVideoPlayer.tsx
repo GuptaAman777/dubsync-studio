@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Headphones, Maximize2, Minimize2, Pause, Play, Subtitles, Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Headphones, Loader2, Maximize2, Minimize2, Pause, Play, Subtitles, Volume2, VolumeX, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { formatTimecodeMs } from "../utils/time";
 import type { Project, Segment } from "../types";
@@ -50,65 +50,82 @@ export function DualVideoPlayer({
   const [curMs, setCurMs] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [audioCtxBlocked, setAudioCtxBlocked] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const reloadTokenRef = useRef(0);
   const reloadInFlightRef = useRef(false);
   const playInFlightRef = useRef(false);
   const waitingOnAudioRef = useRef(false);
   const retryCleanupRef = useRef<(() => void) | null>(null);
+  const clickTimerRef = useRef<number | null>(null);
 
-  const uniqueModels = Array.from(
-    new Set(
-      (project.segments || [])
-        .map((s) => s.tts_model || s.qa_metrics?.model)
-        .filter((m): m is string => Boolean(m))
-    )
-  );
-  const dubModelLabel =
-    uniqueModels.length === 1
-      ? uniqueModels[0]
-      : uniqueModels.length > 1
-      ? "Mixed models"
-      : project.default_tts_model || "bulbul:v4-pro";
-  const dubModelTitle =
-    uniqueModels.length > 1 ? `Models used: ${uniqueModels.join(", ")}` : `Dubbed with ${dubModelLabel}`;
+  const { dubModelLabel, dubModelTitle, dubTrackSrc, dubTrackBase } = useMemo(() => {
+    const uniqueModels = Array.from(
+      new Set(
+        (project.segments || [])
+          .map((s) => s.tts_model || s.qa_metrics?.model)
+          .filter((m): m is string => Boolean(m))
+      )
+    );
+    const label =
+      uniqueModels.length === 1
+        ? uniqueModels[0]
+        : uniqueModels.length > 1
+        ? "Mixed models"
+        : project.default_tts_model || "bulbul:v4-pro";
+    const title =
+      uniqueModels.length > 1 ? `Models used: ${uniqueModels.join(", ")}` : `Dubbed with ${label}`;
 
-  // Use pure dub-only stem only in untouched Exact Clean Voice mode (no stems, no mastering).
-  const useMixedMaster = Boolean(
-    project.mix_qa?.preserve_background_stems ||
-      project.mix_qa?.bed_source === "ai_stems" ||
-      project.mix_qa?.advanced_filters ||
-      (project.mix_qa?.eq_match_strength ?? 0) > 0 ||
-      (project.original_duck_volume ?? 0) > 0.001 ||
-      project.mix_qa?.vocal_suppress_bed
-  );
-  const dubTrackBase = useMixedMaster
-    ? project.dubbed_audio_url || project.dub_only_audio_url
-    : project.dub_only_audio_url || project.dubbed_audio_url;
-  const segSig = project.segments.map((s) => `${s.beta_cache_key || ""}:${s.dub_text.length}`).join("|");
-  const mixSig = [
-    project.mix_qa?.revision ?? "",
-    project.mix_qa?.advanced_filters ? 1 : 0,
-    project.mix_qa?.preserve_background_stems ? 1 : 0,
-    project.mix_qa?.bed_source ?? "",
-    project.mix_qa?.eq_match_strength ?? "",
-    project.mix_qa?.vocal_suppress_bed ? 1 : 0,
-    project.mix_qa?.dynamic_ducking ? 1 : 0,
-    project.original_duck_volume ?? "",
-    project.mix_qa?.loudness_gain_db ?? "",
-    project.mix_qa?.master_rms_dbfs ?? "",
-    project.mix_qa?.master_peak_dbfs ?? "",
-    project.mix_qa?.max_shift_ms ?? "",
-    project.mix_qa?.overflow_segments ?? "",
-  ].join("-");
-  const fullSig = `${mixSig}_${segSig}`;
-  let sigHash = 0x811c9dc5;
-  for (let i = 0; i < fullSig.length; i++) {
-    sigHash ^= fullSig.charCodeAt(i);
-    sigHash = Math.imul(sigHash, 0x01000193);
-  }
-  const dubTrackSrc = dubTrackBase
-    ? `${dubTrackBase}?v=${(sigHash >>> 0).toString(16)}_${fullSig.length}`
-    : null;
+    // Use pure dub-only stem only in untouched Exact Clean Voice mode (no stems, no mastering).
+    const useMixedMaster = Boolean(
+      project.mix_qa?.preserve_background_stems ||
+        project.mix_qa?.bed_source === "ai_stems" ||
+        project.mix_qa?.advanced_filters ||
+        (project.mix_qa?.eq_match_strength ?? 0) > 0 ||
+        (project.original_duck_volume ?? 0) > 0.001 ||
+        project.mix_qa?.vocal_suppress_bed
+    );
+    const base = useMixedMaster
+      ? project.dubbed_audio_url || project.dub_only_audio_url
+      : project.dub_only_audio_url || project.dubbed_audio_url;
+    const segSig = project.segments.map((s) => `${s.beta_cache_key || ""}:${s.dub_text.length}`).join("|");
+    const mixSig = [
+      project.mix_qa?.revision ?? "",
+      project.mix_qa?.advanced_filters ? 1 : 0,
+      project.mix_qa?.preserve_background_stems ? 1 : 0,
+      project.mix_qa?.bed_source ?? "",
+      project.mix_qa?.eq_match_strength ?? "",
+      project.mix_qa?.vocal_suppress_bed ? 1 : 0,
+      project.mix_qa?.dynamic_ducking ? 1 : 0,
+      project.original_duck_volume ?? "",
+      project.mix_qa?.loudness_gain_db ?? "",
+      project.mix_qa?.master_rms_dbfs ?? "",
+      project.mix_qa?.master_peak_dbfs ?? "",
+      project.mix_qa?.max_shift_ms ?? "",
+      project.mix_qa?.overflow_segments ?? "",
+    ].join("-");
+    const fullSig = `${mixSig}_${segSig}`;
+    let sigHash = 0x811c9dc5;
+    for (let i = 0; i < fullSig.length; i++) {
+      sigHash ^= fullSig.charCodeAt(i);
+      sigHash = Math.imul(sigHash, 0x01000193);
+    }
+    return {
+      dubModelLabel: label,
+      dubModelTitle: title,
+      dubTrackBase: base,
+      dubTrackSrc: base ? `${base}?v=${(sigHash >>> 0).toString(16)}_${fullSig.length}` : null,
+    };
+  }, [
+    project.segments,
+    project.default_tts_model,
+    project.mix_qa,
+    project.original_duck_volume,
+    project.dubbed_audio_url,
+    project.dub_only_audio_url,
+  ]);
+
+  const safeDuration = Math.max(1000, project.duration_ms);
 
   const resumeAudioGraphIfNeeded = useCallback(async () => {
     const ctx = graphRef.current?.ctx;
@@ -175,8 +192,8 @@ export function DualVideoPlayer({
         if (name === "AbortError" && superseded) return;
         setMediaError(
           name === "NotAllowedError"
-            ? "Browser blocked dubbed audio autoplay. Click Retry Audio."
-            : `Dubbed audio failed to play (${name}).`
+            ? "Browser blocked dubbed audio autoplay. Click Retry Audio to resume."
+            : "Dubbed audio couldn't start playing. Click Retry Audio or switch to Original."
         );
       } finally {
         playInFlightRef.current = false;
@@ -193,6 +210,8 @@ export function DualVideoPlayer({
 
     const token = ++reloadTokenRef.current;
     waitingOnAudioRef.current = false;
+    setBuffering(false);
+    setRetrying(false);
     setMediaError(null);
 
     if (!dubTrackSrc) {
@@ -225,8 +244,17 @@ export function DualVideoPlayer({
     const onMediaError = () => {
       if (token !== reloadTokenRef.current) return;
       reloadInFlightRef.current = false;
+      setBuffering(false);
       const code = a.error?.code;
-      setMediaError(`Dubbed audio track failed to load (media error ${code ?? "unknown"}).`);
+      const reason =
+        code === 2
+          ? "Network issue while loading dubbed audio."
+          : code === 3
+          ? "Browser could not decode the dubbed audio track."
+          : code === 4
+          ? "Dubbed audio track is unavailable or unsupported."
+          : "Dubbed audio track failed to load.";
+      setMediaError(reason);
     };
 
     a.addEventListener("canplay", onCanPlay, { once: true });
@@ -235,7 +263,7 @@ export function DualVideoPlayer({
       a.removeEventListener("canplay", onCanPlay);
       a.removeEventListener("error", onMediaError);
     };
-  }, [dubTrackSrc, syncDubToVideo]);
+  }, [dubTrackSrc, crossOriginMode, syncDubToVideo]);
 
   // Lazily create Web Audio stereo panning graph only when needed (L/R split)
   const ensureAudioGraph = useCallback((): AudioGraph | null => {
@@ -274,6 +302,10 @@ export function DualVideoPlayer({
   // Close Web Audio context and cleanup any pending retry listeners on unmount
   useEffect(() => {
     return () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = null;
+      }
       retryCleanupRef.current?.();
       retryCleanupRef.current = null;
       const g = graphRef.current;
@@ -305,6 +337,7 @@ export function DualVideoPlayer({
   useEffect(() => {
     if (pauseSignal <= 0) return;
     waitingOnAudioRef.current = false;
+    setBuffering(false);
     videoRef.current?.pause();
     dubAudioRef.current?.pause();
     setPlaying(false);
@@ -367,6 +400,7 @@ export function DualVideoPlayer({
     setMediaError(null);
     if (waitingOnAudioRef.current) {
       waitingOnAudioRef.current = false;
+      setBuffering(false);
       v.pause();
       void syncDubToVideo(false);
       setPlaying(false);
@@ -381,7 +415,7 @@ export function DualVideoPlayer({
         const name = err instanceof Error ? err.name : "error";
         if (name !== "AbortError") {
           setPlaying(false);
-          setMediaError(`Could not start playback (${name}). Click Retry Audio or Play again.`);
+          setMediaError("Playback couldn't start. Click Retry Audio or press Play again.");
         }
       }
     } else {
@@ -392,8 +426,9 @@ export function DualVideoPlayer({
   const retryDubAudio = async () => {
     const a = dubAudioRef.current;
     const v = videoRef.current;
-    if (!a || !v || !dubTrackSrc) return;
+    if (!a || !v || !dubTrackSrc || retrying) return;
     setMediaError(null);
+    setRetrying(true);
     await resumeAudioGraphIfNeeded();
     if (a.error || a.readyState < 2) {
       retryCleanupRef.current?.();
@@ -405,14 +440,16 @@ export function DualVideoPlayer({
       const onRetryCanPlay = () => {
         if (token !== reloadTokenRef.current) return;
         reloadInFlightRef.current = false;
+        setRetrying(false);
         retryCleanupRef.current = null;
         void syncDubToVideo(!v.paused, token);
       };
       const onRetryError = () => {
         if (token !== reloadTokenRef.current) return;
         reloadInFlightRef.current = false;
+        setRetrying(false);
         retryCleanupRef.current = null;
-        setMediaError("Dubbed audio track still failed to load.");
+        setMediaError("Dubbed audio track still failed to load. You can switch to Original Audio.");
       };
       a.addEventListener("canplay", onRetryCanPlay, { once: true });
       a.addEventListener("error", onRetryError, { once: true });
@@ -421,7 +458,11 @@ export function DualVideoPlayer({
         a.removeEventListener("error", onRetryError);
       };
     } else {
-      await syncDubToVideo(!v.paused);
+      try {
+        await syncDubToVideo(!v.paused);
+      } finally {
+        setRetrying(false);
+      }
     }
   };
 
@@ -504,7 +545,7 @@ export function DualVideoPlayer({
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "original"
                 ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                : "text-[#8E93B8] hover:text-[#B8BCD4]"
             }`}
           >
             {trackMode === "original" && (
@@ -520,7 +561,7 @@ export function DualVideoPlayer({
             className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "dubbed"
                 ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                : "text-[#8E93B8] hover:text-[#B8BCD4]"
             }`}
           >
             {trackMode === "dubbed" && (
@@ -535,7 +576,7 @@ export function DualVideoPlayer({
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "both"
                 ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                : "text-[#8E93B8] hover:text-[#B8BCD4]"
             }`}
           >
             {trackMode === "both" && (
@@ -552,12 +593,12 @@ export function DualVideoPlayer({
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
             showSubs
               ? "border-white/[0.11] bg-[#1C1F38] text-[#E4E6F2]"
-              : "border-white/[0.08] bg-transparent text-[#7C80A3] hover:bg-[#1C1F38]/70 hover:text-[#E4E6F2]"
+              : "border-white/[0.08] bg-transparent text-[#8E93B8] hover:bg-[#1C1F38]/70 hover:text-[#E4E6F2]"
           }`}
         >
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              showSubs ? "bg-[#FFB053]" : "bg-[#7C80A3]/45"
+              showSubs ? "bg-[#FFB053]" : "bg-[#8E93B8]/45"
             }`}
           />
           <Subtitles className="h-3.5 w-3.5" />
@@ -570,8 +611,27 @@ export function DualVideoPlayer({
         className={`relative flex w-full items-center justify-center bg-[#101223] ${
           isFullscreen ? "min-h-0 flex-1" : "aspect-video max-h-[50vh]"
         }`}
-        onClick={togglePlay}
-        onDoubleClick={() => void toggleFullscreen()}
+        onClick={(e) => {
+          if (e.detail > 1) {
+            if (clickTimerRef.current !== null) {
+              window.clearTimeout(clickTimerRef.current);
+              clickTimerRef.current = null;
+            }
+            return;
+          }
+          if (clickTimerRef.current !== null) window.clearTimeout(clickTimerRef.current);
+          clickTimerRef.current = window.setTimeout(() => {
+            clickTimerRef.current = null;
+            void togglePlay();
+          }, 180);
+        }}
+        onDoubleClick={() => {
+          if (clickTimerRef.current !== null) {
+            window.clearTimeout(clickTimerRef.current);
+            clickTimerRef.current = null;
+          }
+          void toggleFullscreen();
+        }}
       >
         <video
           ref={videoRef}
@@ -609,6 +669,7 @@ export function DualVideoPlayer({
           }}
           onEnded={() => {
             waitingOnAudioRef.current = false;
+            setBuffering(false);
             void syncDubToVideo(false);
             setPlaying(false);
           }}
@@ -622,6 +683,7 @@ export function DualVideoPlayer({
             const v = videoRef.current;
             if (v && !v.paused && !reloadInFlightRef.current) {
               waitingOnAudioRef.current = true;
+              setBuffering(true);
               v.pause();
             }
           }}
@@ -629,6 +691,7 @@ export function DualVideoPlayer({
             const v = videoRef.current;
             if (v && !v.paused && !reloadInFlightRef.current) {
               waitingOnAudioRef.current = true;
+              setBuffering(true);
               v.pause();
             }
           }}
@@ -637,6 +700,7 @@ export function DualVideoPlayer({
             const a = dubAudioRef.current;
             if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
             waitingOnAudioRef.current = false;
+            setBuffering(false);
             if (v.paused && !v.ended) {
               try {
                 if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
@@ -654,6 +718,7 @@ export function DualVideoPlayer({
             const v = videoRef.current;
             if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v) return;
             waitingOnAudioRef.current = false;
+            setBuffering(false);
             if (v.paused && !v.ended) {
               void v.play().catch(() => {
                 setPlaying(false);
@@ -662,6 +727,7 @@ export function DualVideoPlayer({
           }}
           onEnded={() => {
             waitingOnAudioRef.current = false;
+            setBuffering(false);
             const a = dubAudioRef.current;
             if (a && !a.paused) a.pause();
           }}
@@ -672,14 +738,29 @@ export function DualVideoPlayer({
             onClick={(e) => e.stopPropagation()}
             className="absolute inset-x-3 top-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FFB053]/35 bg-[#16182D]/95 px-3 py-2 text-xs text-[#FFE0B5] shadow-lg"
           >
-            <span>{mediaError || "Browser suspended audio output. Click to resume sound."}</span>
-            <button
-              type="button"
-              onClick={() => void retryDubAudio()}
-              className="shrink-0 rounded-md bg-[#FFB053] px-2.5 py-1 text-[11px] font-semibold text-[#101223] transition hover:brightness-105"
-            >
-              Retry Audio
-            </button>
+            <span className="min-w-0 flex-1">{mediaError || "Browser suspended audio output. Click Retry Audio to resume sound."}</span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void retryDubAudio()}
+                className="inline-flex min-h-[26px] items-center gap-1.5 rounded-lg bg-[#FFB053] px-2.5 py-1 text-[11px] font-semibold text-[#131313] transition hover:brightness-105 disabled:opacity-60"
+              >
+                {retrying && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
+                <span>Retry Audio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMediaError(null);
+                  setAudioCtxBlocked(false);
+                }}
+                aria-label="Dismiss audio alert"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[#FFE0B5]/80 transition hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -693,28 +774,36 @@ export function DualVideoPlayer({
         )}
       </div>
 
-      {/* Transport Bar */}
-      <div className="flex items-center gap-3 border-t border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
+      {/* Transport Bar (dir=ltr keeps seek progress aligned with range thumb & timecode order in RTL) */}
+      <div dir="ltr" className="flex items-center gap-3 border-t border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
         <button
           type="button"
           onClick={togglePlay}
-          aria-label={playing ? "Pause video" : "Play video"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E4E6F2]/[0.90] text-[#101223] transition hover:bg-[#E4E6F2]"
+          title={buffering ? "Buffering dubbed audio..." : playing ? "Pause (Space · J/L ±5s)" : "Play (Space · J/L ±5s)"}
+          aria-label={buffering ? "Buffering audio" : playing ? "Pause video" : "Play video"}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E4E6F2]/[0.92] text-[#101223] transition hover:bg-[#E4E6F2]"
         >
-          {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
+          {buffering ? (
+            <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
+          ) : playing ? (
+            <Pause className="h-4 w-4 fill-current" />
+          ) : (
+            <Play className="ms-0.5 h-4 w-4 fill-current" />
+          )}
         </button>
 
         <div className="font-mono-num shrink-0 text-xs">
           <span className="text-[#E4E6F2]">{formatTimecodeMs(curMs, true)}</span>
-          <span className="mx-1 text-[#7C80A3]/50">/</span>
-          <span className="text-[#7C80A3]">{formatTimecodeMs(project.duration_ms, true)}</span>
+          <span className="mx-1 text-[#8E93B8]/60">/</span>
+          <span className="text-[#8E93B8]">{formatTimecodeMs(project.duration_ms, true)}</span>
         </div>
 
         <input
           type="range"
           aria-label="Seek timeline"
+          aria-valuetext={`${formatTimecodeMs(curMs, true)} of ${formatTimecodeMs(project.duration_ms, true)}`}
           min={0}
-          max={Math.max(1000, project.duration_ms)}
+          max={safeDuration}
           value={curMs}
           onChange={(e) => {
             const ms = Number(e.target.value);
@@ -733,32 +822,47 @@ export function DualVideoPlayer({
           }}
           className="studio-range flex-1"
           style={{
-            background: `linear-gradient(to right, #e96c2f ${Math.min(100, Math.max(0, (curMs / Math.max(1, project.duration_ms)) * 100))}%, rgba(180,183,214,0.18) ${Math.min(100, Math.max(0, (curMs / Math.max(1, project.duration_ms)) * 100))}%)`,
+            background: `linear-gradient(to right, #e96c2f ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%, rgba(180,183,214,0.18) ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%)`,
           }}
         />
 
-        {trackMode === "original" ? (
-          <Volume2 className="h-4 w-4 shrink-0 text-[#8196F8]" />
-        ) : trackMode === "dubbed" ? (
-          <Volume2 className="h-4 w-4 shrink-0 text-[#E96C2F]" />
-        ) : (
-          <Headphones className="h-4 w-4 shrink-0 text-[#FFB053]" />
-        )}
+        <span
+          aria-hidden="true"
+          title={trackMode === "original" ? "Playing original audio" : trackMode === "dubbed" ? "Playing dubbed audio" : "Side-by-side stereo mix"}
+          className="shrink-0 opacity-75"
+        >
+          {trackMode === "original" ? (
+            <Volume2 className="h-4 w-4 text-[#8196F8]" />
+          ) : trackMode === "dubbed" ? (
+            <Volume2 className="h-4 w-4 text-[#E96C2F]" />
+          ) : (
+            <Headphones className="h-4 w-4 text-[#FFB053]" />
+          )}
+        </span>
 
         <button
           type="button"
           onClick={() => void toggleFullscreen()}
           title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#B8BCD4] transition hover:bg-white/[0.06] hover:text-white"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#B8BCD4] transition hover:bg-white/[0.06] hover:text-white"
         >
           {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </button>
       </div>
 
       {/* Animated Side-by-Side Audio Mixer & L/R Stereo Split */}
-      <div className="accordion-grid" data-open={trackMode === "both" ? "true" : "false"}>
-        <div className="accordion-inner">
+      <div
+        className="accordion-grid"
+        data-open={trackMode === "both" ? "true" : "false"}
+        aria-hidden={trackMode !== "both"}
+      >
+        <div
+          className="accordion-inner"
+          ref={(el) => {
+            if (el) el.inert = trackMode !== "both";
+          }}
+        >
           <div className="space-y-3 border-t border-white/[0.08] bg-[#121428] px-3.5 py-3">
             <div className="grid gap-3 sm:grid-cols-2">
               {/* Original Volume */}
@@ -774,6 +878,7 @@ export function DualVideoPlayer({
                 </span>
                 <input
                   type="range"
+                  aria-valuetext={`${Math.round(origVol * 100)}%`}
                   min={0}
                   max={1}
                   step={0.05}
@@ -796,6 +901,7 @@ export function DualVideoPlayer({
                 </span>
                 <input
                   type="range"
+                  aria-valuetext={`${Math.round(dubVol * 100)}%`}
                   min={0}
                   max={1}
                   step={0.05}
@@ -808,11 +914,15 @@ export function DualVideoPlayer({
 
             {/* L / R Stereo Split Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.09] pt-2.5">
-              <span className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold uppercase tracking-wide text-[#FFB053]">
+              <span className="flex items-center gap-1.5 font-mono-num text-[11px] font-semibold uppercase tracking-wide text-[#FFB053]">
                 <Headphones className="h-3.5 w-3.5" />
                 {t("player.stereoSplit")}
               </span>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="group"
+                aria-label={t("player.stereoSplit")}
+                className="flex flex-wrap items-center gap-1.5"
+              >
                 {[
                   { id: "center" as const, label: t("player.centerMix") },
                   { id: "orig_l_dub_r" as const, label: t("player.origLDubR") },
@@ -821,11 +931,12 @@ export function DualVideoPlayer({
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={panMode === opt.id}
                     onClick={() => handlePanClick(opt.id)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    className={`min-h-[28px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                       panMode === opt.id
-                        ? "border-[#FFB053]/50 bg-[#FFB053]/[0.15] text-[#FFB053]"
-                        : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                        ? "border-[#FFB053]/45 bg-[#FFB053]/[0.14] text-[#FFB053]"
+                        : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
                     }`}
                   >
                     {opt.label}

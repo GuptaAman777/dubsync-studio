@@ -135,7 +135,7 @@ export function ProjectTabBar({
                   ? isHome || isLibrary
                     ? "border-white/[0.10] border-b-[#101223] bg-[#101223] font-bold text-[#E4E6F2]"
                     : "border-[#E96C2F] border-b-[#101223] bg-[#101223] font-bold text-[#E4E6F2]"
-                  : "border-white/[0.09] bg-[#1C1F38] font-medium text-[#7C80A3] hover:border-white/[0.14] hover:border-b-white/[0.11] hover:bg-[#232746] hover:text-[#E4E6F2]"
+                  : "border-white/[0.09] bg-[#1C1F38] font-medium text-[#8E93B8] hover:border-white/[0.14] hover:border-b-white/[0.11] hover:bg-[#232746] hover:text-[#E4E6F2]"
               }`}
             >
               {isEditing ? (
@@ -160,19 +160,19 @@ export function ProjectTabBar({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onSelectTab(tab.id)}
-                  className="flex min-w-0 flex-1 items-center justify-center gap-2 text-left focus-visible:outline-none"
+                  className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                   title={`${label} (double-click to rename)`}
                 >
                   {isHome ? (
                     <Home
                       className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#E96C2F]" : "text-[#7C80A3]"
+                        active ? "text-[#E96C2F]" : "text-[#8E93B8]"
                       }`}
                     />
                   ) : isLibrary ? (
                     <FolderOpen
                       className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#8196F8]" : "text-[#7C80A3]"
+                        active ? "text-[#8196F8]" : "text-[#8E93B8]"
                       }`}
                     />
                   ) : (
@@ -184,7 +184,7 @@ export function ProjectTabBar({
                       />
                       <Film
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          active ? "text-[#FFB053]" : "text-[#7C80A3]"
+                          active ? "text-[#FFB053]" : "text-[#8E93B8]"
                         }`}
                       />
                     </>
@@ -202,7 +202,7 @@ export function ProjectTabBar({
                   }}
                   aria-label={`Rename ${label}`}
                   title="Rename tab"
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-transparent text-[#7C80A3] opacity-60 transition hover:border-[#FFB053] hover:text-[#FFB053] hover:opacity-100 focus-visible:outline-none"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-75 transition hover:border-[#FFB053] hover:text-[#FFB053] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                 >
                   <Pencil className="h-2.5 w-2.5" />
                 </button>
@@ -217,7 +217,7 @@ export function ProjectTabBar({
                   }}
                   aria-label={`Close ${label}`}
                   title={isHome ? t("tabs.closeHome") : t("tabs.closeTab")}
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-transparent text-[#7C80A3] opacity-80 transition hover:border-[#FF8A80] hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100 focus-visible:outline-none"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-80 transition hover:border-[#FF8A80] hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -231,7 +231,7 @@ export function ProjectTabBar({
           onClick={onNewHomeTab}
           title={t("tabs.newHome")}
           aria-label={t("tabs.newHome")}
-          className="mb-[2px] flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] transition hover:border-white/[0.10] hover:bg-[#232746] hover:text-[#FFB053] focus-visible:border-white/[0.10] focus-visible:outline-none"
+          className="mb-[2px] flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] transition hover:border-white/[0.10] hover:bg-[#232746] hover:text-[#FFB053] focus-visible:border-white/[0.10] focus-visible:outline-none"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -263,9 +263,9 @@ export function ProjectTabBar({
           }`}
         >
           {!collapsed && (
-            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C80A3]">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#8E93B8]">
               <span>{t("tabs.tabs")}</span>
-              <span className="font-mono-num rounded bg-white/[0.06] px-1.5 py-px text-[10px] text-[#B8BCD4]">
+              <span className="font-mono-num rounded bg-white/[0.06] px-1.5 py-px text-[11px] text-[#B8BCD4]">
                 {tabs.length}
               </span>
             </div>
@@ -292,7 +292,7 @@ export function ProjectTabBar({
             onClick={onNewHomeTab}
             title={t("tabs.newHome")}
             aria-label={t("tabs.newHome")}
-            className={`flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.11] bg-transparent py-2 text-xs font-medium text-[#7C80A3] transition hover:border-white/[0.20] hover:bg-[#1C1F38]/70 hover:text-[#E4E6F2] focus-visible:outline-none ${
+            className={`flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.11] bg-transparent py-2 text-xs font-medium text-[#8E93B8] transition hover:border-white/[0.20] hover:bg-[#1C1F38]/70 hover:text-[#E4E6F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
               collapsed ? "px-0" : "px-3"
             }`}
           >
@@ -330,9 +330,9 @@ export function ProjectTabBar({
                 } ${
                   active
                     ? isHome || isLibrary
-                      ? "border-white/[0.09] border-l-2 border-l-[#8196F8] bg-[#1C1F38] text-[#E4E6F2]"
-                      : "border-white/[0.09] border-l-2 border-l-[#E96C2F] bg-[#1C1F38] text-[#E4E6F2]"
-                    : "border-transparent bg-transparent text-[#B8BCD4] hover:border-white/[0.07] hover:bg-[#1C1F38]/60 hover:text-[#E4E6F2]"
+                      ? "border-[#8196F8]/45 bg-[#1C1F38] text-[#E4E6F2]"
+                      : "border-[#E96C2F]/50 bg-[#1C1F38] text-[#E4E6F2]"
+                    : "border-transparent bg-transparent text-[#B8BCD4] hover:border-white/[0.08] hover:bg-[#1C1F38]/60 hover:text-[#E4E6F2]"
                 }`}
               >
                 {collapsed ? (
@@ -343,20 +343,20 @@ export function ProjectTabBar({
                     onClick={() => onSelectTab(tab.id)}
                     title={label}
                     aria-label={label}
-                    className="relative flex h-5 w-5 items-center justify-center focus-visible:outline-none"
+                    className="relative flex h-6 w-6 items-center justify-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                   >
                     {isHome ? (
                       <Home
-                        className={`h-4 w-4 ${active ? "text-[#E96C2F]" : "text-[#7C80A3]"}`}
+                        className={`h-4 w-4 ${active ? "text-[#E96C2F]" : "text-[#8E93B8]"}`}
                       />
                     ) : isLibrary ? (
                       <FolderOpen
-                        className={`h-4 w-4 ${active ? "text-[#8196F8]" : "text-[#7C80A3]"}`}
+                        className={`h-4 w-4 ${active ? "text-[#8196F8]" : "text-[#8E93B8]"}`}
                       />
                     ) : (
                       <>
                         <Film
-                          className={`h-4 w-4 ${active ? "text-[#FFB053]" : "text-[#7C80A3]"}`}
+                          className={`h-4 w-4 ${active ? "text-[#FFB053]" : "text-[#8E93B8]"}`}
                         />
                         <span
                           className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[#121428] ${
@@ -372,13 +372,13 @@ export function ProjectTabBar({
                       {isHome ? (
                         <Home
                           className={`h-3.5 w-3.5 ${
-                            active ? "text-[#E96C2F]" : "text-[#7C80A3]"
+                            active ? "text-[#E96C2F]" : "text-[#8E93B8]"
                           }`}
                         />
                       ) : isLibrary ? (
                         <FolderOpen
                           className={`h-3.5 w-3.5 ${
-                            active ? "text-[#8196F8]" : "text-[#7C80A3]"
+                            active ? "text-[#8196F8]" : "text-[#8E93B8]"
                           }`}
                         />
                       ) : (
@@ -414,7 +414,7 @@ export function ProjectTabBar({
                           aria-selected={active}
                           onClick={() => onSelectTab(tab.id)}
                           title={`${label} (double-click to rename)`}
-                          className="block w-full text-left focus-visible:outline-none"
+                          className="block w-full rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                         >
                           <div
                             className={`truncate text-xs leading-snug ${
@@ -424,7 +424,7 @@ export function ProjectTabBar({
                             {label}
                           </div>
                           {metaText && (
-                            <div className="font-mono-num mt-0.5 truncate text-[10px] text-[#7C80A3]">
+                            <div className="font-mono-num mt-0.5 truncate text-[11px] text-[#8E93B8]">
                               {metaText}
                             </div>
                           )}
@@ -442,7 +442,7 @@ export function ProjectTabBar({
                           }}
                           aria-label={`Rename ${label}`}
                           title="Rename tab"
-                          className="flex h-5 w-5 items-center justify-center rounded border border-transparent text-[#7C80A3] opacity-60 transition hover:border-[#FFB053] hover:text-[#FFB053] hover:opacity-100 focus-visible:outline-none"
+                          className="flex h-6 w-6 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-75 transition hover:border-[#FFB053] hover:text-[#FFB053] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                         >
                           <Pencil className="h-2.5 w-2.5" />
                         </button>
@@ -455,7 +455,7 @@ export function ProjectTabBar({
                             }}
                             aria-label={`Close ${label}`}
                             title={isHome ? t("tabs.closeHome") : t("tabs.closeTab")}
-                            className="flex h-5 w-5 items-center justify-center rounded border border-transparent text-[#7C80A3] opacity-60 transition hover:border-[#FF8A80] hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100 focus-visible:outline-none"
+                            className="flex h-6 w-6 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-75 transition hover:border-[#FF8A80] hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -470,7 +470,7 @@ export function ProjectTabBar({
         </div>
 
         {!collapsed && (
-          <div className="border-t border-white/[0.08] px-3 py-2 text-[10px] text-[#7C80A3]/80">
+          <div className="border-t border-white/[0.08] px-3 py-2 text-xs text-[#8E93B8]">
             {t("tabs.renameHint")}
           </div>
         )}

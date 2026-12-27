@@ -5,7 +5,6 @@ export default {
     extend: {
       fontFamily: {
         sans: ["Figtree", "system-ui", "sans-serif"],
-        pixel: ["Silkscreen", "ui-monospace", "monospace"],
       },
       colors: {
         sarvam: {
@@ -16,7 +15,7 @@ export default {
           soft: "#232746",
           ink: "#E4E6F2",
           dark: "#131313",
-          mute: "#7C80A3",
+          mute: "#8E93B8",
           line: "rgba(180, 183, 214, 0.11)",
           ind: "#3133A3",
           ind2: "#8196F8",
@@ -33,14 +32,6 @@ export default {
           pro: "#E96C2F",
           base: "#8196F8",
         },
-      },
-      boxShadow: {
-        pixel: "4px 4px 0 #F1F1F7",
-        "pixel-sm": "2px 2px 0 #F1F1F7",
-        "pixel-lg": "5px 5px 0 #F1F1F7",
-        "pixel-or": "4px 4px 0 #E96C2F",
-        "pixel-or-sm": "2px 2px 0 #E96C2F",
-        "pixel-dark": "3px 3px 0 #131313",
       },
     },
   },

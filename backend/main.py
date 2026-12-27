@@ -597,16 +597,6 @@ async def stream_demo_video(step_id: str, request: Request) -> Response:
     )
 
 
-@app.get("/api/demos/{step_id}_poster.jpg")
-async def get_demo_poster(step_id: str) -> Response:
-    if step_id not in _DEMO_STEP_IDS:
-        raise HTTPException(status_code=404, detail="Unknown demo poster.")
-    target = (_DEMOS_DIR / f"{step_id}_poster.jpg").resolve()
-    if not target.is_relative_to(_DEMOS_DIR.resolve()) or not target.is_file():
-        raise HTTPException(status_code=404, detail="Demo poster not found.")
-    return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
-
-
 @app.get("/api/demos/{step_id}/audio/{lang}.mp3")
 async def stream_demo_audio(step_id: str, lang: str, request: Request) -> Response:
     if step_id not in _DEMO_STEP_IDS or not _DEMO_LANG_RE.match(lang):

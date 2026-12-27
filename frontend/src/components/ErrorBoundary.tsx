@@ -40,7 +40,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#101223] p-6 text-[#E4E6F2]">
         <div className="studio-card max-w-md space-y-4 p-6">
-          <div className="font-mono-num text-[10px] uppercase text-[#FF8A80]">
+          <div className="font-mono-num text-[11px] uppercase text-[#FF8A80]">
             UI ERROR RECOVERY
           </div>
           <h1 className="text-base font-bold text-[#E4E6F2]">

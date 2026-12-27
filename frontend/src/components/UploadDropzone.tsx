@@ -494,17 +494,17 @@ export function UploadDropzone({
       {/* Clear Plain-English Hero / Problem -> Solution */}
       {!project && (
         <section className="space-y-3 text-center">
-          <div className="font-mono-num inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#1C1F38] px-3 py-1 text-[10px] uppercase text-[#FFB053]">
+          <div className="font-mono-num inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#1C1F38] px-3 py-1 text-[11px] uppercase text-[#FFB053]">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#E96C2F]" />
             {t("drop.heroBadge")}
           </div>
           <h2 className="mx-auto max-w-3xl text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#E4E6F2] sm:text-[32px]">
             {t("drop.heroTitle")}
           </h2>
-          <p className="mx-auto max-w-2xl text-sm leading-relaxed text-[#7C80A3]">
+          <p className="mx-auto max-w-2xl text-sm leading-relaxed text-[#8E93B8]">
             {t("drop.heroTagline")}
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs">
             <span className="rounded-full border border-white/[0.09] bg-[#232746] px-3 py-1 text-[#E4E6F2]">
               {t("drop.chipFlat")}{" "}
               <strong className="text-[#E96C2F]">
@@ -574,7 +574,7 @@ export function UploadDropzone({
         <h3 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#E4E6F2]">
           {project ? project.title : t("drop.title")}
         </h3>
-        <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#7C80A3]">
+        <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#8E93B8]">
           {t("drop.subtitle")}
         </p>
 
@@ -587,7 +587,7 @@ export function UploadDropzone({
               <span className="truncate font-semibold text-[#E4E6F2]">
                 {uploadProgress.finalizing ? t("drop.probingVideo") : uploadProgress.fileName}
               </span>
-              <span className="font-mono-num shrink-0 text-[10px] tabular-nums text-[#FFB053]">
+              <span className="font-mono-num shrink-0 text-[11px] tabular-nums text-[#FFB053]">
                 {uploadProgress.finalizing ? "100%" : `${uploadProgress.pct}%`}
               </span>
             </div>
@@ -604,7 +604,7 @@ export function UploadDropzone({
                 style={{ width: `${Math.max(uploadProgress.pct, 2)}%` }}
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#7C80A3]">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#8E93B8]">
               <span>
                 {formatUploadBytes(uploadProgress.loaded)} / {formatUploadBytes(uploadProgress.total)}
               </span>
@@ -623,7 +623,7 @@ export function UploadDropzone({
         )}
 
         {limits && !project && (limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0 || sessionWipeOnClose || limits.session_ttl_hours > 0) && (
-          <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/[0.09] bg-[#101223] px-3.5 py-1 text-[11px] text-[#7C80A3]">
+          <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/[0.09] bg-[#101223] px-3.5 py-1 text-[11px] text-[#8E93B8]">
             {limits.max_upload_mb > 0 && (
               <span>{t("drop.maxSize", { mb: limits.max_upload_mb })}</span>
             )}
@@ -675,7 +675,7 @@ export function UploadDropzone({
               href="/api/sample-video/download"
               download={sampleVideo.filename || "sample_test_video.mp4"}
               title="Download sample video to test drag-and-drop upload speed"
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#101223] px-3 py-2 text-[11px] font-semibold text-[#7C80A3] transition hover:border-white/[0.10] hover:text-[#E4E6F2]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#101223] px-3 py-2 text-[11px] font-semibold text-[#8E93B8] transition hover:border-white/[0.10] hover:text-[#E4E6F2]"
             >
               <Download className="h-3.5 w-3.5" />
               {t("drop.sampleDownload")}
@@ -689,11 +689,11 @@ export function UploadDropzone({
             <span className="font-mono-num font-semibold">
               {formatTimecodeMs(project.duration_ms, true)}
             </span>
-            <span className="text-[#7C80A3]">•</span>
+            <span className="text-[#8E93B8]">•</span>
             <span>
               {project.width}×{project.height}
             </span>
-            <span className="text-[#7C80A3]">•</span>
+            <span className="text-[#8E93B8]">•</span>
             <span>{project.audio_sample_rate} Hz</span>
           </div>
         )}
@@ -707,12 +707,12 @@ export function UploadDropzone({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="dubsync-import-url"
-              className="font-mono-num flex items-center gap-1.5 text-[9px] uppercase text-[#8196F8]"
+              className="font-mono-num flex items-center gap-1.5 text-[11px] uppercase text-[#8196F8]"
             >
               <Link2 className="h-3.5 w-3.5 text-[#FFB053]" />
               Or Import From Video URL
             </label>
-            <span className="text-[10px] text-[#7C80A3]">
+            <span className="text-xs text-[#8E93B8]">
               YouTube · Instagram · X · TikTok · direct MP4 &amp; more (yt-dlp)
             </span>
           </div>
@@ -728,7 +728,7 @@ export function UploadDropzone({
                 setImportUrl(e.target.value);
                 if (urlError) setUrlError(null);
               }}
-              className="pixel-select flex-1 bg-[#101223] px-3 py-2 text-xs text-[#E4E6F2] placeholder:text-[#7C80A3]/50 disabled:opacity-60"
+              className="pixel-select flex-1 bg-[#101223] px-3 py-2 text-xs text-[#E4E6F2] placeholder:text-[#8E93B8] disabled:opacity-60"
             />
             <button
               type="submit"
@@ -755,7 +755,7 @@ export function UploadDropzone({
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#FFB053]" />
                   <span className="truncate">{urlProgress.label}</span>
                 </span>
-                <span className="font-mono-num shrink-0 text-[10px] tabular-nums text-[#FFB053]">
+                <span className="font-mono-num shrink-0 text-[11px] tabular-nums text-[#FFB053]">
                   {Math.max(0, Math.min(100, Math.round(urlProgress.pct)))}%
                 </span>
               </div>
@@ -772,7 +772,7 @@ export function UploadDropzone({
                   style={{ width: `${Math.max(urlProgress.pct, 3)}%` }}
                 />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#7C80A3]">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#8E93B8]">
                 <span className="truncate">
                   {urlProgress.title ? urlProgress.title : `Step: ${urlProgress.phase.toUpperCase()}`}
                 </span>
@@ -808,11 +808,11 @@ export function UploadDropzone({
           {onTrim && project.duration_ms > 500 && (
             <div className="studio-card mx-auto max-w-xl space-y-2.5 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono-num flex items-center gap-1.5 text-[9px] uppercase text-[#6FD39C]">
+                <span className="font-mono-num flex items-center gap-1.5 text-[11px] uppercase text-[#6FD39C]">
                   <Scissors className="h-3.5 w-3.5" />
                   {t("drop.trimTitle")}
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-[#7C80A3]">
+                <span className="font-mono text-[11px] tabular-nums text-[#8E93B8]">
                   {formatTimecodeMs(Math.max(0, trimEndSec - trimStartSec) * 1000, true)} / {formatTimecodeMs(project.duration_ms, true)}
                 </span>
               </div>
@@ -822,7 +822,7 @@ export function UploadDropzone({
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-                <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
+                <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
                   {t("drop.trimStart")}
                   <input
                     type="number"
@@ -834,7 +834,7 @@ export function UploadDropzone({
                     className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2]"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
+                <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
                   {t("drop.trimEnd")}
                   <input
                     type="number"
@@ -931,7 +931,7 @@ export function UploadDropzone({
                 >
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[#8196F8]">
+                      <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[#8196F8]">
                         {p.target_language}
                       </span>
                       <span className={`inline-flex items-center gap-1.5 truncate text-[11px] font-medium ${statusMeta.text}`}>
@@ -945,7 +945,7 @@ export function UploadDropzone({
                         onClick={() => onDeleteProject(p.id)}
                         title={t("drop.deleteTitle")}
                         aria-label={`Delete ${p.title}`}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#7C80A3] opacity-70 transition hover:border-[#FF8A80]/30 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#8E93B8] opacity-70 transition hover:border-[#FF8A80]/30 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -955,13 +955,13 @@ export function UploadDropzone({
                   <button
                     type="button"
                     onClick={() => onOpenProject(p.id)}
-                    className="flex flex-1 flex-col text-left focus-visible:outline-none"
+                    className="flex flex-1 flex-col rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                   >
                     <h4 className="mb-4 line-clamp-2 min-h-[2.75rem] text-[14px] font-semibold leading-[1.4] text-[#E4E6F2] group-hover:text-white">
                       {p.title}
                     </h4>
                     <div className="mt-auto flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5 text-[11px]">
-                      <div className="font-mono-num flex min-w-0 items-center gap-1.5 truncate text-[#7C80A3]">
+                      <div className="font-mono-num flex min-w-0 items-center gap-1.5 truncate text-[#8E93B8]">
                         <span className="text-[#B8BCD4]">{formatTimecodeMs(p.duration_ms, true)}</span>
                         {shortDate && (
                           <>
@@ -990,7 +990,7 @@ export function UploadDropzone({
             <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#E4E6F2]">
               {t("drop.howItWorks")}
             </h3>
-            <p className="text-sm text-[#7C80A3]">{t("drop.howItWorksSub")}</p>
+            <p className="text-sm text-[#8E93B8]">{t("drop.howItWorksSub")}</p>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             {QUICK_STEPS.map((step, idx) => {
@@ -1023,11 +1023,11 @@ export function UploadDropzone({
                     </div>
                     <span className="font-mono-num text-[13px] text-[#E96C2F]">{step.no}</span>
                   </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-[#7C80A3] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#FFB053]" />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-[#8E93B8] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#FFB053]" />
                 </div>
                 <h4 className="text-[17px] font-semibold text-[#E4E6F2]">{title}</h4>
-                <p className="flex-1 text-[13px] leading-relaxed text-[#7C80A3]">{desc}</p>
-                <span className="font-mono-num mt-1 text-[9px] uppercase text-[#FFB053]/85 transition-colors group-hover:text-[#FFB053]">
+                <p className="flex-1 text-[13px] leading-relaxed text-[#8E93B8]">{desc}</p>
+                <span className="font-mono-num mt-1 text-[11px] uppercase text-[#FFB053] transition-colors group-hover:text-[#FFD099]">
                   {t("drop.stepGuideCta")}
                 </span>
               </button>
@@ -1067,7 +1067,7 @@ export function UploadDropzone({
                     <PixelIcon kind={step.icon} className="h-6 w-6" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-mono-num text-[10px] uppercase text-[#FFB053]">
+                    <div className="font-mono-num text-[11px] uppercase text-[#FFB053]">
                       {step.no} OF 03 · HOW IT WORKS
                     </div>
                     <h3 className="truncate text-lg font-bold text-[#E4E6F2]">{step.title}</h3>
@@ -1077,7 +1077,7 @@ export function UploadDropzone({
                   type="button"
                   onClick={closeStepModal}
                   aria-label="Close guide"
-                  className="rounded-lg border border-white/[0.09] bg-[#101223] p-1.5 text-[#7C80A3] transition hover:border-white/[0.10] hover:text-[#E4E6F2]"
+                  className="rounded-lg border border-white/[0.09] bg-[#101223] p-1.5 text-[#8E93B8] transition hover:border-white/[0.10] hover:text-[#E4E6F2]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1104,13 +1104,13 @@ export function UploadDropzone({
                           />
                           {item.heading}
                         </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#7C80A3]">{item.body}</p>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#8E93B8]">{item.body}</p>
                       </div>
                     ))}
                   </div>
 
                   <div className="rounded-lg border border-[#6FD39C]/25 bg-[#6FD39C]/[0.07] p-3.5">
-                    <div className="font-mono-num mb-2 text-[9px] uppercase text-[#6FD39C]">
+                    <div className="font-mono-num mb-2 text-[11px] uppercase text-[#6FD39C]">
                       Quick tips to keep in mind
                     </div>
                     <ul className="space-y-1.5 text-xs leading-relaxed text-[#E4E6F2]/90">
@@ -1126,7 +1126,7 @@ export function UploadDropzone({
 
                 {/* Right Column — Reserved Demo Video Slot */}
                 <div className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
-                  <div className="font-mono-num text-[10px] uppercase text-[#7C80A3]">
+                  <div className="font-mono-num text-[11px] uppercase text-[#8E93B8]">
                     Walkthrough Clip · {step.no}
                   </div>
                   {step.demoStepId ? (
@@ -1147,7 +1147,7 @@ export function UploadDropzone({
                       <div className="font-mono-num text-sm uppercase tracking-wide text-[#E4E6F2]">
                         {t("drop.demoSoon")}
                       </div>
-                      <p className="max-w-xs text-xs leading-relaxed text-[#7C80A3]">
+                      <p className="max-w-xs text-xs leading-relaxed text-[#8E93B8]">
                         A short clip showing <strong className="text-[#E4E6F2]">{step.title}</strong>{" "}
                         in action will appear right here soon.
                       </p>
@@ -1218,7 +1218,7 @@ export function UploadDropzone({
               <h3 className="text-lg font-semibold tracking-[-0.015em] text-[#E4E6F2]">
                 {t("cp.heading")}
               </h3>
-              <p className="mt-0.5 text-sm text-[#7C80A3]">
+              <p className="mt-0.5 text-sm text-[#8E93B8]">
                 {t("cp.subtitle")}
               </p>
             </div>
@@ -1266,7 +1266,7 @@ export function UploadDropzone({
                   onClick={() => openCpModal(idx)}
                   className={`group flex h-full flex-col rounded-xl border p-5 text-left transition-colors duration-150 ${
                     cp.current
-                      ? "border-[#E96C2F]/30 border-l-2 border-l-[#E96C2F] bg-[#19172E] hover:border-[#E96C2F]/45 hover:bg-[#201C38]"
+                      ? "border-[#E96C2F]/45 bg-[#1D1A32] hover:border-[#E96C2F]/65 hover:bg-[#231F3C]"
                       : "border-white/[0.09] bg-[#16182D] hover:border-white/[0.18] hover:bg-[#1C1F38]"
                   }`}
                 >
@@ -1274,19 +1274,19 @@ export function UploadDropzone({
                     <div className="flex min-w-0 items-center gap-2">
                       <span
                         className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${
-                          cp.current ? "text-[#FFB053]" : "text-[#7C80A3]"
+                          cp.current ? "text-[#FFB053]" : "text-[#8E93B8]"
                         }`}
                       >
                         {cpLabel.replace("CHECKPOINT ", "CP")}
                       </span>
                       {cp.current && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E96C2F]/20 px-2 py-0.5 text-[10px] font-semibold leading-none text-[#FFB053]">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E96C2F]/20 px-2 py-0.5 text-[11px] font-semibold leading-none text-[#FFB053]">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#E96C2F]" />
                           Current
                         </span>
                       )}
                     </div>
-                    <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-[#8196F8]">
+                    <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-[#8196F8]">
                       {cp.stackLabel}
                     </span>
                   </div>
@@ -1376,16 +1376,16 @@ export function UploadDropzone({
                       {t("cp.buildTracker", { label: cpLabel })}
                     </span>
                     {cp.current && (
-                      <span className="rounded-md bg-[#E96C2F]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#FFB053]">
+                      <span className="rounded-md bg-[#E96C2F]/15 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#FFB053]">
                         {t("cp.current")}
                       </span>
                     )}
-                    <span className="font-mono-num rounded-md bg-[#8196F8]/10 px-1.5 py-0.5 text-[10px] font-medium uppercase text-[#8196F8]">
+                    <span className="font-mono-num rounded-md bg-[#8196F8]/10 px-1.5 py-0.5 text-[11px] font-medium uppercase text-[#8196F8]">
                       {cp.stackLabel}
                     </span>
                   </div>
                   <h3 className="mt-1 truncate text-lg font-semibold text-[#E4E6F2]">{cpTitle}</h3>
-                  <p className="mt-0.5 text-xs text-[#7C80A3]">{cpSubtitle}</p>
+                  <p className="mt-0.5 text-xs text-[#8E93B8]">{cpSubtitle}</p>
                 </div>
                 <button
                   type="button"
@@ -1405,7 +1405,7 @@ export function UploadDropzone({
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <span className="font-mono-num shrink-0 text-[11px] text-[#7C80A3]">
+                <span className="font-mono-num shrink-0 text-[11px] text-[#8E93B8]">
                   {t("cp.doneRatio", { done: cp.done.length, total })}
                 </span>
               </div>
@@ -1423,7 +1423,7 @@ export function UploadDropzone({
                         key={item}
                         className="flex items-start gap-2.5 rounded-lg bg-white/[0.025] px-3 py-2.5 text-[13px] text-[#B8BCD4]"
                       >
-                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#6FD39C]/20 text-[10px] font-bold text-[#6FD39C]">
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#6FD39C]/20 text-[11px] font-bold text-[#6FD39C]">
                           ✓
                         </span>
                         <span className="leading-relaxed">{item}</span>
@@ -1448,12 +1448,12 @@ export function UploadDropzone({
                             isDoneNext
                               ? "bg-[#6FD39C]/[0.06] text-[#9CA0BE]"
                               : isStruck
-                              ? "bg-white/[0.015] text-[#7C80A3]"
+                              ? "bg-white/[0.015] text-[#8E93B8]"
                               : "bg-white/[0.025] text-[#9CA0BE]"
                           }`}
                         >
                           <span
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
+                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] font-bold ${
                               isDoneNext
                                 ? "bg-[#6FD39C]/20 text-[#6FD39C]"
                                 : isStruck
@@ -1473,7 +1473,7 @@ export function UploadDropzone({
                             </span>
                             {item.badge && (
                               <span
-                                className={`font-mono-num inline-block rounded px-1.5 py-0.5 text-[10px] uppercase ${
+                                className={`font-mono-num inline-block rounded px-1.5 py-0.5 text-[11px] uppercase ${
                                   isDoneNext
                                     ? "bg-[#6FD39C]/10 text-[#6FD39C]"
                                     : item.status === "carried"
@@ -1490,7 +1490,7 @@ export function UploadDropzone({
                     })}
                   </ul>
                   {cp.note && (
-                    <p className="rounded-lg bg-white/[0.025] px-3 py-2 text-[11px] text-[#7C80A3]">
+                    <p className="rounded-lg bg-white/[0.025] px-3 py-2 text-[11px] text-[#8E93B8]">
                       {cp.note.split("@katowhy")[0]}
                       {cp.note.includes("@katowhy") && (
                         <>

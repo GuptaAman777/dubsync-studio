@@ -55,7 +55,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
               <PixelIcon kind="bug" className="h-4 w-4" />
             </div>
             <div>
-              <div className="font-mono-num text-[9px] uppercase text-[#FFB053]">{t("flag.kicker")}</div>
+              <div className="font-mono-num text-[11px] uppercase text-[#FFB053]">{t("flag.kicker")}</div>
               <h3 className="text-sm font-bold text-[#E4E6F2]">
                 {t("flag.title", { model: segModel })}
               </h3>
@@ -65,7 +65,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
             type="button"
             onClick={onClose}
             aria-label="Close flag dialog"
-            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1 text-[#7C80A3] hover:border-white/[0.10] hover:text-[#E4E6F2]"
+            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1 text-[#8E93B8] hover:border-white/[0.10] hover:text-[#E4E6F2]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -77,15 +77,15 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
           </div>
         )}
 
-        <div className="rounded-lg border border-white/[0.09] bg-[#101223] p-2.5 text-[11px] text-[#7C80A3]">
-          <span className="font-mono-num text-[10px] text-[#8196F8]">
+        <div className="rounded-lg border border-white/[0.09] bg-[#101223] p-2.5 text-[11px] text-[#8E93B8]">
+          <span className="font-mono-num text-[11px] text-[#8196F8]">
             {(segment.start_ms / 1000).toFixed(1)}s
           </span>{" "}
           · <span className="text-[#E4E6F2]">{segment.tagged_text}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1 text-xs font-medium text-[#7C80A3]">
+          <div className="space-y-1 text-xs font-medium text-[#8E93B8]">
             <span>{t("flag.severity")}</span>
             <PixelSelect
               ariaLabel={t("flag.severity")}
@@ -99,7 +99,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
               ]}
             />
           </div>
-          <div className="space-y-1 text-xs font-medium text-[#7C80A3]">
+          <div className="space-y-1 text-xs font-medium text-[#8E93B8]">
             <span>{t("flag.category")}</span>
             <PixelSelect
               ariaLabel={t("flag.category")}
@@ -118,7 +118,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
           </div>
         </div>
 
-        <label className="block space-y-1 text-xs font-medium text-[#7C80A3]">
+        <label className="block space-y-1 text-xs font-medium text-[#8E93B8]">
           {t("flag.fieldTitle")}
           <input
             value={title}
@@ -129,7 +129,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
           />
         </label>
 
-        <label className="block space-y-1 text-xs font-medium text-[#7C80A3]">
+        <label className="block space-y-1 text-xs font-medium text-[#8E93B8]">
           {t("flag.notes")}
           <textarea
             rows={3}

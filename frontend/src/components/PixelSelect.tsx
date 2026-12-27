@@ -295,7 +295,7 @@ export function PixelSelect({
                 <span
                   key={`${b.text}:${b.tone ?? "lang"}`}
                   title={b.title}
-                  className={`font-mono-num rounded border px-1.5 py-0.5 text-[9.5px] leading-none uppercase ${
+                  className={`font-mono-num rounded border px-1.5 py-0.5 text-[11px] leading-none uppercase ${
                     BADGE_TONE_CLASSES[b.tone ?? "lang"]
                   }`}
                 >
@@ -306,7 +306,7 @@ export function PixelSelect({
           ) : (
             selected?.badge &&
             !isSm && (
-              <span className="font-mono-num hidden shrink-0 rounded border border-white/[0.09] bg-[#232746] px-1.5 py-0.5 text-[9.5px] leading-none uppercase text-[#8196F8] xl:inline-block">
+              <span className="font-mono-num hidden shrink-0 rounded border border-white/[0.09] bg-[#232746] px-1.5 py-0.5 text-[11px] leading-none uppercase text-[#8196F8] xl:inline-block">
                 {selected.badge}
               </span>
             )
@@ -318,7 +318,7 @@ export function PixelSelect({
           } ${
             open && !closing
               ? "rotate-180 text-[#E96C2F]"
-              : "text-[#7C80A3] group-hover:text-[#E4E6F2]"
+              : "text-[#8E93B8] group-hover:text-[#E4E6F2]"
           }`}
         />
       </button>
@@ -343,7 +343,7 @@ export function PixelSelect({
           >
           {searchable && (
             <div className="flex items-center gap-2 border-b border-white/[0.09] bg-[#101223] px-2.5 py-2 transition-colors focus-within:border-[#8196F8]/60">
-              <Search className="h-3.5 w-3.5 shrink-0 text-[#7C80A3]" />
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#8E93B8]" />
               <input
                 ref={searchRef}
                 value={query}
@@ -353,20 +353,20 @@ export function PixelSelect({
                 }}
                 onKeyDown={handleKeyDown}
                 placeholder={searchPlaceholder}
-                className="w-full bg-transparent text-xs text-[#E4E6F2] placeholder:text-[#7C80A3]/60 outline-none focus:outline-none focus-visible:outline-none"
+                className="w-full bg-transparent text-xs text-[#E4E6F2] placeholder:text-[#8E93B8] outline-none focus:outline-none focus-visible:outline-none"
               />
             </div>
           )}
 
           {headerBanner && (
-            <div className="border-b border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-[10px] leading-snug text-[#FFB053]">
+            <div className="border-b border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-[11px] leading-snug text-[#FFB053]">
               {headerBanner}
             </div>
           )}
 
           <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {filtered.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-[#7C80A3]">
+              <div className="px-3 py-4 text-center text-xs text-[#8E93B8]">
                 No matches found
               </div>
             ) : (
@@ -379,7 +379,7 @@ export function PixelSelect({
                   <React.Fragment key={opt.value}>
                     {showGroupHeader && (
                       <div
-                        className={`font-mono-num px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#7C80A3] ${
+                        className={`font-mono-num px-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8E93B8] ${
                           idx > 0 ? "mt-2 border-t border-white/[0.08] pt-2" : "pt-0.5"
                         }`}
                       >
@@ -402,12 +402,12 @@ export function PixelSelect({
                       }}
                       className={`relative flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-all duration-100 ${
                         opt.disabled
-                          ? "cursor-not-allowed opacity-55 text-[#7C80A3]"
+                          ? "cursor-not-allowed opacity-55 text-[#8E93B8]"
                           : isSelected
                           ? "border border-[#E96C2F] bg-[#1C1F38] text-[#E4E6F2]"
                           : isHighlighted
                           ? "translate-x-[2px] bg-[#232746] text-[#E4E6F2]"
-                          : "text-[#7C80A3] hover:text-[#E4E6F2]"
+                          : "text-[#8E93B8] hover:text-[#E4E6F2]"
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -424,7 +424,7 @@ export function PixelSelect({
                                 <span
                                   key={`${b.text}:${b.tone ?? "lang"}`}
                                   title={b.title}
-                                  className={`font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] leading-none uppercase ${
+                                  className={`font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[11px] leading-none uppercase ${
                                     BADGE_TONE_CLASSES[b.tone ?? "lang"]
                                   }`}
                                 >
@@ -432,13 +432,13 @@ export function PixelSelect({
                                 </span>
                               ))
                             : opt.badge && (
-                                <span className="font-mono-num shrink-0 rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[9.5px] leading-none uppercase text-[#8196F8]">
+                                <span className="font-mono-num shrink-0 rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[11px] leading-none uppercase text-[#8196F8]">
                                   {opt.badge}
                                 </span>
                               )}
                         </div>
                         {opt.hint && (
-                          <div className="mt-0.5 truncate text-[10px] text-[#7C80A3]">
+                          <div className="mt-0.5 truncate text-[11px] text-[#8E93B8]">
                             {opt.hint}
                           </div>
                         )}

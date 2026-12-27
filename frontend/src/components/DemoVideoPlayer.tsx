@@ -133,7 +133,6 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
   }, [manifest, manualAudioLang, lang]);
 
   const videoSrc = `/api/demos/${stepId}.mp4`;
-  const posterSrc = `/api/demos/${stepId}_poster.jpg`;
   const audioSrc = `/api/demos/${stepId}/audio/${resolvedLang}.mp3`;
   const totalDuration = Math.max(videoDuration, audioDuration, manifest?.steps?.[stepId]?.duration_sec ?? 19.5);
   totalDurationRef.current = totalDuration;
@@ -452,7 +451,6 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
           <video
             ref={videoRef}
             src={videoSrc}
-            poster={posterSrc}
             muted
             playsInline
             preload="metadata"
@@ -545,7 +543,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             onClick={handleRestart}
             title="Restart"
             aria-label="Restart walkthrough"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#7C80A3] transition hover:bg-white/[0.06] hover:text-[#E4E6F2]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E93B8] transition hover:bg-white/[0.06] hover:text-[#E4E6F2]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -561,7 +559,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             className="studio-range min-w-0 flex-1"
           />
 
-          <span className="font-mono-num shrink-0 text-[10px] text-[#7C80A3]">
+          <span className="font-mono-num shrink-0 text-[11px] text-[#8E93B8]">
             {formatSec(currentTime)} / {formatSec(totalDuration)}
           </span>
 
@@ -589,7 +587,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
       {/* Voiceover Language Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#101223] px-3 py-2 text-[11px]">
         <div className="flex min-w-0 items-center gap-2 text-[#B8BCD4]">
-          <span className="font-mono-num rounded bg-[#8196F8]/[0.14] px-1.5 py-0.5 text-[10px] font-semibold text-[#8196F8]">
+          <span className="font-mono-num rounded bg-[#8196F8]/[0.14] px-1.5 py-0.5 text-[11px] font-semibold text-[#8196F8]">
             {manifest?.fps ?? 60} FPS
           </span>
           <span className="truncate">

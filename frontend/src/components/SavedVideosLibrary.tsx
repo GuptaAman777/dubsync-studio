@@ -69,14 +69,14 @@ export function SavedVideosLibrary({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7C80A3]" />
+            <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E93B8]" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter videos..."
               aria-label="Filter saved videos"
-              className="h-8 w-48 rounded-lg border border-white/[0.09] bg-[#101223] pl-8 pr-2.5 text-xs text-[#E4E6F2] placeholder:text-[#7C80A3]/70 focus:border-[#8196F8] focus:outline-none focus:ring-2 focus:ring-[#8196F8]/25 sm:w-56"
+              className="h-8 w-48 rounded-lg border border-white/[0.09] bg-[#101223] ps-8 pe-2.5 text-xs text-[#E4E6F2] placeholder:text-[#8E93B8] focus:border-[#8196F8] focus:outline-none focus:ring-2 focus:ring-[#8196F8]/25 sm:w-56"
             />
           </div>
           <button
@@ -102,14 +102,14 @@ export function SavedVideosLibrary({
 
       <div className="studio-card overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="px-6 py-12 text-center text-sm text-[#7C80A3]">
+          <div className="px-6 py-12 text-center text-sm text-[#8E93B8]">
             {projects.length === 0 ? "No saved videos yet." : "No videos match your filter."}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[680px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-white/[0.08] bg-[#1C1F38]/55 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#7C80A3]">
+                <tr className="border-b border-white/[0.08] bg-[#1C1F38]/55 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8E93B8]">
                   <th className="px-4 py-2.5">Video</th>
                   <th className="px-3 py-2.5">Date &amp; Time</th>
                   <th className="px-3 py-2.5">Lang</th>
@@ -132,9 +132,9 @@ export function SavedVideosLibrary({
                           e.stopPropagation();
                           onOpenProject(p.id);
                         }}
-                        className="flex w-full items-center gap-2.5 text-left focus-visible:outline-none"
+                        className="flex w-full items-center gap-2.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                       >
-                        <Film className="h-3.5 w-3.5 shrink-0 text-[#7C80A3] transition-colors group-hover:text-[#FFB053]" />
+                        <Film className="h-3.5 w-3.5 shrink-0 text-[#8E93B8] transition-colors group-hover:text-[#FFB053]" />
                         <span className="truncate text-[13px] font-semibold text-[#E4E6F2] transition-colors group-hover:text-white">
                           {p.title}
                         </span>
@@ -144,7 +144,7 @@ export function SavedVideosLibrary({
                       {formatDateTime(p.created_at)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
-                      <span className="font-mono-num rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[10px] uppercase text-[#8196F8] transition-colors group-hover:border-[#8196F8]/40">
+                      <span className="font-mono-num rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[11px] uppercase text-[#8196F8] transition-colors group-hover:border-[#8196F8]/40">
                         {p.target_language}
                       </span>
                     </td>
@@ -210,7 +210,7 @@ export function SavedVideosLibrary({
                           }}
                           title={t("drop.deleteTitle")}
                           aria-label={`Delete ${p.title}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[#7C80A3] opacity-70 transition hover:border-[#FF8A80]/30 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[#8E93B8] opacity-70 transition hover:border-[#FF8A80]/30 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

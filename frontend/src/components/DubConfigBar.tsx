@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Cpu, Globe2, Loader2, Music2, RefreshCw, Users } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { ConfigCatalog, SpeakerOption, VoiceModel } from "../types";
+import {
+  getSpeakerModels as speakerModels,
+  makeVoiceComposite as makeOptionValue,
+  parseVoiceComposite as parseOptionValue,
+} from "../utils/speakers";
 import { PixelSelect, type PixelSelectBadge, type PixelSelectOption } from "./PixelSelect";
 
 type GenderFilter = "all" | "Male" | "Female";
@@ -46,20 +51,6 @@ const STYLE_LABELS: Record<string, string> = {
 const PRO_TOOLTIP = "bulbul:v4-pro — supports emotion & sound tags (<happy>, [LAUGH], etc.), max 500 chars";
 const FLASH_TOOLTIP = "bulbul:v4-flash — fast v4 baseline (no emotion/sound tags; tags are automatically stripped)";
 const V3_TOOLTIP = "bulbul:v3 — classic multilingual voice across all 11 languages (no emotion/sound tags)";
-
-function makeOptionValue(modelId: string, speakerId: string): string {
-  return `${modelId}::${speakerId}`;
-}
-
-function parseOptionValue(raw: string): { modelId: string; speakerId: string } {
-  const idx = raw.indexOf("::");
-  if (idx === -1) return { modelId: "bulbul:v4-pro", speakerId: raw };
-  return { modelId: raw.slice(0, idx), speakerId: raw.slice(idx + 2) };
-}
-
-function speakerModels(sp: SpeakerOption): VoiceModel[] {
-  return sp.models && sp.models.length > 0 ? sp.models : ["pro", "flash"];
-}
 
 function buildSingleModelBadges(
   modelId: string,
@@ -132,69 +123,83 @@ export function DubConfigBar({
   const { t } = useI18n();
   const [showCrossLingual, setShowCrossLingual] = useState(false);
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
+  const [genderNotice, setGenderNotice] = useState<string | null>(null);
 
-  const enabledModelIds =
-    catalog?.enabled_tts_models && catalog.enabled_tts_models.length > 0
-      ? catalog.enabled_tts_models
-      : ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"];
+  const enabledModelIds = useMemo(
+    () =>
+      catalog?.enabled_tts_models && catalog.enabled_tts_models.length > 0
+        ? catalog.enabled_tts_models
+        : ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"],
+    [catalog?.enabled_tts_models]
+  );
 
   const proEnabled = enabledModelIds.includes("bulbul:v4-pro");
   const flashEnabled = enabledModelIds.includes("bulbul:v4-flash");
   const v3Enabled = enabledModelIds.includes("bulbul:v3");
 
-  const langOptions = (catalog?.languages ?? [{ code: "hi-IN", name: "Hindi" }]).map((l) => ({
-    value: l.code,
-    label: l.name,
-    badge: l.code,
-  }));
+  const langOptions = useMemo(
+    () =>
+      (catalog?.languages ?? [{ code: "hi-IN", name: "Hindi" }]).map((l) => ({
+        value: l.code,
+        label: l.name,
+        badge: l.code,
+      })),
+    [catalog?.languages]
+  );
 
   const targetLangName =
     (catalog?.languages ?? []).find((l) => l.code === targetLang)?.name || targetLang;
 
-  const styleOptions = (
-    catalog?.styles ?? [
-      { id: "hinglish_creator", description: "Code-mixed creator energy" },
-    ]
-  ).map((s) => ({
-    value: s.id,
-    label:
-      s.id === "hinglish_creator"
-        ? targetLang === "hi-IN"
-          ? t("config.style.hinglish_creator")
-          : targetLang === "en-IN"
-          ? "Conversational Creator"
-          : `${targetLangName} Creator (Code-Mix)`
-        : s.id === "natural_hindi"
-        ? t("config.style.natural_hindi")
-        : s.id === "formal_explainer"
-        ? t("config.style.formal_explainer")
-        : s.id === "regional_colloquial"
-        ? t("config.style.regional_colloquial")
-        : STYLE_LABELS[s.id] ?? s.id.replace(/_/g, " "),
-    hint:
-      s.id === "hinglish_creator"
-        ? targetLang === "hi-IN"
-          ? s.description
-          : targetLang === "en-IN"
-          ? "Natural spoken Indian-English creator vibe"
-          : `Natural ${targetLangName} + English tech/brand words (creator vibe)`
-        : s.description,
-  }));
+  const styleOptions = useMemo(
+    () =>
+      (
+        catalog?.styles ?? [
+          { id: "hinglish_creator", description: "Code-mixed creator energy" },
+        ]
+      ).map((s) => ({
+        value: s.id,
+        label:
+          s.id === "hinglish_creator"
+            ? targetLang === "hi-IN"
+              ? t("config.style.hinglish_creator")
+              : targetLang === "en-IN"
+              ? "Conversational Creator"
+              : `${targetLangName} Creator (Code-Mix)`
+            : s.id === "natural_hindi"
+            ? t("config.style.natural_hindi")
+            : s.id === "formal_explainer"
+            ? t("config.style.formal_explainer")
+            : s.id === "regional_colloquial"
+            ? t("config.style.regional_colloquial")
+            : STYLE_LABELS[s.id] ?? s.id.replace(/_/g, " "),
+        hint:
+          s.id === "hinglish_creator"
+            ? targetLang === "hi-IN"
+              ? s.description
+              : targetLang === "en-IN"
+              ? "Natural spoken Indian-English creator vibe"
+              : `Natural ${targetLangName} + English tech/brand words (creator vibe)`
+            : s.description,
+      })),
+    [catalog?.styles, targetLang, targetLangName, t]
+  );
 
-  const matchesGender = (sp: SpeakerOption) =>
-    genderFilter === "all" || sp.gender === genderFilter;
-
-  const catalogSpeakers = catalog?.speakers ?? [];
-  const filteredSpeakers = catalogSpeakers.filter(matchesGender);
-  const v4Speakers = filteredSpeakers.filter((sp) => sp.lang !== "multi");
-  const nativeV4 = v4Speakers.filter((sp) => sp.lang === targetLang);
-  const crossV4 = v4Speakers.filter((sp) => sp.lang !== targetLang);
-
-  const nativePro = proEnabled ? nativeV4.filter((sp) => speakerModels(sp).includes("pro")) : [];
-  const nativeFlash = flashEnabled ? nativeV4.filter((sp) => speakerModels(sp).includes("flash")) : [];
-  const crossPro = proEnabled ? crossV4.filter((sp) => speakerModels(sp).includes("pro")) : [];
-  const crossFlash = flashEnabled ? crossV4.filter((sp) => speakerModels(sp).includes("flash")) : [];
-  const v3List = v3Enabled ? filteredSpeakers.filter((sp) => speakerModels(sp).includes("v3")) : [];
+  const catalogSpeakers = useMemo(() => catalog?.speakers ?? [], [catalog?.speakers]);
+  const { nativePro, nativeFlash, crossPro, crossFlash, v3List } = useMemo(() => {
+    const filtered = catalogSpeakers.filter(
+      (sp) => genderFilter === "all" || sp.gender === genderFilter
+    );
+    const v4 = filtered.filter((sp) => sp.lang !== "multi");
+    const nV4 = v4.filter((sp) => sp.lang === targetLang);
+    const cV4 = v4.filter((sp) => sp.lang !== targetLang);
+    return {
+      nativePro: proEnabled ? nV4.filter((sp) => speakerModels(sp).includes("pro")) : [],
+      nativeFlash: flashEnabled ? nV4.filter((sp) => speakerModels(sp).includes("flash")) : [],
+      crossPro: proEnabled ? cV4.filter((sp) => speakerModels(sp).includes("pro")) : [],
+      crossFlash: flashEnabled ? cV4.filter((sp) => speakerModels(sp).includes("flash")) : [],
+      v3List: v3Enabled ? filtered.filter((sp) => speakerModels(sp).includes("v3")) : [],
+    };
+  }, [catalogSpeakers, genderFilter, targetLang, proEnabled, flashEnabled, v3Enabled]);
 
   const hasNativeV4 = nativePro.length > 0 || nativeFlash.length > 0;
   const hasAnyV4Enabled = proEnabled || flashEnabled;
@@ -307,21 +312,27 @@ export function DubConfigBar({
         className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
           showCrossLingual
             ? "border-[#6FD39C]/70 bg-[#6FD39C]/10 text-[#6FD39C]"
-            : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-[#FFB053] hover:text-[#FFB053]"
+            : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-[#FFB053] hover:text-[#FFB053]"
         }`}
       >
         <span className="flex items-center gap-1.5">
           <Globe2 className="h-3.5 w-3.5" />
           {t("config.showCross")}
         </span>
-        <span className="font-mono-num text-[10px] uppercase">
+        <span className="font-mono-num text-[11px] uppercase">
           {showCrossLingual ? "ON" : `+${crossCount}`}
         </span>
       </button>
     ) : undefined;
 
+  // Clear stale gender notice on language or voice change
+  useEffect(() => {
+    setGenderNotice(null);
+  }, [targetLang, speakerId, ttsModel]);
+
   const handleGenderClick = (next: GenderFilter) => {
     setGenderFilter(next);
+    setGenderNotice(null);
     if (next === "all") return;
     const current = catalogSpeakers.find((sp) => sp.id === speakerId);
     if (current && current.gender === next) return;
@@ -331,9 +342,10 @@ export function DubConfigBar({
       (sp) => sp.gender === next && speakerModels(sp).includes(modelKey)
     );
     const sameLang = pool.find((sp) => sp.lang === targetLang || sp.lang === "multi");
-    const fallback = sameLang || pool[0];
-    if (fallback) {
-      onVoiceChange(fallback.id, ttsModel);
+    if (sameLang) {
+      onVoiceChange(sameLang.id, ttsModel);
+    } else if (pool.length > 0) {
+      setGenderNotice(`No native ${next.toLowerCase()} voice in ${targetLang} for ${ttsModel}. Open Voice to pick a cross-lingual option.`);
     }
   };
 
@@ -358,9 +370,9 @@ export function DubConfigBar({
         } xl:items-end lg:items-end lg:gap-3.5`}
       >
         {/* 1. Target Language */}
-        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
           <div className="flex h-6 items-center">
-            <span className="text-[11px] font-medium text-[#7C80A3]">
+            <span className="text-[11px] font-medium text-[#8E93B8]">
               {t("config.targetLang")}
             </span>
           </div>
@@ -369,13 +381,14 @@ export function DubConfigBar({
             value={targetLang}
             options={langOptions}
             onChange={onTargetLangChange}
+            disabled={isProcessing}
           />
         </div>
 
         {/* 2. Localization Style */}
-        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
           <div className="flex h-6 items-center">
-            <span className="text-[11px] font-medium text-[#7C80A3]">
+            <span className="text-[11px] font-medium text-[#8E93B8]">
               {t("config.style")}
             </span>
           </div>
@@ -385,16 +398,17 @@ export function DubConfigBar({
             options={styleOptions}
             onChange={onDubStyleChange}
             menuMinWidth={290}
+            disabled={isProcessing}
           />
         </div>
 
         {/* 3. Voice & Model (solo) OR Per-Speaker hint/button (multi-speaker, since genders differ) */}
         {numSpeakers > 1 && onNumSpeakersChange ? (
-          <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+          <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
             <div className="flex h-6 items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#7C80A3]">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#8E93B8]">
                 <span>Voices &amp; Genders</span>
-                <span className="font-mono-num rounded bg-[#FFB053]/[0.12] px-1.5 py-px text-[10px] text-[#FFB053]">
+                <span className="font-mono-num rounded bg-[#FFB053]/[0.12] px-1.5 py-px text-[11px] text-[#FFB053]">
                   Per speaker
                 </span>
               </span>
@@ -404,8 +418,9 @@ export function DubConfigBar({
               (projectStatus === "awaiting_voices" && detectedSpeakersCount > 0)) ? (
               <button
                 type="button"
+                disabled={isProcessing}
                 onClick={onOpenSpeakers}
-                className={`flex h-9 w-full items-center justify-between gap-2 rounded-lg border px-3 text-xs font-semibold transition ${
+                className={`flex h-9 w-full items-center justify-between gap-2 rounded-lg border px-3 text-xs font-semibold transition disabled:cursor-not-allowed ${
                   projectStatus === "awaiting_voices"
                     ? "border-[#FFB053]/50 bg-[#FFB053]/[0.12] text-[#FFB053] hover:bg-[#FFB053]/[0.18]"
                     : "border-white/[0.09] bg-[#1C1F38] text-[#E4E6F2] hover:border-white/[0.18] hover:bg-[#232746]"
@@ -418,12 +433,12 @@ export function DubConfigBar({
                     {detectedSpeakersCount === 1 ? "speaker voice" : "speaker voices"}
                   </span>
                 </span>
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75 rtl:rotate-180" />
               </button>
             ) : (
               <div
                 title="Each detected speaker gets their own gender filter and voice picker after diarization finishes."
-                className="flex h-9 w-full items-center gap-2 rounded-lg border border-white/[0.08] bg-[#101223] px-3 text-xs text-[#7C80A3]"
+                className="flex h-9 w-full items-center gap-2 rounded-lg border border-white/[0.08] bg-[#101223] px-3 text-xs text-[#8E93B8]"
               >
                 <Users className="h-3.5 w-3.5 shrink-0 text-[#FFB053]/80" />
                 <span className="truncate">Pick voice &amp; gender per speaker after detection</span>
@@ -431,9 +446,9 @@ export function DubConfigBar({
             )}
           </div>
         ) : (
-        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
-          <div className="flex h-6 items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#7C80A3]">
+        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
+          <div className="flex h-7 items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#8E93B8]">
               <span>{t("config.voiceModel")}</span>
               {!catalogLoading && (
                 <span
@@ -442,7 +457,7 @@ export function DubConfigBar({
                       ? t("config.matchingVoiceOne")
                       : t("config.matchingVoices", { count: speakerOptions.length })
                   }
-                  className="font-mono-num rounded bg-white/[0.06] px-1.5 py-px text-[10px] text-[#B8BCD4]"
+                  className="font-mono-num rounded bg-white/[0.06] px-1.5 py-px text-[11px] text-[#B8BCD4]"
                 >
                   {speakerOptions.length}
                 </span>
@@ -452,7 +467,7 @@ export function DubConfigBar({
             <div
               role="group"
               aria-label={t("config.voiceGender")}
-              className="inline-flex rounded-md bg-[#101223] p-0.5 ring-1 ring-white/10"
+              className="inline-flex h-7 items-center rounded-md bg-[#101223] p-0.5 ring-1 ring-white/10"
             >
               {(
                 [
@@ -466,13 +481,14 @@ export function DubConfigBar({
                   <button
                     key={g.id}
                     type="button"
+                    disabled={isProcessing}
                     title={g.title}
                     onClick={() => handleGenderClick(g.id)}
                     aria-pressed={active}
-                    className={`rounded px-2 py-0.5 text-[10px] font-semibold transition ${
+                    className={`h-6 min-w-[26px] rounded px-2 text-[11px] font-semibold transition disabled:cursor-not-allowed ${
                       active
                         ? "bg-[#232746] text-[#E4E6F2]"
-                        : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                        : "text-[#8E93B8] hover:text-[#B8BCD4]"
                     }`}
                   >
                     {g.short}
@@ -486,6 +502,7 @@ export function DubConfigBar({
             ariaLabel={t("config.voiceModel")}
             value={activeCompositeValue}
             options={speakerOptions}
+            disabled={isProcessing}
             onChange={(raw) => {
               const { modelId, speakerId: nextSpeaker } = parseOptionValue(raw);
               onVoiceChange(nextSpeaker, modelId);
@@ -502,9 +519,9 @@ export function DubConfigBar({
 
         {/* 3.5 Speakers Selector (1P / 2P / 3P / 4P) */}
         {onNumSpeakersChange && (
-          <div className={`flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+          <div className={`flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
             <div className="flex h-6 items-center">
-              <span className="text-[11px] font-medium text-[#7C80A3]">Speakers</span>
+              <span className="text-[11px] font-medium text-[#8E93B8]">Speakers</span>
             </div>
             <div
               role="group"
@@ -517,6 +534,7 @@ export function DubConfigBar({
                   <button
                     key={n}
                     type="button"
+                    disabled={isProcessing}
                     aria-pressed={active}
                     onClick={() => onNumSpeakersChange(n)}
                     title={
@@ -524,10 +542,10 @@ export function DubConfigBar({
                         ? "Single speaker (fast default flow)"
                         : `Detect up to ${n} speakers via Batch diarization & assign voices`
                     }
-                    className={`font-mono-num h-7 min-w-[30px] rounded-md px-2 text-[11px] font-semibold transition ${
+                    className={`font-mono-num h-7 min-w-[30px] rounded-md px-2 text-[11px] font-semibold transition disabled:cursor-not-allowed ${
                       active
                         ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                        : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                        : "text-[#8E93B8] hover:text-[#B8BCD4]"
                     }`}
                   >
                     {n}P
@@ -545,7 +563,7 @@ export function DubConfigBar({
               type="button"
               disabled={isProcessing}
               onClick={onRedubVideo}
-              className={`relative flex h-9 w-full min-w-[146px] items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-lg px-4 text-xs font-semibold transition lg:w-auto ${
+              className={`studio-btn relative flex h-9 w-full min-w-[146px] items-center justify-center gap-2 overflow-hidden whitespace-nowrap px-4 text-xs font-semibold lg:w-auto ${
                 isProcessing
                   ? "cursor-wait border border-[#E96C2F]/35 bg-[#1C1F38] text-[#B8BCD4]"
                   : hasConfigChanged
@@ -554,14 +572,14 @@ export function DubConfigBar({
               }`}
               title={
                 hasConfigChanged
-                  ? "Re-dub this entire video with the new language, style, model, or voice (STT stays cached)"
+                  ? "Re-dub this entire video with updated settings (uses API credits in LIVE mode)"
                   : "Re-dub this video with current settings"
               }
             >
               {isProcessing && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#E96C2F]/[0.18] transition-[width] duration-300"
+                  className="pointer-events-none absolute inset-y-0 start-0 bg-[#E96C2F]/[0.18] transition-[width] duration-300"
                   style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
                 />
               )}
@@ -573,10 +591,7 @@ export function DubConfigBar({
                   </>
                 ) : (
                   <>
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${hasConfigChanged ? "motion-safe:animate-spin" : ""}`}
-                      style={hasConfigChanged ? { animationDuration: "3s" } : undefined}
-                    />
+                    <RefreshCw className="h-3.5 w-3.5" />
                     <span>{hasConfigChanged ? t("config.redubVideo") : t("config.redub")}</span>
                   </>
                 )}
@@ -586,19 +601,31 @@ export function DubConfigBar({
         )}
       </div>
 
+      {genderNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-[#FFB053]/30 bg-[#FFB053]/10 px-3 py-1.5 text-xs text-[#FFB053]"
+        >
+          <Globe2 className="h-3.5 w-3.5 shrink-0" />
+          <span>{genderNotice}</span>
+        </div>
+      )}
+
       {onPreserveStemsChange && (() => {
         const stemsUnavailable = stemSeparatorAvailable === false;
         const effectivePreserveStems = stemsUnavailable ? false : preserveStems;
         const stemBusy = !stemsUnavailable && stemBusyPct !== null && stemBusyPct !== undefined;
         const clampedPct = Math.min(100, Math.max(0, Math.round(stemBusyPct ?? 0)));
         const controlsLocked = isProcessing || stemBusy || stemsUnavailable;
+        const effectiveStemVol = stemVolume ?? 0.5;
         return (
           <div
             aria-busy={stemBusy || undefined}
-            className={`relative mt-3 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3 transition select-none ${
+            className={`relative mt-3 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3 transition ${
               isProcessing || stemBusy ? "cursor-wait" : ""
             } ${
-              isProcessing && !stemBusy ? "pointer-events-none opacity-60" : ""
+              isProcessing && !stemBusy ? "opacity-65" : ""
             } ${
               stemBusy
                 ? "border-[#E96C2F]/45 bg-[#1C1F38]"
@@ -612,7 +639,7 @@ export function DubConfigBar({
             {stemBusy && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 bg-[#E96C2F]/[0.16] transition-[width] duration-200"
+                className="pointer-events-none absolute inset-y-0 start-0 bg-[#E96C2F]/[0.16] transition-[width] duration-200"
                 style={{ width: `${clampedPct}%` }}
               />
             )}
@@ -626,7 +653,7 @@ export function DubConfigBar({
                     ? "border-[#FFB053]/30 bg-[#FFB053]/[0.10] text-[#FFB053]"
                     : effectivePreserveStems
                     ? "border-[#6FD39C]/35 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
-                    : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3]"
+                    : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8]"
                 }`}
               >
                 {stemBusy ? (
@@ -642,45 +669,46 @@ export function DubConfigBar({
                   </span>
                   {stemsUnavailable ? (
                     <span
-                      title="AI stem weights are not installed on this CPU-only host (Mid/Side STFT fallback disabled to avoid center-panned vocal bleed)"
-                      className="font-mono-num rounded bg-[#FFB053]/[0.14] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#FFB053]"
+                      title="AI stem weights are not installed on this CPU-only host (disabled to prevent center-panned vocal bleed)"
+                      className="font-mono-num rounded bg-[#FFB053]/[0.14] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-[#FFB053]"
                     >
-                      CPU-only · Fallback
+                      CPU-only · Unavailable
                     </span>
                   ) : (
-                    <span className="font-mono-num rounded bg-[#8196F8]/[0.12] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#8196F8]">
+                    <span className="font-mono-num rounded bg-[#8196F8]/[0.12] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-[#A8B8FF]">
                       AI Stems
                     </span>
                   )}
                   <button
                     type="button"
+                    disabled={isProcessing}
                     onClick={() => onOpenSettings?.()}
                     title={
                       stemsUnavailable
-                        ? "View local stem separation setup in Settings"
+                        ? "View local stem separation setup (requirements-ml.txt) in Settings"
                         : "Switch stem separation GPU / CPU compute in Settings"
                     }
-                    className="font-mono-num inline-flex items-center gap-1 rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#B8BCD4] transition hover:border-white/[0.18] hover:text-[#E4E6F2]"
+                    className="font-mono-num inline-flex min-h-[24px] items-center gap-1 rounded-md border border-[#8E93B8]/35 bg-[#1C1F38] px-2 py-0.5 text-[11px] font-semibold uppercase text-[#E4E6F2] transition hover:border-[#8196F8]/60 hover:bg-[#232746] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <Cpu className="h-3 w-3 text-[#7C80A3]" />
-                    {activeStemDevice}
+                    <Cpu className="h-3 w-3 text-[#8E93B8]" />
+                    <span>{activeStemDevice}</span>
                   </button>
                 </div>
-                <p className="mt-0.5 text-xs text-[#7C80A3]">
+                <p
+                  role={stemBusy ? "status" : undefined}
+                  aria-live={stemBusy ? "polite" : undefined}
+                  className="mt-0.5 text-xs text-[#8E93B8]"
+                >
                   {stemsUnavailable ? (
-                    <>
-                      Disabled on this CPU-only host to avoid Mid/Side vocal bleed. Install{" "}
-                      <span className="font-mono-num text-[#FFB053]">requirements-ml.txt</span>{" "}
-                      locally with a GPU for MDX-Net AI stems.
-                    </>
+                    "Unavailable on this shared CPU server — original music stays muted to keep dubbed vocals clean. See Settings for local GPU setup."
                   ) : stemBusy ? (
                     clampedPct >= 100
                       ? "Background stems mixed into audio track"
                       : `Separating & mixing background stems (${activeStemDevice.toUpperCase()}) — ${clampedPct}%`
                   ) : effectivePreserveStems ? (
-                    "Keeps music & SFX separated via MDX-Net (0 credits) & feeds clean vocals to STT"
+                    "Keeps music & sound effects separated locally (0 credits) & feeds clean vocals to speech recognition"
                   ) : (
-                    "Not enabled — outputs raw dubbed voice only (original music and ambience are muted)"
+                    "Not enabled — outputs dubbed voice only (original music and ambience are muted)"
                   )}
                 </p>
               </div>
@@ -692,78 +720,88 @@ export function DubConfigBar({
                   <input
                     type="range"
                     aria-label="Original background stem level"
+                    aria-valuetext={`${Math.round(effectiveStemVol * 100)}% background level`}
+                    disabled={isProcessing}
                     min={0.05}
                     max={0.5}
                     step={0.05}
-                    value={Math.max(0.05, stemVolume || 0.5)}
+                    value={Math.max(0.05, effectiveStemVol)}
                     onChange={(e) => onStemVolumeChange(Number(e.target.value))}
-                    className="studio-range w-24"
+                    className="studio-range w-24 disabled:opacity-50"
                   />
-                  <span className="font-mono-num text-[11px] text-[#7C80A3]">
-                    {Math.round(Math.min(1, (stemVolume || 0.5) * 2) * 100)}% · −4.5 dB duck
+                  <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                    {Math.round(effectiveStemVol * 100)}% bed · auto-duck
                   </span>
                 </div>
               )}
 
-              {stemBusy ? (
-                <span className="font-mono-num rounded-md bg-[#E96C2F]/20 px-2.5 py-1 text-xs font-semibold text-[#FFB053]">
+              {stemBusy && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="font-mono-num rounded-md bg-[#E96C2F]/20 px-2.5 py-1 text-xs font-semibold text-[#FFB053]"
+                >
                   {clampedPct}%
                 </span>
-              ) : (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label="Preserve Original Background"
-                  aria-checked={effectivePreserveStems}
-                  disabled={controlsLocked}
-                  title={
+              )}
+
+              <button
+                type="button"
+                role="switch"
+                aria-label="Preserve Original Background"
+                aria-checked={effectivePreserveStems}
+                aria-busy={stemBusy || undefined}
+                disabled={controlsLocked}
+                title={
+                  stemsUnavailable
+                    ? "Unavailable on CPU-only host — see Settings for local GPU setup"
+                    : undefined
+                }
+                onClick={() => {
+                  if (!controlsLocked) onPreserveStemsChange(!effectivePreserveStems);
+                }}
+                className={`flex min-h-[28px] items-center gap-2.5 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
+                  stemsUnavailable
+                    ? "cursor-not-allowed opacity-60"
+                    : "disabled:cursor-wait"
+                }`}
+              >
+                <span
+                  className={`font-mono-num text-[11px] font-semibold uppercase tracking-wide ${
                     stemsUnavailable
-                      ? "Unavailable on CPU-only host — install requirements-ml.txt locally with a GPU for MDX-Net AI stems"
-                      : undefined
-                  }
-                  onClick={() => {
-                    if (!controlsLocked) onPreserveStemsChange(!effectivePreserveStems);
-                  }}
-                  className={`flex items-center gap-2.5 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
-                    stemsUnavailable
-                      ? "cursor-not-allowed opacity-60"
-                      : "disabled:cursor-wait"
+                      ? "text-[#FFB053]"
+                      : effectivePreserveStems
+                      ? "text-[#6FD39C]"
+                      : "text-[#8E93B8]"
+                  }`}
+                >
+                  {stemsUnavailable ? "LOCKED OFF" : effectivePreserveStems ? "ON" : "OFF"}
+                </span>
+                <span
+                  dir="ltr"
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                    effectivePreserveStems
+                      ? "border-[#6FD39C]/70 bg-[#6FD39C]"
+                      : "border-[#8E93B8]/60 bg-[#232746]"
                   }`}
                 >
                   <span
-                    className={`font-mono-num text-[11px] font-semibold uppercase tracking-wide ${
-                      stemsUnavailable
-                        ? "text-[#FFB053]"
-                        : effectivePreserveStems
-                        ? "text-[#6FD39C]"
-                        : "text-[#7C80A3]"
-                    }`}
-                  >
-                    {stemsUnavailable ? "LOCKED OFF" : effectivePreserveStems ? "ON" : "NOT ENABLED"}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                    className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
                       effectivePreserveStems
-                        ? "border-[#6FD39C]/60 bg-[#6FD39C]"
-                        : "border-white/[0.12] bg-[#232746]"
+                        ? "translate-x-[22px] bg-[#131313]"
+                        : "translate-x-[3px] bg-[#E4E6F2]"
                     }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                        effectivePreserveStems ? "translate-x-[22px]" : "translate-x-[3px]"
-                      }`}
-                    />
-                  </span>
-                </button>
-              )}
+                  />
+                </span>
+              </button>
             </div>
           </div>
         );
       })()}
 
       {numSpeakers === 1 && !catalogLoading && hasAnyV4Enabled && !hasNativeV4 && (
-        <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-[#FFB053]/30 bg-[#FFB053]/10 px-3 py-1.5 text-[11px] text-[#FFB053]">
+        <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-[#FFB053]/30 bg-[#FFB053]/10 px-3 py-1.5 text-xs text-[#FFB053]">
           <Globe2 className="h-3.5 w-3.5 shrink-0" />
           <span>
             {t("config.noNativeV4", { lang: targetLang })}
