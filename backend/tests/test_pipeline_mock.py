@@ -371,6 +371,7 @@ async def test_e2e_dry_run_cache_and_feedback(tmp_path: Path, monkeypatch: pytes
     # Isolate DB & storage per test and plant a fake secret to verify masking
     fake_secret = "sk_sarvam_SUPER_SECRET_TEST_12345"
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
     monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SARVAM_API_KEY", fake_secret)
@@ -543,6 +544,7 @@ async def test_mayura_translate_and_sarvam_prism_schemas_and_caching(
     from backend.adapters.sarvam_translate import SarvamTranslateAdapter
 
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
     monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
@@ -671,6 +673,7 @@ async def test_gender_metadata_and_baseline_model_override(
 
     # Baseline compare on a classic v3 segment MUST honor bulbul:v4-flash instead of forcing v3
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
     monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")
@@ -785,6 +788,7 @@ async def test_content_studio_dry_run_and_lang_mapping(
     assert est_same["breakdown"]["translate"] == 0.0
 
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
     monkeypatch.setenv("SARVAM_EMOTION_ENGINE", "sarvam-prism")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MAX_LIVE_API_CALLS", "0")

@@ -416,6 +416,9 @@ class SarvamLLMAdapter:
             "Do NOT copy a verbose `translated_draft` word-for-word when it exceeds `max_chars`; condense filler phrases and wordy grammar while preserving the exact core facts, names, and numbers in natural spoken dubbing. "
             "When `min_words` / `min_chars` are provided, stay AT OR ABOVE them too (aim near 90–100% of `max_chars`) — never over-shorten a line or drop clauses so badly that 2–3 seconds of dead silence are left at the end. "
             "When `fast_narrator` is true, tighten ONLY enough to stay under `max_words`/`max_chars` without gutting natural spoken phrasing from `translated_draft`.\n"
+            f"3b. STRICT 1:1 SEGMENT ALIGNMENT (CRITICAL): You are given EXACTLY {len(payload_segs)} input segments (`seg_000` .. `seg_{len(payload_segs) - 1:03d}`). "
+            f"Return EXACTLY {len(payload_segs)} output objects with those EXACT IDs in order, with ZERO duplicate, missing, or extra IDs. "
+            "Multi-sentence input segments MUST stay combined inside their single output segment ID — NEVER split one segment into two, NEVER merge two segments into one, and NEVER move clauses across segment boundaries.\n"
             f"{tag_rules}"
             "8. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
             "9. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
@@ -438,6 +441,46 @@ class SarvamLLMAdapter:
         ]
 
     @staticmethod
+    def _validate_exact_bijection(
+        raw_items: Any, expected_count: int
+    ) -> Optional[List[Dict[str, Any]]]:
+        """Return items ordered seg_000..seg_{N-1} iff raw_items is an exact 1:1 ID bijection."""
+        if not isinstance(raw_items, list) or len(raw_items) != expected_count:
+            return None
+        expected_ids = [f"seg_{idx:03d}" for idx in range(expected_count)]
+        expected_set = set(expected_ids)
+        by_id: Dict[str, Dict[str, Any]] = {}
+        for item in raw_items:
+            if not isinstance(item, dict):
+                return None
+            sid = str(item.get("id") or "")
+            if sid not in expected_set or sid in by_id:
+                return None
+            by_id[sid] = item
+        if len(by_id) != expected_count:
+            return None
+        return [by_id[sid] for sid in expected_ids]
+
+    @staticmethod
+    def _merge_single_segment_items(raw_items: Any) -> Optional[Dict[str, Any]]:
+        """When a 1-segment call splits into multiple items, join dub_text cleanly into seg_000."""
+        if not isinstance(raw_items, list):
+            return None
+        dict_items = [x for x in raw_items if isinstance(x, dict)]
+        if not dict_items:
+            return None
+        parts = [strip_pro_tags(str(x.get("dub_text") or "")).strip() for x in dict_items]
+        parts = [p for p in parts if p]
+        if not parts:
+            return None
+        first = dict_items[0]
+        return {
+            **first,
+            "id": "seg_000",
+            "dub_text": " ".join(parts),
+        }
+
+    @staticmethod
     def _remap_to_caller_ids(
         body: Dict[str, Any], segments: List[Dict[str, Any]]
     ) -> Dict[str, Any]:
@@ -446,14 +489,14 @@ class SarvamLLMAdapter:
         raw_items = body.get("segments")
         if not isinstance(raw_items, list):
             raw_items = []
-        for idx, item in enumerate(raw_items):
+        for item in raw_items:
             if not isinstance(item, dict):
                 continue
-            raw_id = str(item.get("id") or f"seg_{idx:03d}")
+            raw_id = str(item.get("id") or "")
             caller_id = ord_to_id.get(raw_id)
-            if caller_id is None and idx < len(segments):
-                caller_id = str(segments[idx]["id"])
-            remapped.append({**item, "id": caller_id or raw_id})
+            if caller_id is None:
+                continue
+            remapped.append({**item, "id": caller_id})
         return {**body, "segments": remapped}
 
     async def localize_batch(
@@ -467,11 +510,11 @@ class SarvamLLMAdapter:
         translated_drafts: Optional[Dict[str, str]] = None,
         skip_emotion_selection: bool = False,
     ) -> Dict[str, Any]:
-        """Chunked call to Sarvam-105B (/v2/chat/completions) for video segments (30 lines/chunk)."""
+        """Chunked call to Sarvam-105B (/v2/chat/completions) for video segments (12 lines/chunk)."""
         if not segments:
             return {"segments": [], "cache_hit": True, "is_mock": self.settings.dry_run}
 
-        chunk_size = 30
+        chunk_size = 12
         if len(segments) > chunk_size:
             merged_segs: List[Dict[str, Any]] = []
             all_cache_hit = True
@@ -528,10 +571,11 @@ class SarvamLLMAdapter:
         translated_drafts: Optional[Dict[str, str]] = None,
         skip_emotion_selection: bool = False,
     ) -> Dict[str, Any]:
-        """Single batched call to Sarvam-105B (/v2/chat/completions) for <= 30 segments."""
+        """Single batched call to Sarvam-105B (/v2/chat/completions) with strict 1:1 ID bijection."""
 
         endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}/v2/chat/completions"
         model = self.settings.sarvam_llm_model
+        expected_count = len(segments)
         ordinal_segs = [
             {**s, "_orig_id": str(s["id"]), "id": f"seg_{idx:03d}"} for idx, s in enumerate(segments)
         ]
@@ -559,40 +603,68 @@ class SarvamLLMAdapter:
 
         cached = await self.cache.get(cache_key)
         if cached and (self.settings.dry_run or not cached.is_mock):
-            await self.cache.record_ledger(
-                product="llm", model=model, cache_hit=True, is_mock=cached.is_mock
+            cached_raw = (cached.response_body or {}).get("segments")
+            valid_cached = self._validate_exact_bijection(cached_raw, expected_count)
+            if valid_cached is not None:
+                await self.cache.record_ledger(
+                    product="llm", model=model, cache_hit=True, is_mock=cached.is_mock
+                )
+                return {
+                    **self._remap_to_caller_ids({**cached.response_body, "segments": valid_cached}, segments),
+                    "cache_hit": True,
+                    "is_mock": cached.is_mock,
+                }
+            logger.warning(
+                "Rejecting cached LLM entry %s with broken segment bijection (got %s, expected %d); re-fetching.",
+                cache_key[:12],
+                len(cached_raw) if isinstance(cached_raw, list) else type(cached_raw).__name__,
+                expected_count,
             )
-            return {
-                **self._remap_to_caller_ids(cached.response_body, segments),
-                "cache_hit": True,
-                "is_mock": cached.is_mock,
-            }
 
         if self.settings.dry_run:
             mock_body = mock_localize_segments(
                 ordinal_segs, target_language, localization_style, default_speaker_id
             )
-            await self.cache.put(
-                cache_key=cache_key,
-                product="llm",
-                model=model,
-                endpoint=endpoint,
-                request_json=req_payload,
-                response_status=200,
-                response_headers={"x-mock": "true"},
-                response_body=mock_body,
-                ttfa_ms=120.0,
-                total_latency_ms=120.0,
-                repro_curl=f"# DRY_RUN mock for {endpoint}",
-                request_id=mock_body.get("request_id"),
-                is_mock=True,
-            )
+            valid_mock = self._validate_exact_bijection(mock_body.get("segments"), expected_count)
+            if valid_mock is not None:
+                mock_body = {**mock_body, "segments": valid_mock}
+                await self.cache.put(
+                    cache_key=cache_key,
+                    product="llm",
+                    model=model,
+                    endpoint=endpoint,
+                    request_json=req_payload,
+                    response_status=200,
+                    response_headers={"x-mock": "true"},
+                    response_body=mock_body,
+                    ttfa_ms=120.0,
+                    total_latency_ms=120.0,
+                    repro_curl=f"# DRY_RUN mock for {endpoint}",
+                    request_id=mock_body.get("request_id"),
+                    is_mock=True,
+                )
             await self.cache.record_ledger(product="llm", model=model, cache_hit=False, is_mock=True)
             return {
                 **self._remap_to_caller_ids(mock_body, segments),
                 "cache_hit": False,
                 "is_mock": True,
             }
+
+        def _extract_aligned(parsed_obj: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+            raw_list = parsed_obj.get("segments")
+            aligned = self._validate_exact_bijection(raw_list, expected_count)
+            if aligned is not None:
+                return aligned
+            if expected_count == 1:
+                merged = self._merge_single_segment_items(raw_list)
+                if merged is not None:
+                    got_n = len(raw_list) if isinstance(raw_list, list) else 0
+                    logger.warning(
+                        "1-segment LLM call returned %d items; merged dub_text cleanly into seg_000.",
+                        got_n,
+                    )
+                    return [merged]
+            return None
 
         try:
             raw, parsed = await self._call_llm_json(endpoint, req_payload, model)
@@ -612,24 +684,120 @@ class SarvamLLMAdapter:
                 )
             raise
 
+        aligned_segs = _extract_aligned(parsed)
+
+        # Guard 1: If LLM broke 1:1 bijection (split/merged/duplicate/missing IDs), retry ONCE strictly.
+        if aligned_segs is None:
+            raw_list = parsed.get("segments") if isinstance(parsed.get("segments"), list) else []
+            got_ids = [str(x.get("id") or "") for x in raw_list if isinstance(x, dict)]
+            expected_id_set = {f"seg_{i:03d}" for i in range(expected_count)}
+            missing = sorted(expected_id_set - set(got_ids))
+            extra = sorted(set(got_ids) - expected_id_set)
+            corr_note = (
+                f"CRITICAL ALIGNMENT ERROR: You were given EXACTLY {expected_count} segments "
+                f"(seg_000 .. seg_{expected_count - 1:03d}), but returned {len(raw_list)} items "
+                f"(missing={missing[:8]}, extra={extra[:8]}). "
+                f"Return EXACTLY {expected_count} objects with those exact IDs, ZERO duplicates, "
+                "keeping multi-sentence inputs combined inside their single segment ID. NEVER split or merge."
+            )
+            logger.warning(
+                "LLM segment bijection mismatch (%d got vs %d expected; missing=%s extra=%s); retrying once.",
+                len(raw_list),
+                expected_count,
+                missing[:6],
+                extra[:6],
+            )
+            retry_payload = {
+                **req_payload,
+                "messages": [*messages, {"role": "user", "content": corr_note}],
+            }
+            try:
+                raw, parsed = await self._call_llm_json(endpoint, retry_payload, model)
+                aligned_segs = _extract_aligned(parsed)
+            except LiveBudgetExceededError:
+                if translated_drafts:
+                    return self._fallback_from_drafts(
+                        segments=segments,
+                        ordinal_segs=ordinal_segs,
+                        translated_drafts=translated_drafts,
+                        default_speaker_id=default_speaker_id,
+                        model=model,
+                        reason="Live budget exhausted during alignment retry",
+                    )
+                raise
+            except (json.JSONDecodeError, ValueError) as exc:
+                logger.warning("LLM alignment retry returned invalid JSON (%s).", exc)
+                aligned_segs = None
+
+        # Guard 2: If STILL mismatched, recursively halve down to 1 segment (respecting MAX_LIVE_API_CALLS).
+        if aligned_segs is None:
+            if expected_count > 1:
+                mid = expected_count // 2
+                logger.warning(
+                    "LLM bijection still mismatched on %d segments after retry; halving into %d + %d.",
+                    expected_count,
+                    mid,
+                    expected_count - mid,
+                )
+                left_ids = {str(s["id"]) for s in segments[:mid]}
+                right_ids = {str(s["id"]) for s in segments[mid:]}
+                left_drafts = {k: v for k, v in translated_drafts.items() if k in left_ids} if translated_drafts else None
+                right_drafts = {k: v for k, v in translated_drafts.items() if k in right_ids} if translated_drafts else None
+                left_res = await self._localize_single_batch(
+                    segments[:mid],
+                    target_language=target_language,
+                    localization_style=localization_style,
+                    default_speaker_id=default_speaker_id,
+                    source_language=source_language,
+                    tts_model=tts_model,
+                    translated_drafts=left_drafts,
+                    skip_emotion_selection=skip_emotion_selection,
+                )
+                right_res = await self._localize_single_batch(
+                    segments[mid:],
+                    target_language=target_language,
+                    localization_style=localization_style,
+                    default_speaker_id=default_speaker_id,
+                    source_language=source_language,
+                    tts_model=tts_model,
+                    translated_drafts=right_drafts,
+                    skip_emotion_selection=skip_emotion_selection,
+                )
+                return {
+                    **{k: v for k, v in right_res.items() if k not in ("segments", "cache_hit", "is_mock")},
+                    "segments": [*(left_res.get("segments") or []), *(right_res.get("segments") or [])],
+                    "cache_hit": bool(left_res.get("cache_hit")) and bool(right_res.get("cache_hit")),
+                    "is_mock": bool(left_res.get("is_mock")) or bool(right_res.get("is_mock")),
+                }
+            if translated_drafts:
+                return self._fallback_from_drafts(
+                    segments=segments,
+                    ordinal_segs=ordinal_segs,
+                    translated_drafts=translated_drafts,
+                    default_speaker_id=default_speaker_id,
+                    model=model,
+                    reason="1-segment LLM output contained no valid dub_text",
+                )
+            raise ValueError("LLM failed to return a valid 1:1 response for single segment.")
+
         # Sanity guard: if LLM echoed source script / untranslated text, retry once strictly.
         src_by_ord = {f"seg_{idx:03d}": str(s.get("source_text") or "") for idx, s in enumerate(ordinal_segs)}
-        parsed_segs = [x for x in (parsed.get("segments") or []) if isinstance(x, dict)]
         bad_count = sum(
             1
-            for idx, item in enumerate(parsed_segs)
+            for item in aligned_segs
             if _looks_untranslated(
-                src_by_ord.get(str(item.get("id") or f"seg_{idx:03d}"), ""),
+                src_by_ord.get(str(item.get("id") or ""), ""),
                 str(item.get("dub_text") or ""),
                 source_language,
                 target_language,
             )
         )
-        if parsed_segs and bad_count > 0 and bad_count >= max(1, len(parsed_segs) // 2):
+        if aligned_segs and bad_count > 0 and bad_count >= max(1, len(aligned_segs) // 2):
             lang_name = ALL_INDIC_LANGUAGES.get(target_language, target_language)
             retry_note = (
-                f"CRITICAL CORRECTION: Your previous output left {bad_count}/{len(parsed_segs)} segments untranslated "
-                f"in the source script. Translate EVERY `dub_text` completely into {lang_name} ({target_language})."
+                f"CRITICAL CORRECTION: Your previous output left {bad_count}/{len(aligned_segs)} segments untranslated "
+                f"in the source script. Translate EVERY `dub_text` completely into {lang_name} ({target_language}). "
+                f"Preserve EXACTLY {expected_count} segments (`seg_000` .. `seg_{expected_count - 1:03d}`)."
             )
             if target_language == "en-IN":
                 retry_note += " Use 100% English (Latin A-Z script ONLY). Zero Devanagari/Indic characters."
@@ -637,15 +805,18 @@ class SarvamLLMAdapter:
                 **req_payload,
                 "messages": [*messages, {"role": "user", "content": retry_note}],
             }
-            logger.warning("LLM echoed %d/%d untranslated lines for %s; retrying once.", bad_count, len(parsed_segs), target_language)
-            raw, parsed = await self._call_llm_json(endpoint, retry_payload, model)
+            logger.warning("LLM echoed %d/%d untranslated lines for %s; retrying once.", bad_count, len(aligned_segs), target_language)
+            retry_raw, retry_parsed = await self._call_llm_json(endpoint, retry_payload, model)
+            retry_aligned = _extract_aligned(retry_parsed)
+            if retry_aligned is not None:
+                raw, aligned_segs = retry_raw, retry_aligned
+            else:
+                logger.warning("Untranslated retry broke segment bijection; keeping prior aligned output.")
 
         body = raw.json()
         use_tags = supports_emotion_tags(tts_model)
         normalized_segs = []
-        for idx, item in enumerate(parsed.get("segments") or []):
-            if not isinstance(item, dict):
-                continue
+        for idx, item in enumerate(aligned_segs):
             spk = item.get("speaker_id") or default_speaker_id
             if spk not in ALL_KNOWN_SPEAKERS:
                 spk = default_speaker_id
@@ -655,7 +826,7 @@ class SarvamLLMAdapter:
                 pro_p["sound_tags"] = []
             normalized_segs.append(
                 {
-                    "id": item.get("id") or f"seg_{idx:03d}",
+                    "id": f"seg_{idx:03d}",
                     "dub_text": strip_pro_tags(str(item.get("dub_text") or "")),
                     "emotion_label": str(item.get("emotion_label") or "neutral"),
                     "speaker_id": spk,
@@ -669,21 +840,23 @@ class SarvamLLMAdapter:
             "segments": normalized_segs,
             "extra_keys": [k for k in body.keys() if k not in ("id", "object", "created", "model", "choices", "usage")],
         }
-        await self.cache.put(
-            cache_key=cache_key,
-            product="llm",
-            model=model,
-            endpoint=endpoint,
-            request_json=req_payload,
-            response_status=raw.status_code,
-            response_headers=raw.headers,
-            response_body=stored,
-            ttfa_ms=raw.ttfa_ms,
-            total_latency_ms=raw.total_latency_ms,
-            repro_curl=raw.repro_curl,
-            request_id=body.get("id"),
-            is_mock=False,
-        )
+        # Only cache responses that satisfy exact 1:1 bijection
+        if self._validate_exact_bijection(normalized_segs, expected_count) is not None:
+            await self.cache.put(
+                cache_key=cache_key,
+                product="llm",
+                model=model,
+                endpoint=endpoint,
+                request_json=req_payload,
+                response_status=raw.status_code,
+                response_headers=raw.headers,
+                response_body=stored,
+                ttfa_ms=raw.ttfa_ms,
+                total_latency_ms=raw.total_latency_ms,
+                repro_curl=raw.repro_curl,
+                request_id=body.get("id"),
+                is_mock=False,
+            )
         return {
             **self._remap_to_caller_ids(stored, segments),
             "cache_hit": False,

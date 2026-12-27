@@ -419,6 +419,7 @@ async def test_language_matrix_and_non_mayura_source_routing(
     from backend.adapters.sarvam_translate import SarvamTranslateAdapter
 
     monkeypatch.setenv("DRY_RUN", "true")
+    monkeypatch.setenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
     monkeypatch.setenv("PUBLIC_DEMO_MODE", "false")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     get_settings.cache_clear()

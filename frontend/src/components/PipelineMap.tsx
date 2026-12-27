@@ -231,6 +231,7 @@ export function PipelineMap({
         ((project?.original_duck_volume ?? 0) > 0.001 || (project?.mix_qa?.eq_match_strength ?? 0) > 0.01))
   );
   const bedReady = isCompleted || curIdx > STAGE_ORDER.indexOf("Separating");
+  const sepSt = stOf("Separating", stemPreservationOn);
   const bedSt: NodeStatus = !usesOriginalBed
     ? "skipped"
     : isCompleted
@@ -241,19 +242,43 @@ export function PipelineMap({
     ? "done"
     : "pending";
 
+  const bedNode: MapNodeDef = {
+    id: "bed",
+    x: stemPreservationOn ? 18 : 344,
+    y: stemPreservationOn ? 236 : 242,
+    w: stemPreservationOn ? 138 : 164,
+    h: stemPreservationOn ? 56 : 50,
+    label: stemPreservationOn ? "MDX-Net Stems" : "Original Bed",
+    sub: stemPreservationOn
+      ? `vocals + bg · ${resolvedStemDevice.toUpperCase()}`
+      : usesOriginalBed
+      ? "EQ-notch · ducking"
+      : "Not enabled",
+    badge: "LOCAL",
+    tooltip: stemPreservationOn
+      ? `Splits original audio via UVR-MDX-NET-Inst_HQ_3.onnx (${resolvedStemDevice.toUpperCase()}) into vocals.wav (16 kHz → Saaras STT & Prosody DSP) and background.wav (−4.5 dB ducked → Master).`
+      : usesOriginalBed
+      ? "Original audio bed dynamically ducked beneath the dubbed voice."
+      : "Not enabled — turn on Preserve Original Background above to separate music & SFX via MDX-Net (0 credits).",
+    status: bedSt,
+  };
+
+  const extractNode: MapNodeDef = {
+    id: "extract",
+    x: 18,
+    y: 96,
+    w: 122,
+    h: 58,
+    label: "FFmpeg",
+    sub: "Extract WAV",
+    badge: "LOCAL",
+    tooltip: "Extracts 16 kHz mono STT track + stereo original WAV (0 credits).",
+    status: extractSt,
+  };
+
   const nodes: MapNodeDef[] = [
-    {
-      id: "extract",
-      x: 18,
-      y: 96,
-      w: 122,
-      h: 58,
-      label: "FFmpeg",
-      sub: "Extract WAV",
-      badge: "LOCAL",
-      tooltip: "Extracts 16 kHz mono STT track + stereo original WAV (0 credits).",
-      status: extractSt,
-    },
+    extractNode,
+    ...(stemPreservationOn ? [bedNode] : []),
     {
       id: "stt",
       x: 204,
@@ -263,7 +288,9 @@ export function PipelineMap({
       label: "Saaras STT",
       sub: sttModel,
       badge: "API",
-      tooltip: `Sarvam ${sttModel} speech-to-text with word-level timestamps & silence chunking.`,
+      tooltip: stemPreservationOn
+        ? `Sarvam ${sttModel} speech-to-text on separated vocals_16k.wav (falls back to raw WAV if stems fail).`
+        : `Sarvam ${sttModel} speech-to-text with word-level timestamps & silence chunking.`,
       status: sttSt,
     },
     {
@@ -287,9 +314,11 @@ export function PipelineMap({
       w: 132,
       h: 58,
       label: "Prosody DSP",
-      sub: "local audio cues",
+      sub: stemPreservationOn ? "vocals cues" : "local audio cues",
       badge: "LOCAL",
-      tooltip: "Zero-credit local DSP extraction for pitch, loudness, pace & pauses.",
+      tooltip: stemPreservationOn
+        ? "Zero-credit local DSP pitch/loudness/pause cues extracted from clean separated vocals."
+        : "Zero-credit local DSP extraction for pitch, loudness, pace & pauses.",
       status: prosodySt,
     },
     {
@@ -333,26 +362,7 @@ export function PipelineMap({
       tooltip: `Synthesizes expressive ${ttsModel} audio with pace, pitch & inline tags.`,
       status: ttsSt,
     },
-    {
-      id: "bed",
-      x: 344,
-      y: 242,
-      w: 164,
-      h: 50,
-      label: "Original Bed",
-      sub: stemPreservationOn
-        ? `MDX-Net · ${resolvedStemDevice.toUpperCase()}`
-        : usesOriginalBed
-        ? "EQ-notch · ducking"
-        : "Not enabled",
-      badge: "LOCAL",
-      tooltip: stemPreservationOn
-        ? `AI-separated stereo background stem (UVR-MDX-NET-Inst_HQ_3.onnx on ${resolvedStemDevice.toUpperCase()}) with −4.5 dB lookahead ducking.`
-        : usesOriginalBed
-        ? "Original audio bed dynamically ducked beneath the dubbed voice."
-        : "Not enabled — turn on Preserve Original Background above to separate music & SFX via MDX-Net (0 credits).",
-      status: bedSt,
-    },
+    ...(!stemPreservationOn ? [bedNode] : []),
     {
       id: "master",
       x: 556,
@@ -389,30 +399,59 @@ export function PipelineMap({
   };
 
   const edges: MapEdgeDef[] = [
-    {
-      id: "e-ext-stt",
-      d: "M 140 112 C 168 112, 174 55, 204 55",
-      status: edgeBetween(extractSt, sttSt),
-      label: "16k WAV",
-      lx: 168,
-      ly: 46,
-      dur: 1.0,
-    },
-    {
-      id: "e-ext-prosody",
-      d: "M 140 138 C 168 138, 174 165, 204 165",
-      status: edgeBetween(extractSt, prosodySt),
-      dur: 1.05,
-    },
-    {
-      id: "e-ext-bed",
-      d: "M 79 154 C 79 267, 204 267, 344 267",
-      status: edgeBetween(extractSt, bedSt, bedSt === "active"),
-      label: usesOriginalBed ? "original audio bed" : "not enabled",
-      lx: 210,
-      ly: 267,
-      dur: 1.8,
-    },
+    ...(stemPreservationOn
+      ? [
+          {
+            id: "e-ext-bed",
+            d: "M 79 154 L 79 236",
+            status: edgeBetween(extractSt, sepSt),
+            label: "stereo WAV",
+            lx: 79,
+            ly: 188,
+            dur: 1.0,
+          },
+          {
+            id: "e-bed-stt",
+            d: "M 156 248 C 174 248, 174 55, 204 55",
+            status: edgeBetween(sepSt, sttSt),
+            label: "vocals 16k",
+            lx: 170,
+            ly: 215,
+            dur: 1.35,
+          },
+          {
+            id: "e-bed-prosody",
+            d: "M 156 248 C 174 248, 174 165, 204 165",
+            status: edgeBetween(sepSt, prosodySt),
+            dur: 1.15,
+          },
+        ]
+      : [
+          {
+            id: "e-ext-stt",
+            d: "M 140 112 C 168 112, 174 55, 204 55",
+            status: edgeBetween(extractSt, sttSt),
+            label: "16k WAV",
+            lx: 168,
+            ly: 46,
+            dur: 1.0,
+          },
+          {
+            id: "e-ext-prosody",
+            d: "M 140 138 C 168 138, 174 165, 204 165",
+            status: edgeBetween(extractSt, prosodySt),
+            dur: 1.05,
+          },
+          {
+            id: "e-ext-bed",
+            d: "M 79 154 C 79 267, 204 267, 344 267",
+            status: edgeBetween(extractSt, bedSt, bedSt === "active"),
+            label: usesOriginalBed ? "original audio bed" : "not enabled",
+            lx: 210,
+            ly: 267,
+            dur: 1.8,
+          },
+        ]),
     {
       id: "e-stt-trans",
       d: "M 336 55 L 376 55",
@@ -490,12 +529,22 @@ export function PipelineMap({
       ly: 192,
       dur: 1.25,
     },
-    {
-      id: "e-bed-master",
-      d: "M 508 267 L 556 267",
-      status: edgeBetween(bedSt, muxSt),
-      dur: 0.95,
-    },
+    stemPreservationOn
+      ? {
+          id: "e-bed-master",
+          d: "M 156 268 L 556 268",
+          status: edgeBetween(sepSt, muxSt),
+          label: "bg stem",
+          lx: 368,
+          ly: 268,
+          dur: 1.55,
+        }
+      : {
+          id: "e-bed-master",
+          d: "M 508 267 L 556 267",
+          status: edgeBetween(bedSt, muxSt),
+          dur: 0.95,
+        },
     {
       id: "e-master-mux",
       d: "M 714 267 L 752 267",
@@ -644,8 +693,8 @@ export function PipelineMap({
           <text x="204" y="126" fill="rgba(134,138,176,0.75)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
             ACOUSTIC &amp; EMOTION
           </text>
-          <text x="344" y="232" fill="rgba(134,138,176,0.75)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
-            AUDIO BED &amp; MASTERING
+          <text x={stemPreservationOn ? 556 : 344} y="232" fill="rgba(134,138,176,0.75)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
+            {stemPreservationOn ? "MASTERING & MUX" : "AUDIO BED & MASTERING"}
           </text>
 
           {/* Animated Connectors + Pill Edge Labels */}

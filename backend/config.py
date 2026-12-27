@@ -446,7 +446,7 @@ class Settings(BaseSettings):
 
     sarvam_base_url: str = Field(default="https://api.sarvam.ai", alias="SARVAM_BASE_URL")
     sarvam_stt_model: str = Field(default="saaras:v4", alias="SARVAM_STT_MODEL")
-    sarvam_translate_model: str = Field(default="mayura:v1", alias="SARVAM_TRANSLATE_MODEL")
+    sarvam_translate_model: str = Field(default="sarvam-105b", alias="SARVAM_TRANSLATE_MODEL")
     sarvam_emotion_engine: str = Field(default="sarvam-prism", alias="SARVAM_EMOTION_ENGINE")
     sarvam_prism_model: str = Field(default="sarvam-prism", alias="SARVAM_PRISM_MODEL")
     sarvam_llm_model: str = Field(default="sarvam-105b", alias="SARVAM_LLM_MODEL")

@@ -219,7 +219,8 @@ def test_export_srt_uses_scheduled_timestamps_and_slot_overflow_flag(tmp_path: P
 
 def test_sarvam_translate_recursive_halving_respects_call_cap(tmp_path: Path) -> None:
     async def _run() -> None:
-        settings = _make_test_settings(tmp_path, dry_run=False, SARVAM_TRANSLATE_MODEL="mayura:v1")
+        # 1) sarvam-translate:v1 still uses recursive halving capped at <= 13 calls
+        settings = _make_test_settings(tmp_path, dry_run=False, SARVAM_TRANSLATE_MODEL="sarvam-translate:v1")
         await init_db(settings.db_path)
         cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=100, owner_id="t")
         adapter = SarvamTranslateAdapter(cache, settings)
@@ -241,6 +242,30 @@ def test_sarvam_translate_recursive_halving_respects_call_cap(tmp_path: Path) ->
         )
         assert res["fallback"] is False
         assert calls <= 13
+
+        # 2) mayura:v1 NEVER runs doomed newline halving on > 1 line
+        settings_m = _make_test_settings(tmp_path / "m", dry_run=False, SARVAM_TRANSLATE_MODEL="mayura:v1")
+        await init_db(settings_m.db_path)
+        cache_m = RequestCache(settings_m.db_path, settings_m.cache_audio_dir, max_live_calls=100, owner_id="t")
+        adapter_m = SarvamTranslateAdapter(cache_m, settings_m)
+        m_calls = 0
+
+        async def _fake_mayura(**kwargs):
+            nonlocal m_calls
+            m_calls += 1
+            return {"translated_text": "collapsed single paragraph without newlines", "cache_hit": False, "is_mock": False}
+
+        adapter_m._translate_one_text = _fake_mayura  # type: ignore[method-assign]
+        res_m = await adapter_m.translate_segments(
+            segs[:10],
+            source_language="en-IN",
+            target_language="hi-IN",
+            localization_style="hinglish_creator",
+            speaker_id="rehan_hi_social",
+        )
+        assert res_m["fallback"] is False
+        assert m_calls == 1
+        assert res_m["translations"] == {}
 
     asyncio.run(_run())
 
@@ -398,3 +423,247 @@ def test_mock_provider_covers_all_11_target_languages() -> None:
     assert expected.issubset(set(MOCK_LOCALIZATIONS.keys()))
     for lang in expected:
         assert len(MOCK_LOCALIZATIONS[lang]) >= 3
+
+
+def test_default_translate_model_is_sarvam_105b() -> None:
+    assert Settings(_env_file=None).sarvam_translate_model == "sarvam-105b"
+
+
+def test_llm_36_for_30_split_retries_and_halves_without_caching_bad_row(tmp_path: Path) -> None:
+    import json
+
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=False, max_live_api_calls=100)
+        await init_db(settings.db_path)
+        cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=100, owner_id="legacy")
+        llm = SarvamLLMAdapter(cache, settings)
+        segs = [
+            {
+                "id": f"orig_{i}",
+                "order_index": i,
+                "start_ms": i * 2000,
+                "end_ms": (i + 1) * 2000,
+                "source_text": f"Sentence one {i}. Sentence two {i}.",
+            }
+            for i in range(30)
+        ]
+
+        call_sizes: list[int] = []
+
+        async def _fake_call(endpoint: str, payload: dict, model: str):
+            user_data = json.loads(payload["messages"][1]["content"])
+            in_segs = user_data["segments"]
+            n = len(in_segs)
+            call_sizes.append(n)
+            # Simulate the 36-for-30 split on any call with >= 10 items (both initial & retry)
+            if n >= 10:
+                out_n = n + 6 if n == 30 else n + 2
+                parsed = {
+                    "segments": [
+                        {
+                            "id": f"seg_{idx:03d}",
+                            "dub_text": f"विभाजित पंक्ति {idx}",
+                            "emotion_label": "neutral",
+                            "speaker_id": "rehan_hi_social",
+                            "pro_params": {"pace": 1.0, "pitch": 0.0, "loudness": 1.0},
+                        }
+                        for idx in range(out_n)
+                    ]
+                }
+            else:
+                parsed = {
+                    "segments": [
+                        {
+                            "id": f"seg_{idx:03d}",
+                            "dub_text": f"सही हिंदी लाइन {in_segs[idx]['source_text']}",
+                            "emotion_label": "neutral",
+                            "speaker_id": "rehan_hi_social",
+                            "pro_params": {"pace": 1.0, "pitch": 0.0, "loudness": 1.0},
+                        }
+                        for idx in range(n)
+                    ]
+                }
+            raw = adapter_base.RawHTTPResult(
+                status_code=200,
+                headers={"content-type": "application/json"},
+                body_bytes=json.dumps({"id": f"req-{len(call_sizes)}"}).encode("utf-8"),
+                ttfa_ms=10.0,
+                total_latency_ms=15.0,
+                repro_curl="# mock",
+            )
+            return raw, parsed
+
+        llm._call_llm_json = _fake_call  # type: ignore[method-assign]
+
+        # 1) Direct _localize_single_batch with 30 items returning 36 -> retries once -> halves cleanly
+        res_single = await llm._localize_single_batch(
+            segs,
+            target_language="hi-IN",
+            localization_style="hinglish_creator",
+            default_speaker_id="rehan_hi_social",
+            source_language="en-IN",
+        )
+        assert len(res_single["segments"]) == 30
+        assert [s["id"] for s in res_single["segments"]] == [f"orig_{i}" for i in range(30)]
+        assert 30 in call_sizes and 15 in call_sizes and 7 in call_sizes
+
+        # Verify NO poisoned mismatched row was ever stored in api_cache
+        async with open_db(settings.db_path) as db:
+            rows = await (await db.execute("SELECT request_json, response_body_json FROM api_cache WHERE product='llm'")).fetchall()
+        assert rows
+        for req_j, resp_j in rows:
+            req_n = len(json.loads(json.loads(req_j)["messages"][1]["content"])["segments"])
+            resp_n = len(json.loads(resp_j)["segments"])
+            assert req_n == resp_n
+
+        # 2) Public localize_batch chunks into <= 12-line calls
+        call_sizes.clear()
+        res_chunked = await llm.localize_batch(
+            segs,
+            target_language="hi-IN",
+            localization_style="hinglish_creator",
+            default_speaker_id="rehan_hi_social",
+            source_language="en-IN",
+        )
+        assert max(call_sizes) <= 12
+        assert len(res_chunked["segments"]) == 30
+        assert [s["id"] for s in res_chunked["segments"]] == [f"orig_{i}" for i in range(30)]
+
+    asyncio.run(_run())
+
+
+def test_llm_single_segment_split_merges_dub_text(tmp_path: Path) -> None:
+    import json
+
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=False, max_live_api_calls=10)
+        await init_db(settings.db_path)
+        cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=10, owner_id="legacy")
+        llm = SarvamLLMAdapter(cache, settings)
+
+        async def _fake_split_one(endpoint: str, payload: dict, model: str):
+            parsed = {
+                "segments": [
+                    {"id": "seg_000", "dub_text": "पहला वाक्य।", "emotion_label": "neutral", "speaker_id": "rehan_hi_social", "pro_params": {}},
+                    {"id": "seg_001", "dub_text": "दूसरा वाक्य।", "emotion_label": "neutral", "speaker_id": "rehan_hi_social", "pro_params": {}},
+                    {"id": "seg_002", "dub_text": "तीसरा वाक्य।", "emotion_label": "neutral", "speaker_id": "rehan_hi_social", "pro_params": {}},
+                ]
+            }
+            raw = adapter_base.RawHTTPResult(
+                status_code=200,
+                headers={"content-type": "application/json"},
+                body_bytes=b'{"id": "req-merge"}',
+                ttfa_ms=5.0,
+                total_latency_ms=8.0,
+                repro_curl="# mock",
+            )
+            return raw, parsed
+
+        llm._call_llm_json = _fake_split_one  # type: ignore[method-assign]
+        res = await llm.localize_batch(
+            [{"id": "only_one", "order_index": 0, "start_ms": 0, "end_ms": 4000, "source_text": "One. Two. Three."}],
+            target_language="hi-IN",
+            localization_style="hinglish_creator",
+            default_speaker_id="rehan_hi_social",
+            source_language="en-IN",
+        )
+        assert len(res["segments"]) == 1
+        assert res["segments"][0]["id"] == "only_one"
+        assert res["segments"][0]["dub_text"] == "पहला वाक्य। दूसरा वाक्य। तीसरा वाक्य।"
+
+    asyncio.run(_run())
+
+
+def test_llm_rejects_poisoned_cache_row_on_read(tmp_path: Path) -> None:
+    import json
+
+    from backend.core.cache import compute_cache_key
+
+    async def _run() -> None:
+        settings = _make_test_settings(tmp_path, dry_run=False, max_live_api_calls=10)
+        await init_db(settings.db_path)
+        cache = RequestCache(settings.db_path, settings.cache_audio_dir, max_live_calls=10, owner_id="legacy")
+        llm = SarvamLLMAdapter(cache, settings)
+        segs = [
+            {"id": f"c_{i}", "order_index": i, "start_ms": i * 1000, "end_ms": (i + 1) * 1000, "source_text": f"Hello {i}"}
+            for i in range(3)
+        ]
+        ordinal_segs = [{**s, "_orig_id": str(s["id"]), "id": f"seg_{idx:03d}"} for idx, s in enumerate(segs)]
+        endpoint = f"{settings.sarvam_base_url.rstrip('/')}/v2/chat/completions"
+        messages = llm.build_messages(
+            ordinal_segs, "hi-IN", "hinglish_creator", "rehan_hi_social", source_language="en-IN"
+        )
+        req_payload = {
+            "model": settings.sarvam_llm_model,
+            "messages": messages,
+            "temperature": 0.3,
+            "max_tokens": 8192,
+            "reasoning_effort": "none",
+        }
+        ck = compute_cache_key("llm", settings.sarvam_llm_model, endpoint, req_payload)
+        # Plant poisoned 5-for-3 cache row
+        await cache.put(
+            cache_key=ck,
+            product="llm",
+            model=settings.sarvam_llm_model,
+            endpoint=endpoint,
+            request_json=req_payload,
+            response_status=200,
+            response_headers={},
+            response_body={
+                "request_id": "poison",
+                "model": settings.sarvam_llm_model,
+                "segments": [
+                    {"id": f"seg_{i:03d}", "dub_text": f"गलत {i}", "emotion_label": "neutral", "speaker_id": "rehan_hi_social", "pro_params": {}}
+                    for i in range(5)
+                ],
+            },
+            is_mock=False,
+        )
+
+        called = 0
+
+        async def _fake_good(ep: str, payload: dict, model: str):
+            nonlocal called
+            called += 1
+            parsed = {
+                "segments": [
+                    {"id": f"seg_{i:03d}", "dub_text": f"सही {i}", "emotion_label": "neutral", "speaker_id": "rehan_hi_social", "pro_params": {}}
+                    for i in range(3)
+                ]
+            }
+            raw = adapter_base.RawHTTPResult(
+                status_code=200,
+                headers={"content-type": "application/json"},
+                body_bytes=b'{"id": "req-clean"}',
+                ttfa_ms=5.0,
+                total_latency_ms=8.0,
+                repro_curl="# mock",
+            )
+            return raw, parsed
+
+        llm._call_llm_json = _fake_good  # type: ignore[method-assign]
+        res = await llm.localize_batch(
+            segs,
+            target_language="hi-IN",
+            localization_style="hinglish_creator",
+            default_speaker_id="rehan_hi_social",
+            source_language="en-IN",
+        )
+        assert called == 1
+        assert res["cache_hit"] is False
+        assert [s["dub_text"] for s in res["segments"]] == ["सही 0", "सही 1", "सही 2"]
+
+        # Subsequent read hits the freshly replaced valid cache entry with 0 extra calls
+        res2 = await llm.localize_batch(
+            segs,
+            target_language="hi-IN",
+            localization_style="hinglish_creator",
+            default_speaker_id="rehan_hi_social",
+            source_language="en-IN",
+        )
+        assert called == 1
+        assert res2["cache_hit"] is True
+        assert [s["dub_text"] for s in res2["segments"]] == ["सही 0", "सही 1", "सही 2"]
+
+    asyncio.run(_run())

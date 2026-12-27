@@ -216,7 +216,7 @@ class SarvamTranslateAdapter:
         so typical short videos consume only 1 API call.
         Falls back cleanly (fallback=True) if disabled, same-language, or API returns 4xx.
         """
-        model = (self.settings.sarvam_translate_model or "mayura:v1").strip()
+        model = (self.settings.sarvam_translate_model or "sarvam-105b").strip()
         if not segments or model == "sarvam-105b":
             return {"translations": {}, "model": "sarvam-105b", "skipped": True, "fallback": False}
 
@@ -283,6 +283,14 @@ class SarvamTranslateAdapter:
                     translations[str(segments[i]["id"])] = line_out
             elif len(sub_idxs) == 1 and out_lines:
                 translations[str(segments[sub_idxs[0]]["id"])] = " ".join(out_lines)
+            elif len(sub_idxs) > 1 and model == "mayura:v1":
+                # Mayura collapses `\n` on multi-line batches (0/32 preserved live); never waste
+                # recursive halving calls — let sarvam-105b translate directly in strict 1:1 chunks.
+                logger.warning(
+                    "mayura:v1 returned %d lines for %d inputs (newlines collapsed); skipping halving and deferring to sarvam-105b.",
+                    len(out_lines),
+                    len(sub_idxs),
+                )
             elif len(sub_idxs) > 1 and extra_calls_left > 0:
                 extra_calls_left -= 1
                 mid = len(sub_idxs) // 2
