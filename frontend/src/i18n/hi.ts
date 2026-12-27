@@ -9,7 +9,9 @@ export const hi: TranslationDict = {
   "top.live": "लाइव",
   "top.cache": "कैश",
   "top.export": "एक्सपोर्ट",
+  "top.exported": "सेव हो गया!",
   "top.exportTitle": "MP4, WAV और SRT एक्सपोर्ट करो",
+  "top.exportFeedbackTitle": "FEEDBACK.md एक्सपोर्ट करो (1-Click)",
   "top.xray": "X-Ray QA",
   "top.xrayShort": "X-Ray",
   "top.xrayTitle": "Beta X-Ray QA पैनल खोलो",
@@ -37,6 +39,9 @@ export const hi: TranslationDict = {
   "app.clearSession": "मेरा सेशन अभी हटाओ",
   "app.loadingProject": "वीडियो लोड हो रहा है...",
   "app.uploadAnother": "+ दूसरा वीडियो अपलोड करो",
+  "app.downloadVideo": "वीडियो डाउनलोड करो",
+  "app.downloadVideoTitle": "MP4, WAV और SRT डाउनलोड करो",
+  "app.downloadVideoStaleTitle": "ऑडियो अपडेट हुआ है — दोबारा बनाकर MP4, WAV और SRT डाउनलोड करो",
   "app.deleteVideo": "वीडियो डिलीट करो",
 
   // DubConfigBar

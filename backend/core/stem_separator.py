@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import gc
 import importlib.util
 import inspect
+import io
 import logging
 import math
 import os
@@ -39,6 +41,22 @@ _ACTIVE_SEPARATOR: Any = None
 _ACTIVE_PROVIDER: Optional[str] = None
 _ACTIVE_ACTUAL_DEVICE: Optional[str] = None
 _ROCM_LIB_LOADABLE: Optional[bool] = None
+
+
+class _NullIO(io.TextIOBase):
+    """Discard stdout/stderr writes (e.g. tqdm bars) so a deleted PTY never raises EIO."""
+
+    def write(self, s: str) -> int:
+        return len(s)
+
+    def flush(self) -> None:
+        return None
+
+    def isatty(self) -> bool:
+        return False
+
+
+_NULL_IO = _NullIO()
 
 
 class StemSeparationError(RuntimeError):
@@ -369,7 +387,8 @@ def _run_separation_once(
         provider_key = providers[0]
         if _ACTIVE_SEPARATOR is None or _ACTIVE_PROVIDER != provider_key:
             release_separator()
-            sep = _build_separator_instance(tmp_dir, providers)
+            with contextlib.redirect_stdout(_NULL_IO), contextlib.redirect_stderr(_NULL_IO):
+                sep = _build_separator_instance(tmp_dir, providers)
             with _SEPARATOR_LOCK:
                 _ACTIVE_SEPARATOR = sep
                 _ACTIVE_PROVIDER = provider_key
@@ -386,7 +405,9 @@ def _run_separation_once(
             providers,
             _ACTIVE_ACTUAL_DEVICE,
         )
-        raw_outputs = sep.separate(str(orig_wav_path))
+        # Guard against tqdm / print / StreamHandler writing to a closed/deleted PTY (Errno 5 EIO).
+        with contextlib.redirect_stdout(_NULL_IO), contextlib.redirect_stderr(_NULL_IO):
+            raw_outputs = sep.separate(str(orig_wav_path))
         if not raw_outputs:
             raise StemSeparationError("audio-separator returned no output files.")
 

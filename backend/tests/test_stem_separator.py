@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import math
+import sys
 import wave
 from pathlib import Path
 from typing import List
@@ -226,3 +228,56 @@ async def test_exact_clean_voice_is_bit_exact_and_stems_remix_capped(tmp_path: P
     with wave.open(str(stem_dub_only), "rb") as wf:
         dub_only_arr = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).reshape(-1, 2)
     assert np.all(dub_only_arr[expected_int16.size :] == 0)
+
+
+def test_run_separation_once_survives_deleted_pty_eio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _BrokenPTY:
+        def write(self, _s: str) -> int:
+            raise OSError(errno.EIO, "Input/output error")
+
+        def flush(self) -> None:
+            raise OSError(errno.EIO, "Input/output error")
+
+    sig = _sine(220.0, 0.1, 44100, 0.2)
+    stereo = np.stack([sig, sig], axis=1)
+    orig = tmp_path / "orig.wav"
+    write_wav_float32(orig, stereo, 44100)
+    stems_dir = tmp_path / "stems"
+    stems_dir.mkdir()
+
+    class _FakeSep:
+        def __init__(self, output_dir: Path) -> None:
+            self.output_dir = str(output_dir)
+
+        def separate(self, _path: str) -> List[str]:
+            # Mimics tqdm writing to sys.stderr and print writing to sys.stdout
+            sys.stderr.write("50%|#####|\r")
+            sys.stdout.write("separating...\n")
+            v = Path(self.output_dir) / "sample_(Vocals).wav"
+            b = Path(self.output_dir) / "sample_(Instrumental).wav"
+            write_wav_float32(v, stereo, 44100)
+            write_wav_float32(b, stereo * 0.5, 44100)
+            return [str(v), str(b)]
+
+    monkeypatch.setattr(stem_separator, "is_stem_separator_available", lambda: True)
+    monkeypatch.setattr(
+        stem_separator,
+        "_build_separator_instance",
+        lambda out_dir, _providers: _FakeSep(out_dir),
+    )
+    monkeypatch.setattr(sys, "stderr", _BrokenPTY())
+    monkeypatch.setattr(sys, "stdout", _BrokenPTY())
+
+    try:
+        v_dst, b_dst = stem_separator._run_separation_once(
+            orig,
+            stems_dir,
+            stems_dir / "vocals.wav",
+            stems_dir / "background.wav",
+            ["CPUExecutionProvider"],
+        )
+        assert v_dst.is_file() and b_dst.is_file()
+    finally:
+        stem_separator.release_separator()

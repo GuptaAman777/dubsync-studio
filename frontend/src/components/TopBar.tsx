@@ -1,4 +1,4 @@
-import { Activity, Download, Globe, Settings } from "lucide-react";
+import { Activity, Check, FileDown, Globe, Loader2, Settings } from "lucide-react";
 import { UI_LANGUAGES, type UiLang, useI18n } from "../i18n";
 import type { HealthInfo } from "../types";
 import { PixelIcon } from "./PixelIcon";
@@ -7,20 +7,22 @@ import { PixelSelect } from "./PixelSelect";
 interface TopBarProps {
   health: HealthInfo | null;
   activeTtsModel?: string;
-  onOpenExport: () => void;
+  onExportFeedback: () => void;
+  exportingFeedback?: boolean;
+  feedbackExported?: boolean;
   onOpenSettings: () => void;
   onToggleXRay: () => void;
-  canExport: boolean;
   xrayOpen: boolean;
 }
 
 export function TopBar({
   health,
   activeTtsModel,
-  onOpenExport,
+  onExportFeedback,
+  exportingFeedback = false,
+  feedbackExported = false,
   onOpenSettings,
   onToggleXRay,
-  canExport,
   xrayOpen,
 }: TopBarProps) {
   const { lang, setLang, t } = useI18n();
@@ -124,14 +126,26 @@ export function TopBar({
 
           <button
             type="button"
-            onClick={onOpenExport}
-            disabled={!canExport}
-            aria-label={t("top.export")}
-            title={t("top.exportTitle")}
-            className="studio-btn studio-btn-primary h-8 shrink-0 whitespace-nowrap px-3 text-xs disabled:cursor-not-allowed disabled:border-white/[0.09] disabled:bg-[#1C1F38] disabled:text-[#7C80A3]"
+            onClick={onExportFeedback}
+            disabled={exportingFeedback}
+            aria-label={t("top.exportFeedbackTitle")}
+            title={t("top.exportFeedbackTitle")}
+            className={`studio-btn h-8 shrink-0 whitespace-nowrap px-3 text-xs disabled:cursor-wait disabled:opacity-60 ${
+              feedbackExported
+                ? "border border-[#6FD39C]/45 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
+                : "studio-btn-secondary"
+            }`}
           >
-            <Download className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t("top.export")}</span>
+            {exportingFeedback ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFB053]" />
+            ) : feedbackExported ? (
+              <Check className="h-3.5 w-3.5 text-[#6FD39C]" />
+            ) : (
+              <FileDown className="h-3.5 w-3.5 text-[#FFB053]" />
+            )}
+            <span className="hidden sm:inline">
+              {feedbackExported ? t("top.exported") : t("top.export")}
+            </span>
           </button>
 
           <button

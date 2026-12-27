@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Plus, Trash2, Users, X } from "lucide-react";
+import { AlertTriangle, Download, Plus, Trash2, Users, X } from "lucide-react";
 import { formatTimecodeMs } from "./utils/time";
 import { ApiError, api, type SampleVideoInfo, type UploadProgress, type UrlImportProgress } from "./api/client";
 import { useI18n } from "./i18n";
@@ -135,6 +135,9 @@ export default function App() {
   const [csPauseSignal, setCsPauseSignal] = useState(0);
 
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportingFeedback, setExportingFeedback] = useState(false);
+  const [feedbackExported, setFeedbackExported] = useState(false);
+  const feedbackTimerRef = useRef<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [speakerModalOpen, setSpeakerModalOpen] = useState(false);
   const [xrayOpen, setXrayOpen] = useState(false);
@@ -1189,6 +1192,7 @@ export default function App() {
       stemProgTimersRef.current = {};
       stemClearTimersRef.current = {};
       if (stemVolTimerRef.current !== null) window.clearTimeout(stemVolTimerRef.current);
+      if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
     };
   }, []);
 
@@ -1318,18 +1322,46 @@ export default function App() {
     return res.markdown;
   };
 
+  const handleTopExportFeedback = async () => {
+    if (exportingFeedback) return;
+    setExportingFeedback(true);
+    setError(null);
+    try {
+      await handleExportFeedback();
+      setFeedbackExported(true);
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
+        feedbackTimerRef.current = null;
+        setFeedbackExported(false);
+      }, 2500);
+      const link = document.createElement("a");
+      link.href = "/api/feedback/download";
+      link.download = "FEEDBACK.md";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to export feedback.");
+    } finally {
+      setExportingFeedback(false);
+    }
+  };
+
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#101223] text-[#E4E6F2]">
       <TopBar
         health={health}
         activeTtsModel={activeTtsModel}
-        onOpenExport={() => setExportOpen(true)}
+        onExportFeedback={() => void handleTopExportFeedback()}
+        exportingFeedback={exportingFeedback}
+        feedbackExported={feedbackExported}
         onOpenSettings={() => setSettingsOpen(true)}
         onToggleXRay={() => {
           setXrayOpen((v) => !v);
           refreshMeta();
         }}
-        canExport={project?.status === "completed"}
         xrayOpen={xrayOpen}
       />
 
@@ -1579,7 +1611,27 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExportOpen(true)}
+                  aria-label={t("app.downloadVideo")}
+                  title={
+                    project.mix_qa?.export_stale
+                      ? t("app.downloadVideoStaleTitle")
+                      : t("app.downloadVideoTitle")
+                  }
+                  className="studio-btn studio-btn-primary h-8 px-3.5 text-xs font-semibold"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t("app.downloadVideo")}</span>
+                  {project.mix_qa?.export_stale && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-0.5 h-2 w-2 rounded-full bg-[#FFB053] ring-2 ring-[#101223]/60"
+                    />
+                  )}
+                </button>
                 {((project.detected_speakers?.length ?? 0) > 1 || (project.num_speakers ?? 1) > 1) && (
                   <button
                     type="button"

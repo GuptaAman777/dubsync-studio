@@ -5,7 +5,9 @@ export const en = {
   "top.live": "LIVE",
   "top.cache": "Cache",
   "top.export": "Export",
+  "top.exported": "Exported!",
   "top.exportTitle": "Export MP4, WAV & SRT",
+  "top.exportFeedbackTitle": "Export FEEDBACK.md (1-Click)",
   "top.xray": "Beta X-Ray",
   "top.xrayShort": "X-Ray",
   "top.xrayTitle": "Open Beta X-Ray QA Drawer",
@@ -33,6 +35,9 @@ export const en = {
   "app.clearSession": "Clear my session now",
   "app.loadingProject": "Loading project...",
   "app.uploadAnother": "+ Upload another video",
+  "app.downloadVideo": "Download Video",
+  "app.downloadVideoTitle": "Download MP4, WAV & SRT",
+  "app.downloadVideoStaleTitle": "Audio updated — rebuild & download MP4, WAV & SRT",
   "app.deleteVideo": "Delete video",
 
   // DubConfigBar

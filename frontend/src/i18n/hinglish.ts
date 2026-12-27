@@ -8,7 +8,9 @@ export const hinglish: TranslationDict = {
   "top.live": "LIVE",
   "top.cache": "Cache",
   "top.export": "Export",
+  "top.exported": "Exported!",
   "top.exportTitle": "MP4, WAV aur SRT export karo",
+  "top.exportFeedbackTitle": "FEEDBACK.md export karo (1-Click)",
   "top.xray": "Beta X-Ray",
   "top.xrayShort": "X-Ray",
   "top.xrayTitle": "Beta X-Ray QA panel kholo",
@@ -36,6 +38,9 @@ export const hinglish: TranslationDict = {
   "app.clearSession": "Mera session abhi hatao",
   "app.loadingProject": "Video load ho raha hai...",
   "app.uploadAnother": "+ Doosra video upload karo",
+  "app.downloadVideo": "Download Video",
+  "app.downloadVideoTitle": "MP4, WAV aur SRT download karo",
+  "app.downloadVideoStaleTitle": "Audio update hua hai — rebuild karke MP4, WAV aur SRT download karo",
   "app.deleteVideo": "Video delete karo",
 
   // DubConfigBar
