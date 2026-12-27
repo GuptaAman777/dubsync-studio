@@ -4,13 +4,15 @@
 
 **Live Demo (Hosted Live Key · Isolated Private Sessions):** https://dubsync-studio-production.up.railway.app
 
-## Demo Video (Checkpoint 2)
+## Demo Videos (3-Step Walkthrough · English)
 
-**1m 48s Product Walkthrough · Hindi narration with `bulbul:v4-pro` (`sunny_hi_reels`)**
+**1280×720 · 60 fps H.264/AAC · English narration with `bulbul:v4-pro` (`aparna_en_companion`, `en-IN`)**
 
-[![Watch DubSync Studio Checkpoint 2 Demo](docs/screenshots/02-studio-workspace.png)](docs/demo/dubsync-studio-cp2-demo.mp4)
-
-- [▶️ Watch / Download `docs/demo/dubsync-studio-cp2-demo.mp4` (1920×1080 H.264/AAC, 11.3 MB)](docs/demo/dubsync-studio-cp2-demo.mp4)
+| Step | Preview | Video |
+| --- | --- | --- |
+| **1 · Upload your clip** | [![Step 1 — Upload your clip](backend/static/demos/step1_poster.jpg)](docs/demo/step1-upload-en.mp4) | [▶️ Watch / Download `step1-upload-en.mp4` (19.5s, 3.0 MB)](docs/demo/step1-upload-en.mp4) |
+| **2 · Fix just 1 line** | [![Step 2 — Fix just 1 line](backend/static/demos/step2_poster.jpg)](docs/demo/step2-fix-line-en.mp4) | [▶️ Watch / Download `step2-fix-line-en.mp4` (19.5s, 3.4 MB)](docs/demo/step2-fix-line-en.mp4) |
+| **3 · Compare & export** | [![Step 3 — Compare & export](backend/static/demos/step3_poster.jpg)](docs/demo/step3-compare-export-en.mp4) | [▶️ Watch / Download `step3-compare-export-en.mp4` (19.5s, 3.1 MB)](docs/demo/step3-compare-export-en.mp4) |
 
 - Pre-configured server-side `SARVAM_API_KEY` (never exposed to the browser) with a `100`-call session cap, **`Max 50 MB · Max 120s`**, optional BYOK override, and automatic session wipe on close.
 - **1-click `Try Sample Video`** bundled right on the home screen (`Andrew Bond — Sample Test Reel`, `73.7s`, `13.5 MB`) — test immediately without uploading anything, or switch to **`DRY RUN`** in Settings for `0` credits.
