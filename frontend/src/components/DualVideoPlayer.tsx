@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Headphones, Pause, Play, Subtitles, Volume2, VolumeX } from "lucide-react";
+import { Headphones, Maximize2, Minimize2, Pause, Play, Subtitles, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../i18n";
+import { formatTimecodeMs } from "../utils/time";
 import type { Project, Segment } from "../types";
 
 type TrackMode = "original" | "dubbed" | "both";
@@ -34,6 +35,7 @@ export function DualVideoPlayer({
   activeSegment,
 }: DualVideoPlayerProps) {
   const { t } = useI18n();
+  const playerBoxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const dubAudioRef = useRef<HTMLAudioElement>(null);
   const graphRef = useRef<AudioGraph | null>(null);
@@ -43,10 +45,15 @@ export function DualVideoPlayer({
   const [dubVol, setDubVol] = useState(1.0);
   const [panMode, setPanMode] = useState<PanMode>("center");
   const [playing, setPlaying] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSubs, setShowSubs] = useState(true);
   const [curMs, setCurMs] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
-  const wasPlayingBeforeReloadRef = useRef(false);
+  const [audioCtxBlocked, setAudioCtxBlocked] = useState(false);
+  const reloadTokenRef = useRef(0);
+  const reloadInFlightRef = useRef(false);
+  const playInFlightRef = useRef(false);
+  const retryCleanupRef = useRef<(() => void) | null>(null);
 
   const uniqueModels = Array.from(
     new Set(
@@ -64,11 +71,24 @@ export function DualVideoPlayer({
   const dubModelTitle =
     uniqueModels.length > 1 ? `Models used: ${uniqueModels.join(", ")}` : `Dubbed with ${dubModelLabel}`;
 
-  // Use pure dub-only stem when available so zero original audio leaks in Dubbed / Side-by-Side
-  const dubTrackBase = project.dub_only_audio_url || project.dubbed_audio_url;
-  const segSig = project.segments.map((s) => (s.beta_cache_key || "").slice(0, 8)).join("");
+  // Use pure dub-only stem only in untouched Exact Clean Voice mode (no stems, no mastering).
+  const useMixedMaster = Boolean(
+    project.mix_qa?.preserve_background_stems ||
+      project.mix_qa?.bed_source === "ai_stems" ||
+      project.mix_qa?.advanced_filters ||
+      (project.mix_qa?.eq_match_strength ?? 0) > 0 ||
+      (project.original_duck_volume ?? 0) > 0.001 ||
+      project.mix_qa?.vocal_suppress_bed
+  );
+  const dubTrackBase = useMixedMaster
+    ? project.dubbed_audio_url || project.dub_only_audio_url
+    : project.dub_only_audio_url || project.dubbed_audio_url;
+  const segSig = project.segments.map((s) => `${s.beta_cache_key || ""}:${s.dub_text.length}`).join("|");
   const mixSig = [
+    project.mix_qa?.revision ?? "",
     project.mix_qa?.advanced_filters ? 1 : 0,
+    project.mix_qa?.preserve_background_stems ? 1 : 0,
+    project.mix_qa?.bed_source ?? "",
     project.mix_qa?.eq_match_strength ?? "",
     project.mix_qa?.vocal_suppress_bed ? 1 : 0,
     project.mix_qa?.dynamic_ducking ? 1 : 0,
@@ -76,36 +96,144 @@ export function DualVideoPlayer({
     project.mix_qa?.loudness_gain_db ?? "",
     project.mix_qa?.master_rms_dbfs ?? "",
     project.mix_qa?.master_peak_dbfs ?? "",
+    project.mix_qa?.max_shift_ms ?? "",
+    project.mix_qa?.overflow_segments ?? "",
   ].join("-");
+  const fullSig = `${mixSig}_${segSig}`;
+  let sigHash = 0x811c9dc5;
+  for (let i = 0; i < fullSig.length; i++) {
+    sigHash ^= fullSig.charCodeAt(i);
+    sigHash = Math.imul(sigHash, 0x01000193);
+  }
   const dubTrackSrc = dubTrackBase
-    ? `${dubTrackBase}?${new URLSearchParams({ v: `${mixSig}_${segSig}`.slice(0, 120) }).toString()}`
+    ? `${dubTrackBase}?v=${(sigHash >>> 0).toString(16)}_${fullSig.length}`
     : null;
 
-  // Preserve exact playback time & play/pause state across live Tone/Mix changes & 1-line re-dubs
+  const resumeAudioGraphIfNeeded = useCallback(async () => {
+    const ctx = graphRef.current?.ctx;
+    if (!ctx) return;
+    if (ctx.state === "suspended" || (ctx.state as string) === "interrupted") {
+      try {
+        await ctx.resume();
+        setAudioCtxBlocked(ctx.state !== "running");
+      } catch {
+        setAudioCtxBlocked(true);
+      }
+    } else {
+      setAudioCtxBlocked(false);
+    }
+  }, []);
+
+  const crossOriginMode = (() => {
+    try {
+      const target = dubTrackBase || project.video_url;
+      if (!target) return "anonymous" as const;
+      const origin = new URL(target, window.location.href).origin;
+      return origin === window.location.origin ? ("anonymous" as const) : ("use-credentials" as const);
+    } catch {
+      return "anonymous" as const;
+    }
+  })();
+
+  const syncDubToVideo = useCallback(
+    async (wantPlay: boolean, expectedToken = reloadTokenRef.current) => {
+      const a = dubAudioRef.current;
+      const v = videoRef.current;
+      if (!a || !v || !dubTrackSrc) return;
+      if (expectedToken !== reloadTokenRef.current) return;
+
+      if (!wantPlay) {
+        if (!a.paused) a.pause();
+        return;
+      }
+
+      if (reloadInFlightRef.current || a.readyState < 2) return;
+      if (!a.paused || playInFlightRef.current) return;
+
+      playInFlightRef.current = true;
+      try {
+        await resumeAudioGraphIfNeeded();
+        if (expectedToken !== reloadTokenRef.current || v.paused || v.ended) return;
+
+        if (!a.seeking && Math.abs(a.currentTime - v.currentTime) > 0.05) {
+          try {
+            a.currentTime = v.currentTime;
+          } catch {
+            // ignore transient seek before ready
+          }
+        }
+
+        a.playbackRate = v.playbackRate;
+        await a.play();
+        if (expectedToken === reloadTokenRef.current) {
+          setMediaError(null);
+        }
+      } catch (err: unknown) {
+        const name = err instanceof Error ? err.name : "error";
+        const superseded = expectedToken !== reloadTokenRef.current || v.paused;
+        if (name === "AbortError" && superseded) return;
+        setMediaError(
+          name === "NotAllowedError"
+            ? "Browser blocked dubbed audio autoplay. Click Retry Audio."
+            : `Dubbed audio failed to play (${name}).`
+        );
+      } finally {
+        playInFlightRef.current = false;
+      }
+    },
+    [dubTrackSrc, resumeAudioGraphIfNeeded]
+  );
+
+  // Imperative reload with generation token fixes stale readyState >= 1 race across live mixes/re-dubs
   useEffect(() => {
     const a = dubAudioRef.current;
     const v = videoRef.current;
-    if (!a || !v || !dubTrackSrc) return;
-    const targetTime = v.currentTime;
-    const shouldPlay = !v.paused;
-    wasPlayingBeforeReloadRef.current = shouldPlay;
-    const syncAndResume = () => {
+    if (!a || !v) return;
+
+    const token = ++reloadTokenRef.current;
+    setMediaError(null);
+
+    if (!dubTrackSrc) {
+      reloadInFlightRef.current = false;
+      a.pause();
+      a.removeAttribute("src");
+      a.load();
+      return;
+    }
+
+    reloadInFlightRef.current = true;
+    a.pause();
+    a.crossOrigin = crossOriginMode;
+    a.src = dubTrackSrc;
+    a.load(); // Synchronously resets readyState to 0
+
+    const onCanPlay = () => {
+      if (token !== reloadTokenRef.current) return;
+      reloadInFlightRef.current = false;
       try {
-        a.currentTime = targetTime;
+        a.currentTime = v.currentTime;
       } catch {
         // ignore seek before ready
       }
-      if (shouldPlay) {
-        a.play().catch(() => {});
+      if (!v.paused && !v.ended) {
+        void syncDubToVideo(true, token);
       }
     };
-    if (a.readyState >= 1) {
-      syncAndResume();
-      return;
-    }
-    a.addEventListener("loadedmetadata", syncAndResume, { once: true });
-    return () => a.removeEventListener("loadedmetadata", syncAndResume);
-  }, [dubTrackSrc]);
+
+    const onMediaError = () => {
+      if (token !== reloadTokenRef.current) return;
+      reloadInFlightRef.current = false;
+      const code = a.error?.code;
+      setMediaError(`Dubbed audio track failed to load (media error ${code ?? "unknown"}).`);
+    };
+
+    a.addEventListener("canplay", onCanPlay, { once: true });
+    a.addEventListener("error", onMediaError, { once: true });
+    return () => {
+      a.removeEventListener("canplay", onCanPlay);
+      a.removeEventListener("error", onMediaError);
+    };
+  }, [dubTrackSrc, syncDubToVideo]);
 
   // Lazily create Web Audio stereo panning graph only when needed (L/R split)
   const ensureAudioGraph = useCallback((): AudioGraph | null => {
@@ -116,6 +244,13 @@ export function DualVideoPlayer({
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx();
+      ctx.onstatechange = () => {
+        if (ctx.state === "running") {
+          setAudioCtxBlocked(false);
+        } else if (ctx.state === "suspended" || (ctx.state as string) === "interrupted") {
+          setAudioCtxBlocked(true);
+        }
+      };
       const origSrc = ctx.createMediaElementSource(v);
       const dubSrc = ctx.createMediaElementSource(a);
       const origGain = ctx.createGain();
@@ -134,9 +269,11 @@ export function DualVideoPlayer({
     }
   }, []);
 
-  // Close Web Audio context on unmount
+  // Close Web Audio context and cleanup any pending retry listeners on unmount
   useEffect(() => {
     return () => {
+      retryCleanupRef.current?.();
+      retryCleanupRef.current = null;
       const g = graphRef.current;
       graphRef.current = null;
       if (g) {
@@ -150,7 +287,14 @@ export function DualVideoPlayer({
     if (seekMs === null) return;
     const sec = seekMs / 1000;
     if (videoRef.current) videoRef.current.currentTime = sec;
-    if (dubAudioRef.current) dubAudioRef.current.currentTime = sec;
+    const a = dubAudioRef.current;
+    if (a && a.readyState >= 1 && !reloadInFlightRef.current) {
+      try {
+        a.currentTime = sec;
+      } catch {
+        // ignore seek before ready
+      }
+    }
     setCurMs(seekMs);
     onSeekHandled();
   }, [seekMs, onSeekHandled]);
@@ -193,17 +337,18 @@ export function DualVideoPlayer({
       graphRef.current || (trackMode === "both" && panMode !== "center" ? ensureAudioGraph() : null);
 
     if (graph) {
-      // Let Web Audio GainNodes handle all volume/muting cleanly while keeping elements unmuted
-      v.muted = wantOrig === 0;
-      a.muted = wantDub === 0;
+      // Keep HTML elements unmuted at unity gain so browsers don't stall Web Audio source nodes
+      v.muted = false;
+      a.muted = false;
       v.volume = 1.0;
       a.volume = 1.0;
-      graph.origGain.gain.value = wantOrig;
-      graph.dubGain.gain.value = wantDub;
-      graph.origPan.pan.value = wantOrigPan;
-      graph.dubPan.pan.value = wantDubPan;
-      if (graph.ctx.state === "suspended" && playing) {
-        graph.ctx.resume().catch(() => {});
+      const now = graph.ctx.currentTime;
+      graph.origGain.gain.setTargetAtTime(wantOrig, now, 0.015);
+      graph.dubGain.gain.setTargetAtTime(wantDub, now, 0.015);
+      graph.origPan.pan.setTargetAtTime(wantOrigPan, now, 0.015);
+      graph.dubPan.pan.setTargetAtTime(wantDubPan, now, 0.015);
+      if (playing) {
+        void resumeAudioGraphIfNeeded();
       }
     } else {
       v.muted = wantOrig === 0;
@@ -211,34 +356,62 @@ export function DualVideoPlayer({
       a.muted = wantDub === 0;
       a.volume = wantDub;
     }
-  }, [trackMode, origVol, dubVol, panMode, ensureAudioGraph, playing]);
+  }, [trackMode, origVol, dubVol, panMode, ensureAudioGraph, playing, resumeAudioGraphIfNeeded]);
 
   const togglePlay = async () => {
     const v = videoRef.current;
-    const a = dubAudioRef.current;
     if (!v) return;
     setMediaError(null);
     if (v.paused) {
       onPlaybackStart();
-      if (graphRef.current?.ctx.state === "suspended") {
-        await graphRef.current.ctx.resume().catch(() => {});
-      }
+      await resumeAudioGraphIfNeeded();
       try {
-        await v.play();
-        if (a) {
-          a.currentTime = v.currentTime;
-          a.play().catch(() => {});
+        await v.play(); // Triggers <video onPlay>, which invokes syncDubToVideo(true) once
+      } catch (err: unknown) {
+        const name = err instanceof Error ? err.name : "error";
+        if (name !== "AbortError") {
+          setPlaying(false);
+          setMediaError(`Could not start playback (${name}). Click Retry Audio or Play again.`);
         }
-        setPlaying(true);
-      } catch {
-        a?.pause();
-        setPlaying(false);
-        setMediaError("Could not start playback. Click Play again or reload the clip.");
       }
     } else {
-      v.pause();
-      a?.pause();
-      setPlaying(false);
+      v.pause(); // Triggers <video onPause>, which pauses dubAudioRef
+    }
+  };
+
+  const retryDubAudio = async () => {
+    const a = dubAudioRef.current;
+    const v = videoRef.current;
+    if (!a || !v || !dubTrackSrc) return;
+    setMediaError(null);
+    await resumeAudioGraphIfNeeded();
+    if (a.error || a.readyState < 2) {
+      retryCleanupRef.current?.();
+      const token = ++reloadTokenRef.current;
+      reloadInFlightRef.current = true;
+      a.crossOrigin = crossOriginMode;
+      a.src = `${dubTrackSrc}&retry=${Date.now()}`;
+      a.load();
+      const onRetryCanPlay = () => {
+        if (token !== reloadTokenRef.current) return;
+        reloadInFlightRef.current = false;
+        retryCleanupRef.current = null;
+        void syncDubToVideo(!v.paused, token);
+      };
+      const onRetryError = () => {
+        if (token !== reloadTokenRef.current) return;
+        reloadInFlightRef.current = false;
+        retryCleanupRef.current = null;
+        setMediaError("Dubbed audio track still failed to load.");
+      };
+      a.addEventListener("canplay", onRetryCanPlay, { once: true });
+      a.addEventListener("error", onRetryError, { once: true });
+      retryCleanupRef.current = () => {
+        a.removeEventListener("canplay", onRetryCanPlay);
+        a.removeEventListener("error", onRetryError);
+      };
+    } else {
+      await syncDubToVideo(!v.paused);
     }
   };
 
@@ -249,8 +422,19 @@ export function DualVideoPlayer({
     const ms = Math.round(v.currentTime * 1000);
     setCurMs(ms);
     onTimeUpdateMs(ms);
-    if (a && !v.paused && Math.abs(a.currentTime - v.currentTime) > 0.12) {
-      a.currentTime = v.currentTime;
+    if (!a || v.paused || reloadInFlightRef.current || a.seeking || a.readyState < 2) {
+      return;
+    }
+    if (a.paused && !playInFlightRef.current && !mediaError) {
+      void syncDubToVideo(true);
+      return;
+    }
+    if (Math.abs(a.currentTime - v.currentTime) > 0.12) {
+      try {
+        a.currentTime = v.currentTime;
+      } catch {
+        // ignore transient seek
+      }
     }
   };
 
@@ -259,13 +443,6 @@ export function DualVideoPlayer({
       ? activeSegment.source_text
       : activeSegment.dub_text
     : "";
-
-  const fmtTime = (ms: number) => {
-    const s = Math.floor(ms / 1000);
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
-    return `${m}:${String(rem).padStart(2, "0")}`;
-  };
 
   const handlePanClick = (mode: PanMode) => {
     setPanMode(mode);
@@ -277,47 +454,83 @@ export function DualVideoPlayer({
     }
   };
 
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(document.fullscreenElement === playerBoxRef.current);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    const box = playerBoxRef.current;
+    if (!box) return;
+    try {
+      if (document.fullscreenElement === box) await document.exitFullscreen();
+      else await box.requestFullscreen();
+    } catch {
+      const v = videoRef.current;
+      if (v && v.requestFullscreen) void v.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
   return (
-    <div className="pixel-card w-full min-w-0 max-w-full overflow-hidden">
+    <div
+      ref={playerBoxRef}
+      className={`studio-card flex w-full min-w-0 max-w-full flex-col overflow-hidden ${
+        isFullscreen ? "h-screen w-screen rounded-none border-0 bg-[#101223]" : ""
+      }`}
+    >
       {/* Audio Track Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-2.5 py-2 sm:px-3.5 sm:py-2.5">
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-[8px] border border-[#2A2D55] bg-[#0E0F26] p-1 sm:rounded-full">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
+        <div
+          role="group"
+          aria-label="Audio track selection"
+          className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-[#101223] p-0.5 ring-1 ring-white/[0.08]"
+        >
           <button
             type="button"
             aria-pressed={trackMode === "original"}
             onClick={() => setTrackMode("original")}
-            className={`rounded-full px-2 py-1 text-[10.5px] font-semibold transition sm:px-3 sm:text-xs ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "original"
-                ? "bg-[#8196F8] text-[#131313]"
-                : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                : "text-[#7C80A3] hover:text-[#B8BCD4]"
             }`}
           >
-            {t("player.original")}
+            {trackMode === "original" && (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#8196F8]" />
+            )}
+            <span>{t("player.original")}</span>
           </button>
           <button
             type="button"
             aria-pressed={trackMode === "dubbed"}
             onClick={() => setTrackMode("dubbed")}
             title={dubModelTitle}
-            className={`max-w-full truncate rounded-full px-2 py-1 text-[10.5px] font-bold transition sm:px-3 sm:text-xs ${
+            className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "dubbed"
-                ? "bg-[#E96C2F] text-[#131313]"
-                : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                : "text-[#7C80A3] hover:text-[#B8BCD4]"
             }`}
           >
-            {t("player.dubbed", { model: dubModelLabel })}
+            {trackMode === "dubbed" && (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E96C2F]" />
+            )}
+            <span className="truncate">{t("player.dubbed", { model: dubModelLabel })}</span>
           </button>
           <button
             type="button"
             aria-pressed={trackMode === "both"}
             onClick={() => setTrackMode("both")}
-            className={`rounded-full px-2 py-1 text-[10.5px] font-semibold transition sm:px-3 sm:text-xs ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "both"
-                ? "bg-[#F1F1F7] text-[#131313]"
-                : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                : "text-[#7C80A3] hover:text-[#B8BCD4]"
             }`}
           >
-            {t("player.sideBySide")}
+            {trackMode === "both" && (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FFB053]" />
+            )}
+            <span>{t("player.sideBySide")}</span>
           </button>
         </div>
 
@@ -325,65 +538,111 @@ export function DualVideoPlayer({
           type="button"
           aria-pressed={showSubs}
           onClick={() => setShowSubs((s) => !s)}
-          className={`flex shrink-0 items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ${
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
             showSubs
-              ? "border-[#FFB053] bg-[#3A2A12] text-[#FFB053]"
-              : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:text-[#F1F1F7]"
+              ? "border-white/[0.11] bg-[#1C1F38] text-[#E4E6F2]"
+              : "border-white/[0.08] bg-transparent text-[#7C80A3] hover:bg-[#1C1F38]/70 hover:text-[#E4E6F2]"
           }`}
         >
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+              showSubs ? "bg-[#FFB053]" : "bg-[#7C80A3]/45"
+            }`}
+          />
           <Subtitles className="h-3.5 w-3.5" />
           {t("player.liveSubs")}
         </button>
       </div>
 
       {/* Video Stage */}
-      <div className="relative aspect-video bg-[#080917]" onClick={togglePlay}>
+      <div
+        className={`relative flex w-full items-center justify-center bg-[#101223] ${
+          isFullscreen ? "min-h-0 flex-1" : "aspect-video max-h-[50vh]"
+        }`}
+        onClick={togglePlay}
+        onDoubleClick={() => void toggleFullscreen()}
+      >
         <video
           ref={videoRef}
           src={project.video_url}
-          crossOrigin="anonymous"
-          className="h-full w-full cursor-pointer object-contain"
+          crossOrigin={crossOriginMode}
+          className="h-full w-full cursor-pointer object-contain [transform:translateZ(0)]"
           onTimeUpdate={handleTimeUpdate}
           onPlay={() => {
             onPlaybackStart();
-            if (graphRef.current?.ctx.state === "suspended") {
-              graphRef.current.ctx.resume().catch(() => {});
-            }
-            if (dubAudioRef.current && videoRef.current) {
-              dubAudioRef.current.currentTime = videoRef.current.currentTime;
-              dubAudioRef.current.play().catch(() => {});
-            }
             setPlaying(true);
+            void syncDubToVideo(true);
           }}
           onPause={() => {
-            dubAudioRef.current?.pause();
             setPlaying(false);
+            void syncDubToVideo(false);
+          }}
+          onWaiting={() => void syncDubToVideo(false)}
+          onPlaying={() => void syncDubToVideo(true)}
+          onSeeked={() => {
+            const a = dubAudioRef.current;
+            const v = videoRef.current;
+            if (a && v && a.readyState >= 1 && !reloadInFlightRef.current) {
+              try {
+                a.currentTime = v.currentTime;
+              } catch {
+                // ignore seek before ready
+              }
+            }
+          }}
+          onRateChange={() => {
+            if (dubAudioRef.current && videoRef.current) {
+              dubAudioRef.current.playbackRate = videoRef.current.playbackRate;
+            }
           }}
           onEnded={() => {
-            dubAudioRef.current?.pause();
+            void syncDubToVideo(false);
             setPlaying(false);
           }}
           onError={() => setMediaError("Video stream failed to load.")}
         />
-        {dubTrackSrc && (
-          <audio
-            ref={dubAudioRef}
-            src={dubTrackSrc}
-            crossOrigin="anonymous"
-            preload="auto"
-            onError={() => setMediaError("Dubbed audio track failed to load.")}
-          />
-        )}
-        {mediaError && (
-          <div className="absolute inset-x-3 top-3 rounded-[4px] border-2 border-[#FF8A80] bg-[#2D1622]/95 px-3 py-1.5 text-center text-xs text-[#FF8A80]">
-            {mediaError}
+        <audio
+          ref={dubAudioRef}
+          crossOrigin={crossOriginMode}
+          preload="auto"
+          onWaiting={() => {
+            const v = videoRef.current;
+            if (v && !v.paused && !reloadInFlightRef.current) {
+              v.pause();
+            }
+          }}
+          onStalled={() => {
+            const v = videoRef.current;
+            if (v && !v.paused && !reloadInFlightRef.current) {
+              v.pause();
+            }
+          }}
+          onEnded={() => {
+            const a = dubAudioRef.current;
+            if (a && !a.paused) a.pause();
+          }}
+        />
+        {(mediaError || audioCtxBlocked) && (
+          <div
+            role="alert"
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-x-3 top-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FFB053]/35 bg-[#16182D]/95 px-3 py-2 text-xs text-[#FFE0B5] shadow-lg"
+          >
+            <span>{mediaError || "Browser suspended audio output. Click to resume sound."}</span>
+            <button
+              type="button"
+              onClick={() => void retryDubAudio()}
+              className="shrink-0 rounded-md bg-[#FFB053] px-2.5 py-1 text-[11px] font-semibold text-[#101223] transition hover:brightness-105"
+            >
+              Retry Audio
+            </button>
           </div>
         )}
 
         {/* Live Subtitle Overlay */}
         {showSubs && subText && (
-          <div className="pointer-events-none absolute inset-x-4 bottom-5 flex justify-center">
-            <div className="max-w-[90%] rounded-[6px] border-2 border-[#F1F1F7] bg-[#0E0F26]/90 px-4 py-2 text-center text-sm font-medium text-[#F1F1F7] shadow-[3px_3px_0_#131313]">
+          <div className="pointer-events-none absolute inset-x-4 bottom-3.5 flex justify-center">
+            <div className="max-w-[90%] rounded-lg border border-white/[0.10] bg-[#101223]/[0.92] px-4 py-2 text-center text-sm font-medium leading-relaxed text-[#E4E6F2] shadow-lg">
               {subText}
             </div>
           </div>
@@ -391,17 +650,21 @@ export function DualVideoPlayer({
       </div>
 
       {/* Transport Bar */}
-      <div className="flex items-center gap-3 border-t-2 border-[#2A2D55] bg-[#181A3A] px-4 py-2.5">
+      <div className="flex items-center gap-3 border-t border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
         <button
           type="button"
           onClick={togglePlay}
           aria-label={playing ? "Pause video" : "Play video"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#F1F1F7] bg-[#22255A] text-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] transition hover:bg-[#E96C2F] hover:text-[#131313]"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E4E6F2]/[0.90] text-[#101223] transition hover:bg-[#E4E6F2]"
         >
-          {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
         </button>
 
-        <span className="font-pixel w-12 tabular-nums text-[11px] text-[#A6A9C8]">{fmtTime(curMs)}</span>
+        <div className="font-mono-num shrink-0 text-xs">
+          <span className="text-[#E4E6F2]">{formatTimecodeMs(curMs, true)}</span>
+          <span className="mx-1 text-[#7C80A3]/50">/</span>
+          <span className="text-[#7C80A3]">{formatTimecodeMs(project.duration_ms, true)}</span>
+        </div>
 
         <input
           type="range"
@@ -413,16 +676,22 @@ export function DualVideoPlayer({
             const ms = Number(e.target.value);
             const sec = ms / 1000;
             if (videoRef.current) videoRef.current.currentTime = sec;
-            if (dubAudioRef.current) dubAudioRef.current.currentTime = sec;
+            const a = dubAudioRef.current;
+            if (a && a.readyState >= 1 && !reloadInFlightRef.current) {
+              try {
+                a.currentTime = sec;
+              } catch {
+                // ignore seek before ready
+              }
+            }
             setCurMs(ms);
             onTimeUpdateMs(ms);
           }}
           className="studio-range flex-1"
+          style={{
+            background: `linear-gradient(to right, #e96c2f ${Math.min(100, Math.max(0, (curMs / Math.max(1, project.duration_ms)) * 100))}%, rgba(180,183,214,0.18) ${Math.min(100, Math.max(0, (curMs / Math.max(1, project.duration_ms)) * 100))}%)`,
+          }}
         />
-
-        <span className="font-pixel w-12 text-right tabular-nums text-[11px] text-[#A6A9C8]">
-          {fmtTime(project.duration_ms)}
-        </span>
 
         {trackMode === "original" ? (
           <Volume2 className="h-4 w-4 shrink-0 text-[#8196F8]" />
@@ -431,12 +700,22 @@ export function DualVideoPlayer({
         ) : (
           <Headphones className="h-4 w-4 shrink-0 text-[#FFB053]" />
         )}
+
+        <button
+          type="button"
+          onClick={() => void toggleFullscreen()}
+          title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+          aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#B8BCD4] transition hover:bg-white/[0.06] hover:text-white"
+        >
+          {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
       </div>
 
       {/* Animated Side-by-Side Audio Mixer & L/R Stereo Split */}
       <div className="accordion-grid" data-open={trackMode === "both" ? "true" : "false"}>
         <div className="accordion-inner">
-          <div className="space-y-3 border-t-2 border-[#2A2D55] bg-[#131533] px-4 py-3">
+          <div className="space-y-3 border-t border-white/[0.08] bg-[#121428] px-3.5 py-3">
             <div className="grid gap-3 sm:grid-cols-2">
               {/* Original Volume */}
               <label className="flex flex-col gap-1.5 text-[11px]">
@@ -445,7 +724,7 @@ export function DualVideoPlayer({
                     {origVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                     {t("player.origVol")}
                   </span>
-                  <span className="font-mono font-bold tabular-nums text-[#F1F1F7]">
+                  <span className="font-mono-num font-semibold text-[#E4E6F2]">
                     {Math.round(origVol * 100)}%
                   </span>
                 </span>
@@ -467,7 +746,7 @@ export function DualVideoPlayer({
                     {dubVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                     {t("player.dubVol")}
                   </span>
-                  <span className="font-mono font-bold tabular-nums text-[#F1F1F7]">
+                  <span className="font-mono-num font-semibold text-[#E4E6F2]">
                     {Math.round(dubVol * 100)}%
                   </span>
                 </span>
@@ -484,8 +763,8 @@ export function DualVideoPlayer({
             </div>
 
             {/* L / R Stereo Split Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#2A2D55] pt-2.5">
-              <span className="flex items-center gap-1.5 font-pixel text-[9px] uppercase text-[#FFB053]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.09] pt-2.5">
+              <span className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold uppercase tracking-wide text-[#FFB053]">
                 <Headphones className="h-3.5 w-3.5" />
                 {t("player.stereoSplit")}
               </span>
@@ -501,8 +780,8 @@ export function DualVideoPlayer({
                     onClick={() => handlePanClick(opt.id)}
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                       panMode === opt.id
-                        ? "border-[#131313] bg-[#FFB053] text-[#131313]"
-                        : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                        ? "border-[#FFB053]/50 bg-[#FFB053]/[0.15] text-[#FFB053]"
+                        : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
                     }`}
                   >
                     {opt.label}

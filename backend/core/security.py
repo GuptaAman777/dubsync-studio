@@ -192,6 +192,7 @@ async def upsert_user_session(
     sarvam_llm_timeout_sec: Optional[float] = None,
     tts_max_concurrency: Optional[int] = None,
     enable_pro_streaming: Optional[bool] = None,
+    stem_device: Optional[str] = None,
     cap_unlocked: Optional[bool] = None,
 ) -> Dict[str, Any]:
     existing = await get_user_session_row(db_path, owner_id) or {}
@@ -230,6 +231,7 @@ async def upsert_user_session(
     next_llm_to = float(existing.get("sarvam_llm_timeout_sec") or settings.sarvam_llm_timeout_sec) if sarvam_llm_timeout_sec is None else float(sarvam_llm_timeout_sec)
     next_conc = int(existing.get("tts_max_concurrency") or settings.tts_max_concurrency) if tts_max_concurrency is None else int(tts_max_concurrency)
     next_stream = bool(existing.get("enable_pro_streaming", 0)) if enable_pro_streaming is None else bool(enable_pro_streaming)
+    next_stem_dev = stem_device if stem_device in ("gpu", "cpu") else (existing.get("stem_device") or settings.stem_device or "")
     now = datetime.now(timezone.utc).isoformat()
 
     async with open_db(db_path) as db:
@@ -240,8 +242,8 @@ async def upsert_user_session(
                 sarvam_stt_model, sarvam_translate_model, sarvam_emotion_engine,
                 sarvam_llm_model, sarvam_tts_baseline_model, enabled_tts_models,
                 sarvam_tts_timeout_sec, sarvam_stt_timeout_sec, sarvam_llm_timeout_sec,
-                tts_max_concurrency, enable_pro_streaming, cap_unlocked, last_seen_at, ended_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                tts_max_concurrency, enable_pro_streaming, stem_device, cap_unlocked, last_seen_at, ended_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(owner_id) DO UPDATE SET
                 encrypted_api_key=excluded.encrypted_api_key,
                 api_key_hint=excluded.api_key_hint,
@@ -258,6 +260,7 @@ async def upsert_user_session(
                 sarvam_llm_timeout_sec=excluded.sarvam_llm_timeout_sec,
                 tts_max_concurrency=excluded.tts_max_concurrency,
                 enable_pro_streaming=excluded.enable_pro_streaming,
+                stem_device=excluded.stem_device,
                 cap_unlocked=excluded.cap_unlocked,
                 last_seen_at=excluded.last_seen_at,
                 ended_at=NULL,
@@ -280,6 +283,7 @@ async def upsert_user_session(
                 next_llm_to,
                 next_conc,
                 1 if next_stream else 0,
+                next_stem_dev,
                 1 if next_cap_unlocked else 0,
                 now,
                 now,
@@ -331,6 +335,7 @@ async def resolve_effective_settings(base: Settings, owner_id: str) -> Settings:
                 "sarvam_llm_timeout_sec": float((row or {}).get("sarvam_llm_timeout_sec") or base.sarvam_llm_timeout_sec),
                 "tts_max_concurrency": int((row or {}).get("tts_max_concurrency") or base.tts_max_concurrency),
                 "enable_pro_streaming": bool((row or {}).get("enable_pro_streaming", 0)),
+                "stem_device": (row or {}).get("stem_device") or base.stem_device,
             }
         )
 

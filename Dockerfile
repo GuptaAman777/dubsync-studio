@@ -18,8 +18,10 @@ RUN apt-get update && \
     useradd -m -u 10001 dubsync
 
 WORKDIR /app
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+ARG INSTALL_ML_STEMS=false
+COPY requirements.txt requirements-ml.txt ./
+RUN pip install --no-cache-dir -r requirements.txt && \
+    if [ "$INSTALL_ML_STEMS" = "true" ]; then pip install --no-cache-dir -r requirements-ml.txt; fi
 
 COPY --chown=dubsync:dubsync backend/ ./backend/
 COPY --chown=dubsync:dubsync docs/ ./docs/

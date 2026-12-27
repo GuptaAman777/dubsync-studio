@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Globe2, Loader2, RefreshCw } from "lucide-react";
+import { ChevronRight, Cpu, Globe2, Loader2, Music2, RefreshCw, Users } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { ConfigCatalog, SpeakerOption, VoiceModel } from "../types";
-import { PixelIcon } from "./PixelIcon";
 import { PixelSelect, type PixelSelectBadge, type PixelSelectOption } from "./PixelSelect";
 
 type GenderFilter = "all" | "Male" | "Female";
@@ -13,6 +12,18 @@ interface DubConfigBarProps {
   dubStyle: string;
   speakerId: string;
   ttsModel: string;
+  numSpeakers?: number;
+  onNumSpeakersChange?: (n: number) => void;
+  projectStatus?: string;
+  detectedSpeakersCount?: number;
+  onOpenSpeakers?: () => void;
+  preserveStems?: boolean;
+  onPreserveStemsChange?: (next: boolean) => void;
+  activeStemDevice?: "gpu" | "cpu";
+  stemBusyPct?: number | null;
+  stemVolume?: number;
+  onStemVolumeChange?: (val: number) => void;
+  onOpenSettings?: () => void;
   onTargetLangChange: (val: string) => void;
   onDubStyleChange: (val: string) => void;
   onVoiceChange: (speakerId: string, ttsModel: string) => void;
@@ -94,6 +105,18 @@ export function DubConfigBar({
   dubStyle,
   speakerId,
   ttsModel,
+  numSpeakers = 1,
+  onNumSpeakersChange,
+  projectStatus,
+  detectedSpeakersCount = 0,
+  onOpenSpeakers,
+  preserveStems = true,
+  onPreserveStemsChange,
+  activeStemDevice = "cpu",
+  stemBusyPct = null,
+  stemVolume = 0.5,
+  onStemVolumeChange,
+  onOpenSettings,
   onTargetLangChange,
   onDubStyleChange,
   onVoiceChange,
@@ -185,6 +208,17 @@ export function DubConfigBar({
     }
   }, [targetLang, hasNativeV4, selectedIsCross]);
 
+  // Don't hide ungendered native voices (e.g. Dec 2026 Flash-only Odia/Malayalam/Telugu/Kannada/Tamil)
+  // when a stale Male/Female filter carried over from another language.
+  useEffect(() => {
+    if (genderFilter === "all") return;
+    const allNative = catalogSpeakers.filter((sp) => sp.lang === targetLang);
+    const hasGenderedNative = allNative.some((sp) => sp.gender === genderFilter);
+    if (allNative.length > 0 && !hasGenderedNative) {
+      setGenderFilter("all");
+    }
+  }, [targetLang, catalogSpeakers, genderFilter]);
+
   const effectiveShowCross = hasAnyV4Enabled && (!hasNativeV4 || showCrossLingual);
 
   const toOption = (
@@ -268,28 +302,21 @@ export function DubConfigBar({
           e.stopPropagation();
           setShowCrossLingual((v) => !v);
         }}
-        className={`flex w-full items-center justify-between gap-2 rounded-[4px] border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
           showCrossLingual
-            ? "border-[#6FD39C]/70 bg-[#13262B] text-[#6FD39C]"
-            : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] hover:border-[#FFB053] hover:text-[#FFB053]"
+            ? "border-[#6FD39C]/70 bg-[#6FD39C]/10 text-[#6FD39C]"
+            : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-[#FFB053] hover:text-[#FFB053]"
         }`}
       >
         <span className="flex items-center gap-1.5">
           <Globe2 className="h-3.5 w-3.5" />
           {t("config.showCross")}
         </span>
-        <span className="font-pixel text-[8px] uppercase">
+        <span className="font-mono-num text-[10px] uppercase">
           {showCrossLingual ? "ON" : `+${crossCount}`}
         </span>
       </button>
     ) : undefined;
-
-  const activeShortBadge =
-    ttsModel === "bulbul:v4-pro"
-      ? { text: "PRO", cls: "text-[#FFB053]" }
-      : ttsModel === "bulbul:v4-flash"
-      ? { text: "FLASH", cls: "text-[#A8B8FF]" }
-      : { text: "V3", cls: "text-[#6FD39C]" };
 
   const handleGenderClick = (next: GenderFilter) => {
     setGenderFilter(next);
@@ -309,98 +336,219 @@ export function DubConfigBar({
   };
 
   return (
-    <div
-      className={`mx-auto rounded-[6px] border-2 transition ${
+    <section
+      aria-label="Dubbing configuration"
+      className={`studio-card mx-auto transition ${
         hasConfigChanged && showRedubAction
-          ? "border-[#E96C2F] bg-[#1F1B42] shadow-[4px_4px_0_#E96C2F]"
-          : "border-[#2A2D55] bg-[#181A3A]"
-      } ${compact ? "mb-5 px-4 py-3" : "max-w-5xl px-5 py-4"}`}
+          ? "border-[#E96C2F]/60 bg-[#1C1F38]"
+          : ""
+      } ${compact ? "mb-3 px-3.5 py-3" : "max-w-5xl px-4 py-3.5"}`}
     >
-      <div className="flex flex-col gap-3 md:flex-row md:items-end md:gap-4">
-        <div className="hidden shrink-0 items-center gap-2.5 self-center pr-2 lg:flex">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#8196F8]">
-            <PixelIcon kind="sliders" className="h-5 w-5" />
+      <div
+        className={`grid grid-cols-1 gap-3 md:grid-cols-2 ${
+          showRedubAction && onRedubVideo
+            ? onNumSpeakersChange
+              ? "xl:grid-cols-[minmax(148px,0.92fr)_minmax(158px,1.02fr)_minmax(235px,1.6fr)_auto_auto]"
+              : "lg:grid-cols-[minmax(160px,1fr)_minmax(175px,1.1fr)_minmax(265px,1.75fr)_auto]"
+            : onNumSpeakersChange
+            ? "lg:grid-cols-[minmax(150px,0.95fr)_minmax(160px,1.05fr)_minmax(235px,1.6fr)_auto]"
+            : "sm:grid-cols-[minmax(160px,1fr)_minmax(175px,1.1fr)_minmax(250px,1.65fr)]"
+        } xl:items-end lg:items-end lg:gap-3.5`}
+      >
+        {/* 1. Target Language */}
+        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+          <div className="flex h-6 items-center">
+            <span className="text-[11px] font-medium text-[#7C80A3]">
+              {t("config.targetLang")}
+            </span>
           </div>
-          <div>
-            <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
-              {hasConfigChanged && showRedubAction ? t("config.changed") : t("config.title")}
-            </div>
-            <div className="text-xs font-semibold text-[#F1F1F7]">{t("config.targetVoice")}</div>
-          </div>
+          <PixelSelect
+            ariaLabel={t("config.targetLang")}
+            value={targetLang}
+            options={langOptions}
+            onChange={onTargetLangChange}
+          />
         </div>
 
-        <div className="grid flex-1 gap-3 sm:grid-cols-3">
-          <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
-            <div className="flex h-5 items-center">
-              <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-                {t("config.targetLang")}
+        {/* 2. Localization Style */}
+        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+          <div className="flex h-6 items-center">
+            <span className="text-[11px] font-medium text-[#7C80A3]">
+              {t("config.style")}
+            </span>
+          </div>
+          <PixelSelect
+            ariaLabel={t("config.style")}
+            value={dubStyle}
+            options={styleOptions}
+            onChange={onDubStyleChange}
+            menuMinWidth={290}
+          />
+        </div>
+
+        {/* 3. Voice & Model (solo) OR Per-Speaker hint/button (multi-speaker, since genders differ) */}
+        {numSpeakers > 1 && onNumSpeakersChange ? (
+          <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+            <div className="flex h-6 items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#7C80A3]">
+                <span>Voices &amp; Genders</span>
+                <span className="font-mono-num rounded bg-[#FFB053]/[0.12] px-1.5 py-px text-[10px] text-[#FFB053]">
+                  Per speaker
+                </span>
               </span>
             </div>
-            <PixelSelect
-              ariaLabel={t("config.targetLang")}
-              value={targetLang}
-              options={langOptions}
-              onChange={onTargetLangChange}
-            />
-          </div>
-
-          <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
-            <div className="flex h-5 items-center">
-              <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-                {t("config.style")}
-              </span>
-            </div>
-            <PixelSelect
-              ariaLabel={t("config.style")}
-              value={dubStyle}
-              options={styleOptions}
-              onChange={onDubStyleChange}
-              menuMinWidth={290}
-            />
-          </div>
-
-          <div className={`flex flex-col gap-1 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
-            <div className="flex h-5 items-center justify-between gap-2">
-              <span className="font-pixel text-[9px] uppercase text-[#A6A9C8]">
-                {t("config.voiceModel")}
-              </span>
-              <span
-                title={`Active voice uses ${ttsModel}`}
-                className={`font-pixel text-[8px] uppercase ${activeShortBadge.cls}`}
+            {onOpenSpeakers &&
+            ((projectStatus === "completed" && detectedSpeakersCount > 1) ||
+              (projectStatus === "awaiting_voices" && detectedSpeakersCount > 0)) ? (
+              <button
+                type="button"
+                onClick={onOpenSpeakers}
+                className={`flex h-9 w-full items-center justify-between gap-2 rounded-lg border px-3 text-xs font-semibold transition ${
+                  projectStatus === "awaiting_voices"
+                    ? "border-[#FFB053]/50 bg-[#FFB053]/[0.12] text-[#FFB053] hover:bg-[#FFB053]/[0.18]"
+                    : "border-white/[0.09] bg-[#1C1F38] text-[#E4E6F2] hover:border-white/[0.18] hover:bg-[#232746]"
+                }`}
               >
-                {activeShortBadge.text}
-              </span>
-            </div>
-            <PixelSelect
-              ariaLabel={t("config.voiceModel")}
-              value={activeCompositeValue}
-              options={speakerOptions}
-              onChange={(raw) => {
-                const { modelId, speakerId: nextSpeaker } = parseOptionValue(raw);
-                onVoiceChange(nextSpeaker, modelId);
-              }}
-              placeholder={catalogLoading ? t("config.loadingVoices") : t("config.selectVoice")}
-              searchable={speakerOptions.length > 4}
-              align="right"
-              menuMinWidth={430}
-              headerBanner={fallbackNote}
-              footer={crossToggleFooter}
-            />
+                <span className="flex min-w-0 items-center gap-2">
+                  <Users className="h-3.5 w-3.5 shrink-0 text-[#FFB053]" />
+                  <span className="truncate">
+                    Assign {detectedSpeakersCount}{" "}
+                    {detectedSpeakersCount === 1 ? "speaker voice" : "speaker voices"}
+                  </span>
+                </span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
+              </button>
+            ) : (
+              <div
+                title="Each detected speaker gets their own gender filter and voice picker after diarization finishes."
+                className="flex h-9 w-full items-center gap-2 rounded-lg border border-white/[0.08] bg-[#101223] px-3 text-xs text-[#7C80A3]"
+              >
+                <Users className="h-3.5 w-3.5 shrink-0 text-[#FFB053]/80" />
+                <span className="truncate">Pick voice &amp; gender per speaker after detection</span>
+              </div>
+            )}
           </div>
-        </div>
+        ) : (
+        <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+          <div className="flex h-6 items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#7C80A3]">
+              <span>{t("config.voiceModel")}</span>
+              {!catalogLoading && (
+                <span
+                  title={
+                    speakerOptions.length === 1
+                      ? t("config.matchingVoiceOne")
+                      : t("config.matchingVoices", { count: speakerOptions.length })
+                  }
+                  className="font-mono-num rounded bg-white/[0.06] px-1.5 py-px text-[10px] text-[#B8BCD4]"
+                >
+                  {speakerOptions.length}
+                </span>
+              )}
+            </span>
 
+            <div
+              role="group"
+              aria-label={t("config.voiceGender")}
+              className="inline-flex rounded-md bg-[#101223] p-0.5 ring-1 ring-white/10"
+            >
+              {(
+                [
+                  { id: "all", short: "All", title: t("config.allVoices") },
+                  { id: "Male", short: "M", title: t("config.male") },
+                  { id: "Female", short: "F", title: t("config.female") },
+                ] as const
+              ).map((g) => {
+                const active = genderFilter === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    title={g.title}
+                    onClick={() => handleGenderClick(g.id)}
+                    aria-pressed={active}
+                    className={`rounded px-2 py-0.5 text-[10px] font-semibold transition ${
+                      active
+                        ? "bg-[#232746] text-[#E4E6F2]"
+                        : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                    }`}
+                  >
+                    {g.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <PixelSelect
+            ariaLabel={t("config.voiceModel")}
+            value={activeCompositeValue}
+            options={speakerOptions}
+            onChange={(raw) => {
+              const { modelId, speakerId: nextSpeaker } = parseOptionValue(raw);
+              onVoiceChange(nextSpeaker, modelId);
+            }}
+            placeholder={catalogLoading ? t("config.loadingVoices") : t("config.selectVoice")}
+            searchable={speakerOptions.length > 4}
+            align="right"
+            menuMinWidth={430}
+            headerBanner={fallbackNote}
+            footer={crossToggleFooter}
+          />
+        </div>
+        )}
+
+        {/* 3.5 Speakers Selector (1P / 2P / 3P / 4P) */}
+        {onNumSpeakersChange && (
+          <div className={`flex flex-col gap-1.5 ${isProcessing ? "pointer-events-none opacity-60" : ""}`}>
+            <div className="flex h-6 items-center">
+              <span className="text-[11px] font-medium text-[#7C80A3]">Speakers</span>
+            </div>
+            <div
+              role="group"
+              aria-label="Number of speakers"
+              className="inline-flex h-9 items-center rounded-lg border border-white/[0.09] bg-[#101223] p-1"
+            >
+              {[1, 2, 3, 4].map((n) => {
+                const active = numSpeakers === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onNumSpeakersChange(n)}
+                    title={
+                      n === 1
+                        ? "Single speaker (fast default flow)"
+                        : `Detect up to ${n} speakers via Batch diarization & assign voices`
+                    }
+                    className={`font-mono-num h-7 min-w-[30px] rounded-md px-2 text-[11px] font-semibold transition ${
+                      active
+                        ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                        : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                    }`}
+                  >
+                    {n}P
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 4. Calm Action CTA with subtle progress fill when running */}
         {showRedubAction && onRedubVideo && (
           <div className="flex shrink-0 items-end">
             <button
               type="button"
               disabled={isProcessing}
               onClick={onRedubVideo}
-              className={`flex h-[38px] items-center justify-center gap-2 whitespace-nowrap px-4 text-xs font-bold transition ${
+              className={`relative flex h-9 w-full min-w-[146px] items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-lg px-4 text-xs font-semibold transition lg:w-auto ${
                 isProcessing
-                  ? "cursor-wait rounded-full border-2 border-[#E96C2F] bg-[#211B3F] text-[#FFB053]"
+                  ? "cursor-wait border border-[#E96C2F]/35 bg-[#1C1F38] text-[#B8BCD4]"
                   : hasConfigChanged
-                  ? "pixel-btn-pri"
-                  : "pixel-btn-sec"
+                  ? "studio-btn-primary shadow-sm"
+                  : "studio-btn-secondary"
               }`}
               title={
                 hasConfigChanged
@@ -408,69 +556,183 @@ export function DubConfigBar({
                   : "Re-dub this video with current settings"
               }
             >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E96C2F]" />
-                  <span>{t("config.redubbing", { pct: progressPct })}</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCw className={`h-3.5 w-3.5 ${hasConfigChanged ? "animate-spin" : ""}`} style={hasConfigChanged ? { animationDuration: "3s" } : undefined} />
-                  <span>{hasConfigChanged ? t("config.redubVideo") : t("config.redub")}</span>
-                </>
+              {isProcessing && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-[#E96C2F]/[0.18] transition-[width] duration-300"
+                  style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
+                />
               )}
+              <span className="relative z-10 flex items-center gap-2">
+                {isProcessing ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 text-[#FFB053] motion-safe:animate-spin" />
+                    <span>{t("config.redubbing", { pct: progressPct })}</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${hasConfigChanged ? "motion-safe:animate-spin" : ""}`}
+                      style={hasConfigChanged ? { animationDuration: "3s" } : undefined}
+                    />
+                    <span>{hasConfigChanged ? t("config.redubVideo") : t("config.redub")}</span>
+                  </>
+                )}
+              </span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Prominent Gender selector bar matching dropdown height & readability */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#2A2D55] pt-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="font-pixel text-[10px] uppercase text-[#A6A9C8]">
-            {t("config.voiceGender")}
-          </span>
+      {onPreserveStemsChange && (() => {
+        const stemBusy = stemBusyPct !== null && stemBusyPct !== undefined;
+        const clampedPct = Math.min(100, Math.max(0, Math.round(stemBusyPct ?? 0)));
+        const controlsLocked = isProcessing || stemBusy;
+        return (
           <div
-            role="group"
-            aria-label={t("config.voiceGender")}
-            className="inline-flex overflow-hidden rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]"
+            role="switch"
+            aria-checked={preserveStems}
+            aria-disabled={controlsLocked}
+            aria-busy={stemBusy || undefined}
+            tabIndex={controlsLocked ? -1 : 0}
+            onClick={() => {
+              if (!controlsLocked) onPreserveStemsChange(!preserveStems);
+            }}
+            onKeyDown={(e) => {
+              if (controlsLocked) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onPreserveStemsChange(!preserveStems);
+              }
+            }}
+            className={`relative mt-3 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3 transition select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
+              controlsLocked ? "cursor-wait" : "cursor-pointer"
+            } ${
+              isProcessing && !stemBusy ? "pointer-events-none opacity-60" : ""
+            } ${
+              stemBusy
+                ? "border-[#E96C2F]/45 bg-[#1C1F38]"
+                : preserveStems
+                ? "border-[#6FD39C]/35 bg-[#6FD39C]/[0.06] hover:border-[#6FD39C]/50 hover:bg-[#6FD39C]/[0.08]"
+                : "border-white/[0.09] bg-[#101223]/70 hover:border-white/[0.18] hover:bg-[#1C1F38]/60"
+            }`}
           >
-            {(
-              [
-                { id: "all", label: t("config.allVoices") },
-                { id: "Male", label: t("config.male") },
-                { id: "Female", label: t("config.female") },
-              ] as const
-            ).map((g, gi) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => handleGenderClick(g.id)}
-                aria-pressed={genderFilter === g.id}
-                className={`px-4 py-2 text-xs font-bold transition sm:px-5 ${
-                  gi > 0 ? "border-l-2 border-[#2A2D55]" : ""
-                } ${
-                  genderFilter === g.id
-                    ? "bg-[#E96C2F] text-[#131313]"
-                    : "text-[#F1F1F7]/80 hover:bg-[#181A3A] hover:text-[#F1F1F7]"
+            {stemBusy && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-[#E96C2F]/[0.16] transition-[width] duration-200"
+                style={{ width: `${clampedPct}%` }}
+              />
+            )}
+
+            <div className="relative z-10 flex min-w-0 items-center gap-3">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
+                  stemBusy
+                    ? "border-[#E96C2F]/40 bg-[#E96C2F]/[0.14] text-[#FFB053]"
+                    : preserveStems
+                    ? "border-[#6FD39C]/35 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
+                    : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3]"
                 }`}
               >
-                {g.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <span className="text-xs font-medium text-[#A6A9C8]">
-          {catalogLoading
-            ? t("config.loadingVoices")
-            : speakerOptions.length === 1
-            ? t("config.matchingVoiceOne")
-            : t("config.matchingVoices", { count: speakerOptions.length })}
-        </span>
-      </div>
+                {stemBusy ? (
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
+                ) : (
+                  <Music2 className="h-4 w-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-semibold text-[#E4E6F2]">
+                    Preserve Original Background
+                  </span>
+                  <span className="font-mono-num rounded bg-[#8196F8]/[0.12] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#8196F8]">
+                    AI Stems
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenSettings?.();
+                    }}
+                    title="Switch stem separation GPU / CPU compute in Settings"
+                    className="font-mono-num inline-flex items-center gap-1 rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#B8BCD4] transition hover:border-white/[0.18] hover:text-[#E4E6F2]"
+                  >
+                    <Cpu className="h-3 w-3 text-[#7C80A3]" />
+                    {activeStemDevice}
+                  </button>
+                </div>
+                <p className="mt-0.5 text-xs text-[#7C80A3]">
+                  {stemBusy
+                    ? clampedPct >= 100
+                      ? "Background stems mixed into audio track"
+                      : `Separating & mixing background stems (${activeStemDevice.toUpperCase()}) — ${clampedPct}%`
+                    : preserveStems
+                    ? "Keeps music & SFX separated via MDX-Net (0 credits) & feeds clean vocals to STT"
+                    : "Not enabled — outputs raw dubbed voice only (original music and ambience are muted)"}
+                </p>
+              </div>
+            </div>
 
-      {!catalogLoading && hasAnyV4Enabled && !hasNativeV4 && (
-        <div className="mt-2.5 flex items-center gap-1.5 rounded-[4px] border border-[#FFB053]/40 bg-[#211B3F] px-3 py-1.5 text-[11px] text-[#FFB053]">
+            <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-3">
+              {!stemBusy && preserveStems && projectStatus === "completed" && onStemVolumeChange && (
+                <div
+                  className="flex items-center gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <input
+                    type="range"
+                    aria-label="Original background stem level"
+                    min={0.05}
+                    max={0.5}
+                    step={0.05}
+                    value={Math.max(0.05, stemVolume || 0.5)}
+                    onChange={(e) => onStemVolumeChange(Number(e.target.value))}
+                    className="studio-range w-24"
+                  />
+                  <span className="font-mono-num text-[11px] text-[#7C80A3]">
+                    {Math.round(Math.min(1, (stemVolume || 0.5) * 2) * 100)}% · −4.5 dB duck
+                  </span>
+                </div>
+              )}
+
+              {stemBusy ? (
+                <span className="font-mono-num rounded-md bg-[#E96C2F]/20 px-2.5 py-1 text-xs font-semibold text-[#FFB053]">
+                  {clampedPct}%
+                </span>
+              ) : (
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`font-mono-num text-[11px] font-semibold uppercase tracking-wide ${
+                      preserveStems ? "text-[#6FD39C]" : "text-[#7C80A3]"
+                    }`}
+                  >
+                    {preserveStems ? "ON" : "NOT ENABLED"}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                      preserveStems
+                        ? "border-[#6FD39C]/60 bg-[#6FD39C]"
+                        : "border-white/[0.12] bg-[#232746]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        preserveStems ? "translate-x-[22px]" : "translate-x-[3px]"
+                      }`}
+                    />
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {numSpeakers === 1 && !catalogLoading && hasAnyV4Enabled && !hasNativeV4 && (
+        <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-[#FFB053]/30 bg-[#FFB053]/10 px-3 py-1.5 text-[11px] text-[#FFB053]">
           <Globe2 className="h-3.5 w-3.5 shrink-0" />
           <span>
             {t("config.noNativeV4", { lang: targetLang })}
@@ -478,6 +740,6 @@ export function DubConfigBar({
           </span>
         </div>
       )}
-    </div>
+    </section>
   );
 }

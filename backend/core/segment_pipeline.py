@@ -52,10 +52,17 @@ class SegmentPipeline:
         stt_wav_path: Path,
         source_language: str = "unknown",
         on_progress: Optional[Callable[[int, int], Awaitable[None]]] = None,
+        *,
+        with_diarization: bool = False,
+        num_speakers: Optional[int] = None,
     ) -> Tuple[str, List[Dict[str, Any]]]:
         """Step 2 + Step 3: Saaras STT + zero-credit local DSP prosody extraction."""
         stt_res = await self.stt.transcribe_file(
-            stt_wav_path, language_code=source_language, on_progress=on_progress
+            stt_wav_path,
+            language_code=source_language,
+            on_progress=on_progress,
+            with_diarization=with_diarization,
+            num_speakers=num_speakers,
         )
         raw_segments = stt_res.get("segments") or []
         if not raw_segments:
@@ -134,6 +141,7 @@ class SegmentPipeline:
         items: List[Dict[str, Any]],
         *,
         target_language: str,
+        source_language: str = "unknown",
         localization_style: str = "natural_hindi",
         tts_model: str = "bulbul:v4-pro",
     ) -> Dict[str, str]:
@@ -141,6 +149,7 @@ class SegmentPipeline:
         res = await self.llm.tighten_overflow_batch(
             items,
             target_language=target_language,
+            source_language=source_language,
             localization_style=localization_style,
             tts_model=tts_model,
         )

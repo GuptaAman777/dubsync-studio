@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { CheckCircle2, Circle, Loader2, MinusCircle } from "lucide-react";
 import type { Project } from "../types";
 
 export interface PipelineMapProps {
@@ -12,6 +14,8 @@ export interface PipelineMapProps {
   overridePct?: number | null;
   allDone?: boolean;
   exiting?: boolean;
+  preserveBackgroundStems?: boolean;
+  stemDevice?: "gpu" | "cpu";
 }
 
 type NodeStatus = "pending" | "active" | "done" | "skipped";
@@ -41,6 +45,7 @@ interface MapEdgeDef {
 
 const STAGE_ORDER = [
   "Extracting",
+  "Separating",
   "Transcribing",
   "Translating",
   "Scoring",
@@ -78,14 +83,94 @@ function shortenTts(ttsModel: string): string {
 function edgeStroke(status: NodeStatus): { color: string; dash: string; width: number; opacity: number } {
   switch (status) {
     case "done":
-      return { color: "#6FD39C", dash: "", width: 2.2, opacity: 0.9 };
+      return { color: "#6FD39C", dash: "", width: 1.75, opacity: 0.8 };
     case "active":
-      return { color: "#E96C2F", dash: "7 6", width: 2.8, opacity: 1 };
+      return { color: "#E96C2F", dash: "6 5", width: 2.2, opacity: 1 };
     case "skipped":
-      return { color: "#2A2D55", dash: "3 6", width: 1.5, opacity: 0.45 };
+      return { color: "#7C80A3", dash: "3 5", width: 1.25, opacity: 0.25 };
     default:
-      return { color: "#393E74", dash: "4 5", width: 1.8, opacity: 0.65 };
+      return { color: "#7C80A3", dash: "4 5", width: 1.35, opacity: 0.3 };
   }
+}
+
+function EdgeLabel({
+  x,
+  y,
+  text,
+  tone,
+}: {
+  x: number;
+  y: number;
+  text: string;
+  tone: NodeStatus;
+}) {
+  const textRef = useRef<SVGTextElement | null>(null);
+  const padX = 7;
+  const fallbackW = Math.max(32, Math.ceil(text.length * 6.4) + padX * 2);
+  const [measuredW, setMeasuredW] = useState<number>(fallbackW);
+
+  useLayoutEffect(() => {
+    let cancelled = false;
+    const measure = () => {
+      if (cancelled || !textRef.current) return;
+      try {
+        const len = textRef.current.getComputedTextLength();
+        if (Number.isFinite(len) && len > 0) {
+          setMeasuredW(Math.max(32, Math.ceil(len) + padX * 2));
+        }
+      } catch {
+        setMeasuredW(fallbackW);
+      }
+    };
+    measure();
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(measure).catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [text, fallbackW]);
+
+  const w = measuredW;
+  const h = 18;
+  const textFill =
+    tone === "active"
+      ? "#FFB053"
+      : tone === "done"
+      ? "#6FD39C"
+      : tone === "skipped"
+      ? "#65698C"
+      : "#8B90B4";
+  const stroke =
+    tone === "active"
+      ? "rgba(233,108,47,0.45)"
+      : tone === "done"
+      ? "rgba(111,211,156,0.34)"
+      : "rgba(180,183,214,0.16)";
+  return (
+    <g transform={`translate(${x - w / 2}, ${y - h / 2})`}>
+      <rect width={w} height={h} rx={h / 2} fill="#101223" stroke={stroke} strokeWidth={1} />
+      <text
+        ref={textRef}
+        x={w / 2}
+        y={h / 2}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill={textFill}
+        fontSize="8.8"
+        fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+function NodeStatusIconHtml({ state }: { state: NodeStatus }) {
+  if (state === "done") return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#6FD39C]" />;
+  if (state === "active") return <Loader2 className="h-3.5 w-3.5 shrink-0 text-[#FFB053] motion-safe:animate-spin" />;
+  if (state === "skipped") return <MinusCircle className="h-3.5 w-3.5 shrink-0 text-[#7C80A3]" />;
+  return <Circle className="h-3.5 w-3.5 shrink-0 text-[#7C80A3]/45" />;
 }
 
 export function PipelineMap({
@@ -100,6 +185,8 @@ export function PipelineMap({
   overridePct = null,
   allDone = false,
   exiting = false,
+  preserveBackgroundStems,
+  stemDevice,
 }: PipelineMapProps) {
   const isCompleted = allDone || (overrideStageKey === null && project?.status === "completed");
   const isProcessing = !isCompleted && (overrideStageKey !== null || project?.status === "processing");
@@ -133,10 +220,22 @@ export function PipelineMap({
   const ttsSt = stOf("Dubbing");
   const muxSt = stOf("Muxing");
 
-  const bedReady = isCompleted || curIdx > 0;
-  const bedSt: NodeStatus = isCompleted
+  const stemPreservationOn = Boolean(
+    preserveBackgroundStems ?? project?.mix_qa?.preserve_background_stems
+  );
+  const resolvedStemDevice: "gpu" | "cpu" =
+    (stemDevice || project?.mix_qa?.stem_device_used || "cpu") === "gpu" ? "gpu" : "cpu";
+  const usesOriginalBed = Boolean(
+    stemPreservationOn ||
+      (project?.mix_qa?.advanced_filters &&
+        ((project?.original_duck_volume ?? 0) > 0.001 || (project?.mix_qa?.eq_match_strength ?? 0) > 0.01))
+  );
+  const bedReady = isCompleted || curIdx > STAGE_ORDER.indexOf("Separating");
+  const bedSt: NodeStatus = !usesOriginalBed
+    ? "skipped"
+    : isCompleted
     ? "done"
-    : muxSt === "active"
+    : curStage === "Separating" || muxSt === "active"
     ? "active"
     : bedReady
     ? "done"
@@ -241,9 +340,17 @@ export function PipelineMap({
       w: 164,
       h: 50,
       label: "Original Bed",
-      sub: "EQ-notch · ducking",
+      sub: stemPreservationOn
+        ? `MDX-Net · ${resolvedStemDevice.toUpperCase()}`
+        : usesOriginalBed
+        ? "EQ-notch · ducking"
+        : "Not enabled",
       badge: "LOCAL",
-      tooltip: "Original audio bed held ready for dynamic ducking beneath the dubbed voice.",
+      tooltip: stemPreservationOn
+        ? `AI-separated stereo background stem (UVR-MDX-NET-Inst_HQ_3.onnx on ${resolvedStemDevice.toUpperCase()}) with −4.5 dB lookahead ducking.`
+        : usesOriginalBed
+        ? "Original audio bed dynamically ducked beneath the dubbed voice."
+        : "Not enabled — turn on Preserve Original Background above to separate music & SFX via MDX-Net (0 credits).",
       status: bedSt,
     },
     {
@@ -301,9 +408,9 @@ export function PipelineMap({
       id: "e-ext-bed",
       d: "M 79 154 C 79 267, 204 267, 344 267",
       status: edgeBetween(extractSt, bedSt, bedSt === "active"),
-      label: "original audio bed",
-      lx: 204,
-      ly: 256,
+      label: usesOriginalBed ? "original audio bed" : "not enabled",
+      lx: 210,
+      ly: 267,
       dur: 1.8,
     },
     {
@@ -312,7 +419,7 @@ export function PipelineMap({
       status: edgeBetween(sttSt, transSt),
       label: "text",
       lx: 356,
-      ly: 46,
+      ly: 14,
       dur: 0.85,
     },
     {
@@ -321,7 +428,7 @@ export function PipelineMap({
       status: edgeBetween(prosodySt, prismSt),
       label: "cues",
       lx: 356,
-      ly: 156,
+      ly: 124,
       dur: 0.85,
     },
     ...(hasTranslate && hasPrismStage
@@ -331,8 +438,8 @@ export function PipelineMap({
             d: "M 442 84 L 442 136",
             status: edgeBetween(transSt, prismSt),
             label: "draft",
-            lx: 461,
-            ly: 112,
+            lx: 472,
+            ly: 110,
             dur: 0.9,
           },
         ]
@@ -361,8 +468,8 @@ export function PipelineMap({
       d: "M 508 178 C 598 196, 672 176, 740 139",
       status: edgeBetween(prismSt, ttsSt),
       label: "tags · pace · pitch",
-      lx: 626,
-      ly: 194,
+      lx: 604,
+      ly: 186,
       dur: 1.45,
     },
     {
@@ -371,7 +478,7 @@ export function PipelineMap({
       status: edgeBetween(llmSt, ttsSt),
       label: "script",
       lx: 700,
-      ly: 101,
+      ly: 63,
       dur: 0.85,
     },
     {
@@ -379,8 +486,8 @@ export function PipelineMap({
       d: "M 793 139 C 793 206, 635 186, 635 240",
       status: edgeBetween(ttsSt, muxSt),
       label: "TTS WAV",
-      lx: 734,
-      ly: 198,
+      lx: 762,
+      ly: 192,
       dur: 1.25,
     },
     {
@@ -397,77 +504,97 @@ export function PipelineMap({
     },
   ];
 
+  const activeStageOrder = STAGE_ORDER.filter(
+    (k) =>
+      (k !== "Separating" || stemPreservationOn) &&
+      (k !== "Translating" || hasTranslate) &&
+      (k !== "Scoring" || hasPrismStage)
+  );
+  const activeStepIdx = activeStageOrder.indexOf(curStage);
+  const stepNum = Math.min(
+    activeStageOrder.length,
+    Math.max(1, activeStepIdx >= 0 ? activeStepIdx + 1 : 1)
+  );
+
   return (
-    <div
-      className={`pixel-card-beta overflow-hidden p-4 sm:p-6 ${
+    <section
+      aria-label="Live dubbing pipeline"
+      className={`studio-card overflow-hidden ${
         exiting ? "pipe-screen-exit" : "pipe-studio-enter"
       }`}
     >
       {/* Top Telemetry Bar */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
-              isCompleted
-                ? "bg-[#6FD39C] shadow-[0_0_8px_#6FD39C]"
-                : "animate-pulse bg-[#E96C2F] shadow-[0_0_8px_#E96C2F]"
-            }`}
-          />
-          <span className="truncate font-semibold text-[#F1F1F7]">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {isCompleted ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#6FD39C]" />
+          ) : (
+            <Loader2 className="h-4 w-4 shrink-0 text-[#E96C2F] motion-safe:animate-spin" />
+          )}
+          <span className="truncate text-sm font-semibold text-[#E4E6F2]">
             {isCompleted
               ? "Ready — opening studio..."
               : overrideStepLabel || project?.progress_step || "Processing..."}
           </span>
+          {!isCompleted && (
+            <span className="font-mono-num hidden rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-[#7C80A3] sm:inline-block">
+              Step {stepNum} of {activeStageOrder.length}
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-3">
-          <div className="hidden items-center gap-2.5 text-[10px] text-[#A6A9C8] sm:flex">
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-[1px] bg-[#6FD39C]" />
+        <div className="flex items-center gap-4">
+          <div className="hidden items-center gap-3 text-[11px] text-[#7C80A3] md:flex">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#6FD39C]" />
               Local · 0 cr
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-[1px] bg-[#8196F8]" />
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#8196F8]" />
               Sarvam API
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-full bg-[#E96C2F]" />
-              Active Flow
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#E96C2F]" />
+              Active
             </span>
           </div>
           <span
-            className={`font-mono text-sm font-bold ${
-              isCompleted ? "text-[#6FD39C]" : "text-[#E96C2F]"
+            className={`font-mono-num text-sm font-semibold ${
+              isCompleted ? "text-[#6FD39C]" : "text-[#FFB053]"
             }`}
           >
-            {pct}%
+            {Math.round(pct)}%
           </span>
         </div>
       </div>
 
-      {/* Slim Crisp Progress Bar */}
-      <div className="mb-4 h-2 w-full overflow-hidden rounded-[2px] border border-[#F1F1F7]/40 bg-[#0E0F26]">
-        <div
-          className={`h-full transition-all duration-500 ${
-            isCompleted ? "bg-[#6FD39C]" : "bg-[#E96C2F]"
-          }`}
-          style={{ width: `${pct}%` }}
-        />
+      {/* Smooth Rounded Gradient Progress Bar */}
+      <div className="px-4 pb-3 sm:px-5">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+          <div
+            className={`h-full rounded-full transition-[width] duration-300 ease-out ${
+              isCompleted
+                ? "bg-[#6FD39C]"
+                : "bg-gradient-to-r from-[#E96C2F] to-[#FFB053]"
+            }`}
+            style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+          />
+        </div>
       </div>
 
-      {/* Real-time Architecture Map */}
-      <div className="overflow-x-auto rounded-[6px] border border-[#2A2D55] bg-[#0B0C20] px-3 py-3">
+      {/* Desktop Workflow Canvas (>= 768px) */}
+      <div className="hidden overflow-x-auto border-t border-white/[0.08] bg-[#090A18] px-3 py-3 md:block">
         <svg
           viewBox="0 0 886 312"
-          className="block h-auto w-full min-w-[620px] select-none"
+          className="block h-auto w-full min-w-[680px] select-none"
           role="img"
           aria-label="Live DubSync Studio pipeline architecture map"
         >
           <defs>
-            <pattern id="pipeGridDots" width="22" height="22" patternUnits="userSpaceOnUse">
-              <circle cx="2" cy="2" r="0.9" fill="#2A2D55" opacity="0.55" />
+            <pattern id="pipeGridDots" width="18" height="18" patternUnits="userSpaceOnUse">
+              <circle cx="1.5" cy="1.5" r="0.85" fill="rgba(180,183,214,0.13)" />
             </pattern>
             <filter id="pipeGlow" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="2.6" result="blur" />
+              <feGaussianBlur stdDeviation="2.4" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -504,24 +631,24 @@ export function PipelineMap({
               markerHeight="5.5"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#444A86" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="rgba(180,183,214,0.35)" />
             </marker>
           </defs>
 
-          <rect x="0" y="0" width="884" height="310" fill="url(#pipeGridDots)" rx="4" />
+          <rect x="0" y="0" width="884" height="310" fill="url(#pipeGridDots)" rx="6" />
 
-          {/* Subtle lane captions */}
-          <text x="204" y="16" fill="#6F76AA" fontSize="8" fontFamily="Silkscreen, monospace">
-            TEXT & SCRIPT LANE
+          {/* Clean Figtree lane captions */}
+          <text x="204" y="16" fill="rgba(134,138,176,0.75)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
+            TEXT &amp; SCRIPT
           </text>
-          <text x="204" y="126" fill="#6F76AA" fontSize="8" fontFamily="Silkscreen, monospace">
-            ACOUSTIC & EMOTION LANE
+          <text x="204" y="126" fill="rgba(134,138,176,0.75)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
+            ACOUSTIC &amp; EMOTION
           </text>
-          <text x="344" y="232" fill="#6F76AA" fontSize="8" fontFamily="Silkscreen, monospace">
-            AUDIO BED & MASTERING BUS
+          <text x="344" y="232" fill="rgba(134,138,176,0.75)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
+            AUDIO BED &amp; MASTERING
           </text>
 
-          {/* Animated Connectors */}
+          {/* Animated Connectors + Pill Edge Labels */}
           {edges.map((e) => {
             const st = edgeStroke(e.status);
             const markerId =
@@ -541,8 +668,8 @@ export function PipelineMap({
                     d={e.d}
                     fill="none"
                     stroke="#E96C2F"
-                    strokeWidth="6"
-                    opacity="0.22"
+                    strokeWidth="5"
+                    opacity="0.18"
                     strokeLinecap="round"
                   />
                 )}
@@ -559,59 +686,49 @@ export function PipelineMap({
                 />
                 {showPacket && (
                   <g filter="url(#pipeGlow)">
-                    <circle r={e.status === "active" ? 4.2 : 2.6} fill={packetColor}>
+                    <circle r={e.status === "active" ? 3.8 : 2.4} fill={packetColor}>
                       <animateMotion dur={`${packetDur}s`} repeatCount="indefinite" path={e.d} />
                     </circle>
                     {e.status === "active" && (
-                      <circle r="1.9" fill="#FBFAFA">
+                      <circle r="1.6" fill="#FFFFFF">
                         <animateMotion dur={`${packetDur}s`} repeatCount="indefinite" path={e.d} />
                       </circle>
                     )}
                   </g>
                 )}
-                {e.label && e.lx != null && e.ly != null && (
-                  <text
-                    x={e.lx}
-                    y={e.ly}
-                    textAnchor="middle"
-                    fill={
-                      e.status === "active"
-                        ? "#FFB053"
-                        : e.status === "done"
-                        ? "#8FDDB2"
-                        : "#7B81B4"
-                    }
-                    fontSize="8.5"
-                    fontFamily="ui-monospace, SFMono-Regular, monospace"
-                  >
-                    {e.label}
-                  </text>
-                )}
               </g>
             );
           })}
 
-          {/* Pipeline Stage Nodes */}
+          {/* Sleek Workflow Stage Nodes */}
           {nodes.map((n) => {
             const isDone = n.status === "done";
             const isAct = n.status === "active";
             const isSkip = n.status === "skipped";
             const border = isDone
-              ? "#6FD39C"
+              ? "rgba(111,211,156,0.4)"
               : isAct
-              ? "#E96C2F"
+              ? "rgba(233,108,47,0.85)"
               : isSkip
-              ? "#2A2D55"
-              : "#3D4278";
+              ? "rgba(180,183,214,0.2)"
+              : "rgba(180,183,214,0.14)";
             const bg = isDone
-              ? "#13262B"
+              ? "#111B27"
               : isAct
-              ? "#2B1E47"
+              ? "#1B162A"
               : isSkip
-              ? "#111229"
-              : "#161838";
-            const badgeBg = n.badge === "API" ? "#212862" : "#153230";
-            const badgeFg = n.badge === "API" ? "#A8B8FF" : "#6FD39C";
+              ? "#0E1022"
+              : "#16182D";
+            const badgeBg = isSkip
+              ? "rgba(134,138,176,0.12)"
+              : n.badge === "API"
+              ? "rgba(129,150,248,0.14)"
+              : "rgba(111,211,156,0.14)";
+            const badgeFg = isSkip
+              ? "#7C80A3"
+              : n.badge === "API"
+              ? "#A8B8FF"
+              : "#6FD39C";
 
             const showNodePct =
               isAct &&
@@ -621,105 +738,121 @@ export function PipelineMap({
                 (n.id === "tts" && curStage === "Dubbing"));
 
             return (
-              <g key={n.id} opacity={isSkip ? 0.45 : 1}>
+              <g key={n.id} opacity={isSkip ? 0.62 : 1}>
                 <title>{n.tooltip}</title>
-                <rect
-                  x={n.x + 3}
-                  y={n.y + 3}
-                  width={n.w}
-                  height={n.h}
-                  rx="5"
-                  fill={isAct ? "#E96C2F" : isDone ? "#2A6B52" : "#060714"}
-                  opacity={isAct ? 0.6 : 0.75}
-                />
+                {isAct && (
+                  <rect
+                    x={n.x - 2}
+                    y={n.y - 2}
+                    width={n.w + 4}
+                    height={n.h + 4}
+                    rx="11"
+                    fill="none"
+                    stroke="#E96C2F"
+                    strokeWidth="3"
+                    opacity="0.22"
+                  />
+                )}
                 <rect
                   x={n.x}
                   y={n.y}
                   width={n.w}
                   height={n.h}
-                  rx="5"
+                  rx="9"
                   fill={bg}
                   stroke={border}
-                  strokeWidth={isAct ? 2.4 : 1.7}
+                  strokeWidth={isAct ? 1.5 : 1}
+                  strokeDasharray={isSkip ? "4 3" : undefined}
                 />
-                <rect x={n.x + 7} y={n.y + 6} width={n.badge === "API" ? 26 : 36} height={11} rx="2" fill={badgeBg} />
+                <rect
+                  x={n.x + 8}
+                  y={n.y + 7}
+                  width={n.badge === "API" ? 28 : 38}
+                  height={13}
+                  rx="4"
+                  fill={badgeBg}
+                />
                 <text
-                  x={n.x + 7 + (n.badge === "API" ? 13 : 18)}
-                  y={n.y + 14.3}
+                  x={n.x + 8 + (n.badge === "API" ? 14 : 19)}
+                  y={n.y + 16.5}
                   textAnchor="middle"
                   fill={badgeFg}
-                  fontSize="6.8"
-                  fontFamily="Silkscreen, monospace"
+                  fontSize="7.8"
+                  fontWeight="600"
+                  fontFamily="JetBrains Mono, ui-monospace, monospace"
                 >
                   {n.badge}
                 </text>
 
                 {isDone ? (
-                  <g transform={`translate(${n.x + n.w - 15}, ${n.y + 6})`}>
-                    <circle cx="4.5" cy="5.5" r="4.5" fill="#6FD39C" />
+                  <g transform={`translate(${n.x + n.w - 17}, ${n.y + 7})`}>
+                    <circle cx="5.5" cy="6" r="5.5" fill="rgba(111,211,156,0.18)" stroke="#6FD39C" strokeWidth="1" />
                     <path
-                      d="M 2.3 5.5 L 4 7.1 L 6.9 3.8"
+                      d="M 3.2 6 L 4.8 7.6 L 7.9 4.3"
                       fill="none"
-                      stroke="#0E0F26"
-                      strokeWidth="1.5"
+                      stroke="#6FD39C"
+                      strokeWidth="1.4"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
                   </g>
+                ) : isSkip ? (
+                  <g transform={`translate(${n.x + n.w - 17}, ${n.y + 7})`}>
+                    <circle cx="5.5" cy="6" r="5.5" fill="none" stroke="#7C80A3" strokeWidth="1" />
+                    <line x1="3.1" y1="6" x2="7.9" y2="6" stroke="#7C80A3" strokeWidth="1.3" strokeLinecap="round" />
+                  </g>
                 ) : showNodePct && subProgress ? (
                   <g>
                     <rect
-                      x={n.x + n.w - 36}
-                      y={n.y + 5.5}
-                      width="29"
-                      height="12"
-                      rx="2"
-                      fill="#3A2318"
-                      stroke="#FFB053"
+                      x={n.x + n.w - 38}
+                      y={n.y + 6.5}
+                      width="30"
+                      height="13.5"
+                      rx="4"
+                      fill="rgba(233,108,47,0.16)"
+                      stroke="rgba(255,176,83,0.45)"
                       strokeWidth="0.9"
                     />
                     <text
-                      x={n.x + n.w - 21.5}
-                      y={n.y + 14}
+                      x={n.x + n.w - 23}
+                      y={n.y + 15.8}
                       textAnchor="middle"
                       fill="#FFB053"
-                      fontSize="7.4"
-                      fontWeight="700"
-                      fontFamily="ui-monospace, SFMono-Regular, monospace"
+                      fontSize="8"
+                      fontWeight="600"
+                      fontFamily="JetBrains Mono, ui-monospace, monospace"
                     >
                       {subProgress.pct}%
                     </text>
                   </g>
                 ) : isAct ? (
                   <circle
-                    cx={n.x + n.w - 10}
-                    cy={n.y + 11.5}
-                    r="4"
+                    cx={n.x + n.w - 12}
+                    cy={n.y + 13}
+                    r="3.8"
                     fill="#FFB053"
                     filter="url(#pipeGlow)"
                   >
-                    <animate attributeName="r" values="3;4.8;3" dur="0.9s" repeatCount="indefinite" />
+                    <animate attributeName="r" values="2.8;4.4;2.8" dur="1s" repeatCount="indefinite" />
                   </circle>
                 ) : (
-                  <rect
-                    x={n.x + n.w - 14}
-                    y={n.y + 8}
-                    width="7"
-                    height="7"
-                    rx="1"
+                  <circle
+                    cx={n.x + n.w - 12}
+                    cy={n.y + 13}
+                    r="4.2"
                     fill="none"
-                    stroke="#5B6198"
-                    strokeWidth="1.2"
+                    stroke="rgba(134,138,176,0.4)"
+                    strokeWidth="1.1"
                   />
                 )}
 
                 <text
                   x={n.x + n.w / 2}
-                  y={n.y + n.h * 0.56}
+                  y={n.y + n.h * 0.59}
                   textAnchor="middle"
-                  fill={isAct ? "#FBFAFA" : "#F1F1F7"}
+                  fill={isSkip ? "#7C80A3" : "#E4E6F2"}
                   fontSize="11.5"
-                  fontWeight="700"
+                  fontWeight="600"
                   fontFamily="Figtree, system-ui, sans-serif"
                 >
                   {n.label}
@@ -727,11 +860,11 @@ export function PipelineMap({
 
                 <text
                   x={n.x + n.w / 2}
-                  y={n.y + n.h - (showNodePct ? 11 : 9)}
+                  y={n.y + n.h - (showNodePct ? 11.5 : 8.5)}
                   textAnchor="middle"
-                  fill={isAct ? "#FFB053" : isDone ? "#8FDDB2" : "#A6A9C8"}
-                  fontSize="8"
-                  fontFamily="ui-monospace, SFMono-Regular, monospace"
+                  fill={isAct ? "#FFB053" : isDone ? "#6FD39C" : "#7C80A3"}
+                  fontSize="8.2"
+                  fontFamily="JetBrains Mono, ui-monospace, monospace"
                 >
                   {showNodePct && subProgress ? `${subProgress.done}/${subProgress.total} · ${n.sub}` : n.sub}
                 </text>
@@ -740,15 +873,15 @@ export function PipelineMap({
                   <g>
                     <rect
                       x={n.x + 8}
-                      y={n.y + n.h - 6.5}
+                      y={n.y + n.h - 6}
                       width={n.w - 16}
                       height="3"
                       rx="1.5"
-                      fill="#0E0F26"
+                      fill="rgba(255,255,255,0.08)"
                     />
                     <rect
                       x={n.x + 8}
-                      y={n.y + n.h - 6.5}
+                      y={n.y + n.h - 6}
                       width={Math.max(4, ((n.w - 16) * subProgress.pct) / 100)}
                       height="3"
                       rx="1.5"
@@ -759,8 +892,52 @@ export function PipelineMap({
               </g>
             );
           })}
+
+          {/* Render edge pills above nodes so borders never clip a label */}
+          <g className="pointer-events-none">
+            {edges.map((e) =>
+              e.label && e.lx != null && e.ly != null ? (
+                <EdgeLabel key={`lbl-${e.id}`} x={e.lx} y={e.ly} text={e.label} tone={e.status} />
+              ) : null
+            )}
+          </g>
         </svg>
       </div>
-    </div>
+
+      {/* Mobile Vertical Stepper (< 768px) */}
+      <ol className="divide-y divide-white/[0.06] border-t border-white/[0.08] bg-[#16182D] md:hidden">
+        {nodes.map((n) => {
+          const showPct =
+            n.status === "active" &&
+            subProgress !== null &&
+            ((n.id === "stt" && curStage === "Transcribing") ||
+              (n.id === "prism" && curStage === "Scoring") ||
+              (n.id === "tts" && curStage === "Dubbing"));
+          return (
+            <li
+              key={n.id}
+              className={`flex items-center justify-between gap-3 px-4 py-2.5 ${
+                n.status === "skipped" ? "opacity-55" : ""
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <NodeStatusIconHtml state={n.status} />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-[#E4E6F2]">{n.label}</p>
+                  <p className="font-mono-num truncate text-[11px] text-[#7C80A3]">{n.sub}</p>
+                </div>
+              </div>
+              <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[#7C80A3]">
+                {showPct && subProgress
+                  ? `${subProgress.pct}%`
+                  : n.status === "skipped"
+                  ? "SKIP"
+                  : n.badge}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }

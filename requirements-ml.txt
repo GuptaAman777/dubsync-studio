@@ -1,0 +1,5 @@
+# Optional local AI stem separation dependencies (0-credit UVR-MDX-NET-Inst_HQ_3.onnx)
+# Install CPU runtime by default; for AMD ROCm GPUs, install the matching
+# onnxruntime-rocm wheel in your ML virtualenv instead of plain onnxruntime.
+audio-separator>=0.24.0
+onnxruntime>=1.19.0

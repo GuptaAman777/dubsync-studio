@@ -22,11 +22,11 @@ export interface PixelSelectOption {
 }
 
 const BADGE_TONE_CLASSES: Record<PixelBadgeTone, string> = {
-  lang: "border-[#2A2D55] bg-[#0E0F26] text-[#8196F8]",
-  pro: "border-[#E96C2F]/80 bg-[#3A2212] text-[#FFB053]",
-  flash: "border-[#8196F8]/80 bg-[#1B224D] text-[#A8B8FF]",
-  v3: "border-[#6FD39C]/80 bg-[#13262B] text-[#6FD39C]",
-  cross: "border-[#6FD39C]/60 bg-[#13262B] text-[#6FD39C]",
+  lang: "border-white/[0.09] bg-[#101223] text-[#8196F8]",
+  pro: "border-[#E96C2F]/60 bg-[#E96C2F]/[0.12] text-[#FFB053]",
+  flash: "border-[#8196F8]/60 bg-[#8196F8]/[0.12] text-[#A8B8FF]",
+  v3: "border-[#6FD39C]/60 bg-[#6FD39C]/10 text-[#6FD39C]",
+  cross: "border-[#6FD39C]/50 bg-[#6FD39C]/10 text-[#6FD39C]",
 };
 
 interface PixelSelectProps {
@@ -248,21 +248,21 @@ export function PixelSelect({
         aria-expanded={open && !closing}
         onClick={toggle}
         onKeyDown={handleKeyDown}
-        className={`group flex w-full items-center justify-between gap-2 rounded-[6px] border-2 bg-[#0E0F26] text-left transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-55 ${
-          isSm ? "px-2.5 py-1 text-[11px]" : "px-3 py-2 text-xs"
+        className={`group flex w-full items-center justify-between gap-2 rounded-lg border bg-[#1C1F38] text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 ${
+          isSm ? "h-8 px-2.5 text-[11px]" : "h-9 px-3 text-xs"
         } ${
           open && !closing
-            ? "border-[#F1F1F7] bg-[#181A3A] shadow-[3px_3px_0_#E96C2F]"
+            ? "border-[#8196F8]/60 bg-[#232746] ring-1 ring-[#8196F8]/30"
             : framed
-            ? "border-[#F1F1F7] shadow-[2px_2px_0_#F1F1F7] hover:bg-[#181A3A]"
-            : "border-[#2A2D55] hover:border-[#F1F1F7] hover:bg-[#141634] hover:shadow-[2px_2px_0_#F1F1F7]"
+            ? "border-white/[0.12] hover:border-white/[0.20] hover:bg-[#232746]"
+            : "border-white/[0.09] hover:border-white/[0.16] hover:bg-[#232746]"
         }`}
       >
         <span className="flex min-w-0 items-center gap-1.5">
           {leadingIcon && <span className="shrink-0">{leadingIcon}</span>}
           <span
             className={`truncate font-semibold ${
-              isCoral ? "text-[#FFB053]" : "text-[#F1F1F7]"
+              isCoral ? "text-[#FFB053]" : "text-[#E4E6F2]"
             }`}
           >
             {selected ? selected.label : placeholder}
@@ -273,7 +273,7 @@ export function PixelSelect({
                 <span
                   key={`${b.text}:${b.tone ?? "lang"}`}
                   title={b.title}
-                  className={`font-pixel rounded-[3px] border px-1.5 py-0.5 text-[8px] uppercase ${
+                  className={`font-mono-num rounded border px-1.5 py-0.5 text-[9.5px] leading-none uppercase ${
                     BADGE_TONE_CLASSES[b.tone ?? "lang"]
                   }`}
                 >
@@ -284,7 +284,7 @@ export function PixelSelect({
           ) : (
             selected?.badge &&
             !isSm && (
-              <span className="font-pixel hidden shrink-0 rounded-[3px] border border-[#2A2D55] bg-[#22255A] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8] xl:inline-block">
+              <span className="font-mono-num hidden shrink-0 rounded border border-white/[0.09] bg-[#232746] px-1.5 py-0.5 text-[9.5px] leading-none uppercase text-[#8196F8] xl:inline-block">
                 {selected.badge}
               </span>
             )
@@ -296,7 +296,7 @@ export function PixelSelect({
           } ${
             open && !closing
               ? "rotate-180 text-[#E96C2F]"
-              : "text-[#A6A9C8] group-hover:text-[#F1F1F7]"
+              : "text-[#7C80A3] group-hover:text-[#E4E6F2]"
           }`}
         />
       </button>
@@ -315,13 +315,13 @@ export function PixelSelect({
               maxHeight: `${menuPos.maxH}px`,
               zIndex: 9999,
             }}
-            className={`flex flex-col overflow-hidden rounded-[6px] border-2 border-[#F1F1F7] bg-[#181A3A] shadow-[4px_4px_0_#F1F1F7] ${
+            className={`flex flex-col overflow-hidden rounded-xl border border-white/[0.11] bg-[#16182D] shadow-[0_18px_40px_-10px_rgba(4,5,16,0.85)] ${
               closing ? "pixel-drop-out" : "pixel-drop-in"
             }`}
           >
           {searchable && (
-            <div className="flex items-center gap-2 border-b-2 border-[#2A2D55] bg-[#0E0F26] px-2.5 py-2 transition-colors focus-within:border-[#E96C2F]">
-              <Search className="h-3.5 w-3.5 shrink-0 text-[#A6A9C8]" />
+            <div className="flex items-center gap-2 border-b border-white/[0.09] bg-[#101223] px-2.5 py-2 transition-colors focus-within:border-[#8196F8]/60">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#7C80A3]" />
               <input
                 ref={searchRef}
                 value={query}
@@ -331,20 +331,20 @@ export function PixelSelect({
                 }}
                 onKeyDown={handleKeyDown}
                 placeholder={searchPlaceholder}
-                className="w-full bg-transparent text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/60 outline-none focus:outline-none focus-visible:outline-none"
+                className="w-full bg-transparent text-xs text-[#E4E6F2] placeholder:text-[#7C80A3]/60 outline-none focus:outline-none focus-visible:outline-none"
               />
             </div>
           )}
 
           {headerBanner && (
-            <div className="border-b border-[#2A2D55] bg-[#211B3F] px-3 py-2 text-[10px] leading-snug text-[#FFB053]">
+            <div className="border-b border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-[10px] leading-snug text-[#FFB053]">
               {headerBanner}
             </div>
           )}
 
           <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {filtered.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-[#A6A9C8]">
+              <div className="px-3 py-4 text-center text-xs text-[#7C80A3]">
                 No matches found
               </div>
             ) : (
@@ -357,8 +357,8 @@ export function PixelSelect({
                   <React.Fragment key={opt.value}>
                     {showGroupHeader && (
                       <div
-                        className={`font-pixel px-2 pb-1 text-[8px] uppercase tracking-wider text-[#A6A9C8] ${
-                          idx > 0 ? "mt-2 border-t border-[#2A2D55] pt-2" : "pt-0.5"
+                        className={`font-mono-num px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#7C80A3] ${
+                          idx > 0 ? "mt-2 border-t border-white/[0.08] pt-2" : "pt-0.5"
                         }`}
                       >
                         {opt.group}
@@ -378,14 +378,14 @@ export function PixelSelect({
                       onClick={() => {
                         if (!opt.disabled) handleSelect(opt.value);
                       }}
-                      className={`relative flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-2 text-left transition-all duration-100 ${
+                      className={`relative flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-all duration-100 ${
                         opt.disabled
-                          ? "cursor-not-allowed opacity-55 text-[#A6A9C8]"
+                          ? "cursor-not-allowed opacity-55 text-[#7C80A3]"
                           : isSelected
-                          ? "border border-[#E96C2F] bg-[#211B3F] text-[#F1F1F7]"
+                          ? "border border-[#E96C2F] bg-[#1C1F38] text-[#E4E6F2]"
                           : isHighlighted
-                          ? "translate-x-[2px] bg-[#22255A] text-[#F1F1F7]"
-                          : "text-[#A6A9C8] hover:text-[#F1F1F7]"
+                          ? "translate-x-[2px] bg-[#232746] text-[#E4E6F2]"
+                          : "text-[#7C80A3] hover:text-[#E4E6F2]"
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -393,7 +393,7 @@ export function PixelSelect({
                           <span
                             className={`truncate font-semibold ${
                               isSm ? "text-[11px]" : "text-xs"
-                            } ${isSelected ? "text-[#FFB053]" : "text-[#F1F1F7]"}`}
+                            } ${isSelected ? "text-[#FFB053]" : "text-[#E4E6F2]"}`}
                           >
                             {opt.label}
                           </span>
@@ -402,7 +402,7 @@ export function PixelSelect({
                                 <span
                                   key={`${b.text}:${b.tone ?? "lang"}`}
                                   title={b.title}
-                                  className={`font-pixel shrink-0 rounded-[3px] border px-1.5 py-0.5 text-[7.5px] uppercase ${
+                                  className={`font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] leading-none uppercase ${
                                     BADGE_TONE_CLASSES[b.tone ?? "lang"]
                                   }`}
                                 >
@@ -410,20 +410,20 @@ export function PixelSelect({
                                 </span>
                               ))
                             : opt.badge && (
-                                <span className="font-pixel shrink-0 rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
+                                <span className="font-mono-num shrink-0 rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[9.5px] leading-none uppercase text-[#8196F8]">
                                   {opt.badge}
                                 </span>
                               )}
                         </div>
                         {opt.hint && (
-                          <div className="mt-0.5 truncate text-[10px] text-[#A6A9C8]">
+                          <div className="mt-0.5 truncate text-[10px] text-[#7C80A3]">
                             {opt.hint}
                           </div>
                         )}
                       </div>
 
                       {isSelected && (
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border border-[#131313] bg-[#E96C2F] text-[#131313]">
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-white/[0.10] bg-[#E96C2F] text-[#131313]">
                           <Check className="h-3 w-3 stroke-[3]" />
                         </span>
                       )}
@@ -435,7 +435,7 @@ export function PixelSelect({
           </div>
 
           {footer && (
-            <div className="border-t-2 border-[#2A2D55] bg-[#0E0F26] px-2.5 py-2">
+            <div className="border-t border-white/[0.09] bg-[#101223] px-2.5 py-2">
               {footer}
             </div>
           )}

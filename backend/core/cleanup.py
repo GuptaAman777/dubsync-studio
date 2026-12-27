@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
@@ -56,11 +57,24 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
         await db.execute("DELETE FROM projects WHERE id = ? AND owner_id = ?", (project_id, owner_id))
         await db.commit()
 
-    dub_only_path = None
-    cs_input_m4a = None
-    if proj.get("dubbed_wav_path"):
-        dub_only_path = str(Path(proj["dubbed_wav_path"]).parent / f"{project_id}_dub_only.wav")
-        cs_input_m4a = str(Path(proj["dubbed_wav_path"]).parent / f"{project_id}_cs_input.m4a")
+    extra_export_files: list[str] = []
+    exports_dirs = set()
+    for col in ("dubbed_wav_path", "exported_mp4_path", "exported_srt_path", "cs_video_path", "cs_audio_path"):
+        val = proj.get(col)
+        if val:
+            exports_dirs.add(Path(val).parent)
+    exports_dirs.add(db_path.parent / "exports")
+    for exp_dir in exports_dirs:
+        if not exp_dir.is_dir():
+            continue
+        dub_only = exp_dir / f"{project_id}_dub_only.wav"
+        if dub_only.is_file():
+            extra_export_files.append(str(dub_only))
+        for m4a in exp_dir.glob(f"{project_id}_*_cs_input.m4a"):
+            extra_export_files.append(str(m4a))
+        legacy_m4a = exp_dir / f"{project_id}_cs_input.m4a"
+        if legacy_m4a.is_file():
+            extra_export_files.append(str(legacy_m4a))
 
     _unlink_many(
         [
@@ -68,15 +82,23 @@ async def delete_project_and_files(db_path: Path, project_id: str, owner_id: str
             proj.get("stt_wav_path"),
             proj.get("original_wav_path"),
             proj.get("dubbed_wav_path"),
-            dub_only_path,
-            cs_input_m4a,
             proj.get("exported_mp4_path"),
             proj.get("exported_srt_path"),
             proj.get("cs_video_path"),
             proj.get("cs_audio_path"),
             proj.get("cs_srt_path"),
+            *extra_export_files,
         ]
     )
+    # Remove cached AI stem directory if present
+    orig_ref = proj.get("original_wav_path") or proj.get("original_video_path")
+    if orig_ref:
+        ref_parent = Path(orig_ref).parent
+        stems_dir = ref_parent / f"{project_id}_stems"
+        if stems_dir.is_dir():
+            shutil.rmtree(stems_dir, ignore_errors=True)
+        for spk_wav in ref_parent.glob(f"{project_id}_spk_*.wav"):
+            _unlink_many([str(spk_wav)])
 
     # Remove segment cache WAVs only if no remaining segment references them
     if keys:

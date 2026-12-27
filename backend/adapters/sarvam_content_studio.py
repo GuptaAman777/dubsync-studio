@@ -20,6 +20,7 @@ import math
 import mimetypes
 import os
 import shutil
+import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -40,7 +41,9 @@ CONTENT_STUDIO_POLL_INTERVAL_SEC = 3.0
 CONTENT_STUDIO_MAX_WAIT_SEC = 600.0
 _UPLOAD_CHUNK_BYTES = 256 * 1024  # 256 KB streaming chunks
 _DOWNLOAD_CHUNK_BYTES = 256 * 1024
+_MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024  # 512 MB safety cap
 _MAX_CONSECUTIVE_POLL_5XX = 5
+_CS_SYNC_LOCKS: Dict[str, asyncio.Lock] = {}
 
 # Verified Pay-As-You-Go rates from docs.sarvam.ai (INR / credits, excl. GST; 1 credit = Rs 1)
 CS_RATE_PER_MIN_INR = 80.0          # editor_flow=false (regular rate from 1 Jan 2027)
@@ -223,6 +226,7 @@ async def _safe_stream_download(
     base_url: str,
     api_key: str,
     max_redirects: int = 5,
+    max_bytes: int = _MAX_DOWNLOAD_BYTES,
 ) -> int:
     """
     Stream signed export URL directly to disk without leaking api-subscription-key
@@ -241,6 +245,15 @@ async def _safe_stream_download(
             if resp.status_code >= 400:
                 body_preview = (await resp.aread()).decode("utf-8", errors="replace")[:200]
                 raise RuntimeError(f"Content Studio export download failed (HTTP {resp.status_code}): {body_preview}")
+            cl_hdr = resp.headers.get("content-length")
+            if cl_hdr:
+                try:
+                    if int(cl_hdr) > max_bytes:
+                        raise RuntimeError(
+                            f"Content Studio export exceeds max allowed size ({int(cl_hdr)} > {max_bytes} bytes)."
+                        )
+                except ValueError:
+                    pass
             dest_path.parent.mkdir(parents=True, exist_ok=True)
             tmp_path = dest_path.with_suffix(dest_path.suffix + ".part")
             total = 0
@@ -248,8 +261,12 @@ async def _safe_stream_download(
                 with open(tmp_path, "wb") as out_f:
                     async for chunk in resp.aiter_bytes(_DOWNLOAD_CHUNK_BYTES):
                         if chunk:
-                            out_f.write(chunk)
                             total += len(chunk)
+                            if total > max_bytes:
+                                raise RuntimeError(
+                                    f"Content Studio export exceeded max download limit ({max_bytes} bytes)."
+                                )
+                            out_f.write(chunk)
                 os.replace(tmp_path, dest_path)
             except Exception:
                 tmp_path.unlink(missing_ok=True)
@@ -337,15 +354,24 @@ class SarvamContentStudioAdapter:
         grace_polls_for_srt = 0
 
         for _ in range(max_export_polls):
-            r_exp = await client.get(
-                f"{base_url}/dubbing/jobs/{job_id}/export-status",
-                headers={"api-subscription-key": self.settings.sarvam_api_key},
-                timeout=30.0,
-            )
+            try:
+                r_exp = await client.get(
+                    f"{base_url}/dubbing/jobs/{job_id}/export-status",
+                    headers={"api-subscription-key": self.settings.sarvam_api_key},
+                    timeout=30.0,
+                )
+            except httpx.TransportError as exc:
+                logger.warning("Content Studio export-status transport blip (%s); retrying.", exc)
+                await asyncio.sleep(CONTENT_STUDIO_POLL_INTERVAL_SEC)
+                continue
             if r_exp.status_code in (401, 403, 404):
                 raise RuntimeError(f"Content Studio export-status failed (HTTP {r_exp.status_code}).")
             if r_exp.status_code < 400:
-                exp_data = _extract_data(r_exp.json())
+                try:
+                    exp_data = _extract_data(r_exp.json())
+                except ValueError:
+                    await asyncio.sleep(CONTENT_STUDIO_POLL_INTERVAL_SEC)
+                    continue
                 exports_list = exp_data.get("exports") or []
                 primary_ready = any(
                     e.get("export_type") in ((primary_export, "audio_vocals") if mode == "audio" else (primary_export,))
@@ -433,70 +459,77 @@ class SarvamContentStudioAdapter:
         Poll an existing Content Studio job_id and download completed exports (0 extra credits).
         Recovers stranded jobs left behind by server restarts.
         """
-        async with open_db(self.settings.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
-            row = await cur.fetchone()
-        if not row:
-            raise KeyError(f"Project not found: {project_id}")
-        proj = dict(row)
-        job_id = str(proj.get("cs_job_id") or "").strip()
-        if not job_id:
-            raise ValueError("No Content Studio job ID found for this project yet.")
+        lock = _CS_SYNC_LOCKS.setdefault(project_id, asyncio.Lock())
+        if lock.locked():
+            raise RuntimeError("Content Studio sync is already running for this project.")
+        async with lock:
+            async with open_db(self.settings.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                cur = await db.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
+                row = await cur.fetchone()
+            if not row:
+                raise KeyError(f"Project not found: {project_id}")
+            proj = dict(row)
+            job_id = str(proj.get("cs_job_id") or "").strip()
+            if not job_id:
+                raise ValueError("No Content Studio job ID found for this project yet.")
 
-        mode = "video" if proj.get("cs_mode") == "video" else "audio"
-        video_path = Path(proj["original_video_path"])
-        out_mp4 = self.settings.exports_dir / f"{project_id}_cs_dubbed.mp4"
-        out_wav = self.settings.exports_dir / f"{project_id}_cs_dubbed.wav"
-        out_srt = self.settings.exports_dir / f"{project_id}_cs_dubbed.srt"
+            mode = "video" if proj.get("cs_mode") == "video" else "audio"
+            video_path = Path(proj["original_video_path"])
+            out_mp4 = self.settings.exports_dir / f"{project_id}_cs_dubbed.mp4"
+            out_wav = self.settings.exports_dir / f"{project_id}_cs_dubbed.wav"
+            out_srt = self.settings.exports_dir / f"{project_id}_cs_dubbed.srt"
 
-        if self.settings.dry_run or job_id.startswith("mock-cs-"):
-            if out_mp4.exists():
-                await self._set_cs_progress(
-                    project_id,
-                    status="completed",
+            if self.settings.dry_run or job_id.startswith("mock-cs-"):
+                if out_mp4.exists():
+                    await self._set_cs_progress(
+                        project_id,
+                        status="completed",
+                        mode=mode,
+                        step=f"Ready ({mode.upper()} · DRY RUN)",
+                        pct=100,
+                    )
+                    return {"status": "completed", "job_id": job_id, "recovered": True}
+                return {"status": proj.get("cs_status") or "idle", "job_id": job_id, "recovered": False}
+
+            base_url = self.settings.sarvam_base_url.rstrip("/")
+            async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=20.0)) as client:
+                r_live = await client.get(
+                    f"{base_url}/dubbing/jobs/{job_id}/live-status",
+                    headers={"api-subscription-key": self.settings.sarvam_api_key},
+                    timeout=30.0,
+                )
+                if r_live.status_code in (401, 403, 404):
+                    raise RuntimeError(f"Content Studio sync failed (HTTP {r_live.status_code}).")
+                if r_live.status_code < 400:
+                    try:
+                        live = _extract_data(r_live.json())
+                    except ValueError as exc:
+                        raise RuntimeError("Content Studio live-status returned invalid JSON.") from exc
+                    st = str(live.get("status") or "").lower()
+                    pct = max(30, min(90, _parse_progress_pct(live.get("progress"), default=40)))
+                    label = str(live.get("current_step_label") or live.get("current_step") or "Dubbing...")
+                    if st == "failed":
+                        err_msg = str(live.get("error_message") or "Content Studio dubbing job failed.")
+                        await self._set_cs_progress(project_id, status="error", mode=mode, step="Failed", pct=0, error=err_msg)
+                        return {"status": "error", "job_id": job_id, "error": err_msg}
+                    if st != "completed":
+                        await self._set_cs_progress(project_id, status="processing", mode=mode, step=label, pct=pct)
+                        return {"status": "processing", "job_id": job_id, "progress_pct": pct, "step": label}
+
+                await self._download_and_finalize_exports(
+                    client,
+                    project_id=project_id,
+                    job_id=job_id,
                     mode=mode,
-                    step=f"Ready ({mode.upper()} · DRY RUN)",
-                    pct=100,
+                    video_path=video_path,
+                    base_url=base_url,
+                    out_mp4=out_mp4,
+                    out_wav=out_wav,
+                    out_srt=out_srt,
+                    max_export_polls=5,
                 )
                 return {"status": "completed", "job_id": job_id, "recovered": True}
-            return {"status": proj.get("cs_status") or "idle", "job_id": job_id, "recovered": False}
-
-        base_url = self.settings.sarvam_base_url.rstrip("/")
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=20.0)) as client:
-            r_live = await client.get(
-                f"{base_url}/dubbing/jobs/{job_id}/live-status",
-                headers={"api-subscription-key": self.settings.sarvam_api_key},
-                timeout=30.0,
-            )
-            if r_live.status_code in (401, 403, 404):
-                raise RuntimeError(f"Content Studio sync failed (HTTP {r_live.status_code}).")
-            if r_live.status_code < 400:
-                live = _extract_data(r_live.json())
-                st = str(live.get("status") or "").lower()
-                pct = max(30, min(90, _parse_progress_pct(live.get("progress"), default=40)))
-                label = str(live.get("current_step_label") or live.get("current_step") or "Dubbing...")
-                if st == "failed":
-                    err_msg = str(live.get("error_message") or "Content Studio dubbing job failed.")
-                    await self._set_cs_progress(project_id, status="error", mode=mode, step="Failed", pct=0, error=err_msg)
-                    return {"status": "error", "job_id": job_id, "error": err_msg}
-                if st != "completed":
-                    await self._set_cs_progress(project_id, status="processing", mode=mode, step=label, pct=pct)
-                    return {"status": "processing", "job_id": job_id, "progress_pct": pct, "step": label}
-
-            await self._download_and_finalize_exports(
-                client,
-                project_id=project_id,
-                job_id=job_id,
-                mode=mode,
-                video_path=video_path,
-                base_url=base_url,
-                out_mp4=out_mp4,
-                out_wav=out_wav,
-                out_srt=out_srt,
-                max_export_polls=5,
-            )
-            return {"status": "completed", "job_id": job_id, "recovered": True}
 
     async def run_dub_job(
         self,
@@ -730,29 +763,49 @@ class SarvamContentStudioAdapter:
                         f"Content Studio start failed (HTTP {r_start.status_code}): {r_start.text[:300]}"
                     )
 
-                # Step 4: Poll live-status until completed/failed (fast-fail on 401/403/404 or repeated 5xx)
-                elapsed = 0.0
-                consecutive_5xx = 0
-                while elapsed < CONTENT_STUDIO_MAX_WAIT_SEC:
-                    r_live = await client.get(
-                        f"{base_url}/dubbing/jobs/{job_id}/live-status",
-                        headers={"api-subscription-key": self.settings.sarvam_api_key},
-                        timeout=30.0,
-                    )
+                # Step 4: Poll live-status until completed/failed using wall-clock monotonic deadline
+                deadline = time.monotonic() + CONTENT_STUDIO_MAX_WAIT_SEC
+                consecutive_transient = 0
+                while time.monotonic() < deadline:
+                    try:
+                        r_live = await client.get(
+                            f"{base_url}/dubbing/jobs/{job_id}/live-status",
+                            headers={"api-subscription-key": self.settings.sarvam_api_key},
+                            timeout=30.0,
+                        )
+                    except httpx.TransportError as exc:
+                        consecutive_transient += 1
+                        if consecutive_transient >= _MAX_CONSECUTIVE_POLL_5XX:
+                            raise RuntimeError(
+                                f"Content Studio live-status transport error ({consecutive_transient}x): {exc}. "
+                                "Click Sync Status later to recover this job without re-billing."
+                            ) from exc
+                        await asyncio.sleep(CONTENT_STUDIO_POLL_INTERVAL_SEC)
+                        continue
                     if r_live.status_code in (401, 403, 404):
                         raise RuntimeError(
                             f"Content Studio live-status failed (HTTP {r_live.status_code}); check API key or job ID."
                         )
-                    if r_live.status_code >= 500:
-                        consecutive_5xx += 1
-                        if consecutive_5xx >= _MAX_CONSECUTIVE_POLL_5XX:
+                    if r_live.status_code >= 500 or r_live.status_code == 429:
+                        consecutive_transient += 1
+                        if consecutive_transient >= _MAX_CONSECUTIVE_POLL_5XX:
                             raise RuntimeError(
-                                f"Content Studio returned HTTP {r_live.status_code} repeatedly ({consecutive_5xx}x). "
+                                f"Content Studio returned HTTP {r_live.status_code} repeatedly ({consecutive_transient}x). "
                                 "Click Sync Status later to recover this job without re-billing."
                             )
                     elif r_live.status_code < 400:
-                        consecutive_5xx = 0
-                        live = _extract_data(r_live.json())
+                        try:
+                            live = _extract_data(r_live.json())
+                        except ValueError:
+                            consecutive_transient += 1
+                            if consecutive_transient >= _MAX_CONSECUTIVE_POLL_5XX:
+                                raise RuntimeError(
+                                    "Content Studio live-status returned invalid JSON repeatedly. "
+                                    "Click Sync Status later to recover outputs."
+                                )
+                            await asyncio.sleep(CONTENT_STUDIO_POLL_INTERVAL_SEC)
+                            continue
+                        consecutive_transient = 0
                         st = str(live.get("status") or "").lower()
                         pct = _parse_progress_pct(live.get("progress"), default=35)
                         label = str(live.get("current_step_label") or live.get("current_step") or "Dubbing...")
@@ -770,7 +823,6 @@ class SarvamContentStudioAdapter:
                         if st == "completed":
                             break
                     await asyncio.sleep(CONTENT_STUDIO_POLL_INTERVAL_SEC)
-                    elapsed += CONTENT_STUDIO_POLL_INTERVAL_SEC
                 else:
                     raise RuntimeError(
                         "Content Studio dubbing timed out after 10 minutes. Click Sync Status later to recover outputs."

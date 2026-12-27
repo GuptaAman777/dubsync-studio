@@ -1,0 +1,308 @@
+{
+  "fps": 60,
+  "width": 1280,
+  "height": 720,
+  "video_duration_sec": 19.5,
+  "supported_audio_langs": [
+    "en",
+    "hi",
+    "hinglish",
+    "bn",
+    "ta",
+    "te",
+    "gu",
+    "kn",
+    "ml",
+    "mr",
+    "pa",
+    "or"
+  ],
+  "locale_fallbacks": {
+    "as": "bn",
+    "brx": "hi",
+    "doi": "hi",
+    "kok": "hi",
+    "ks": "hi",
+    "mai": "hi",
+    "mni": "en",
+    "ne": "hi",
+    "sa": "hi",
+    "sat": "hi",
+    "sd": "hi",
+    "ur": "hi"
+  },
+  "voices": {
+    "en": {
+      "name": "English (India)",
+      "speaker": "aparna_en_companion",
+      "model": "bulbul:v4-pro",
+      "lang_code": "en-IN"
+    },
+    "hi": {
+      "name": "Hindi",
+      "speaker": "rehan_hi_social",
+      "model": "bulbul:v4-pro",
+      "lang_code": "hi-IN"
+    },
+    "hinglish": {
+      "name": "Hinglish",
+      "speaker": "sunny_hi_reels",
+      "model": "bulbul:v4-pro",
+      "lang_code": "hi-IN"
+    },
+    "bn": {
+      "name": "Bengali",
+      "speaker": "bimal_bn_suspense",
+      "model": "bulbul:v4-pro",
+      "lang_code": "bn-IN"
+    },
+    "ta": {
+      "name": "Tamil",
+      "speaker": "gokul_ta_narration",
+      "model": "bulbul:v4-pro",
+      "lang_code": "ta-IN"
+    },
+    "te": {
+      "name": "Telugu",
+      "speaker": "kavitha_te_narration",
+      "model": "bulbul:v4-pro",
+      "lang_code": "te-IN"
+    },
+    "gu": {
+      "name": "Gujarati",
+      "speaker": "shubh_enhi_companion",
+      "model": "bulbul:v4-pro",
+      "lang_code": "gu-IN"
+    },
+    "kn": {
+      "name": "Kannada",
+      "speaker": "suchitra_kn_narration",
+      "model": "bulbul:v4-pro",
+      "lang_code": "kn-IN"
+    },
+    "ml": {
+      "name": "Malayalam",
+      "speaker": "anagha_ml_companion",
+      "model": "bulbul:v4-flash",
+      "lang_code": "ml-IN"
+    },
+    "mr": {
+      "name": "Marathi",
+      "speaker": "mrunal_mr_narration",
+      "model": "bulbul:v4-pro",
+      "lang_code": "mr-IN"
+    },
+    "pa": {
+      "name": "Punjabi",
+      "speaker": "harpreet_pa_narration",
+      "model": "bulbul:v4-pro",
+      "lang_code": "pa-IN"
+    },
+    "or": {
+      "name": "Odia",
+      "speaker": "debasish_or_narration",
+      "model": "bulbul:v4-flash",
+      "lang_code": "od-IN"
+    }
+  },
+  "steps": {
+    "step1": {
+      "video": "/api/demos/step1.mp4",
+      "duration_sec": 19.5,
+      "audio": {
+        "en": {
+          "duration_sec": 18.52,
+          "speaker": "aparna_en_companion",
+          "model": "bulbul:v4-pro"
+        },
+        "hi": {
+          "duration_sec": 18.51,
+          "speaker": "rehan_hi_social",
+          "model": "bulbul:v4-pro"
+        },
+        "hinglish": {
+          "duration_sec": 16.36,
+          "speaker": "sunny_hi_reels",
+          "model": "bulbul:v4-pro"
+        },
+        "bn": {
+          "duration_sec": 18.51,
+          "speaker": "bimal_bn_suspense",
+          "model": "bulbul:v4-pro"
+        },
+        "ta": {
+          "duration_sec": 19.51,
+          "speaker": "gokul_ta_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "te": {
+          "duration_sec": 21.88,
+          "speaker": "kavitha_te_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "gu": {
+          "duration_sec": 18.5,
+          "speaker": "shubh_enhi_companion",
+          "model": "bulbul:v4-pro"
+        },
+        "kn": {
+          "duration_sec": 19.81,
+          "speaker": "suchitra_kn_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "ml": {
+          "duration_sec": 18.51,
+          "speaker": "anagha_ml_companion",
+          "model": "bulbul:v4-flash"
+        },
+        "mr": {
+          "duration_sec": 18.51,
+          "speaker": "mrunal_mr_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "pa": {
+          "duration_sec": 18.51,
+          "speaker": "harpreet_pa_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "or": {
+          "duration_sec": 19.11,
+          "speaker": "debasish_or_narration",
+          "model": "bulbul:v4-flash"
+        }
+      }
+    },
+    "step2": {
+      "video": "/api/demos/step2.mp4",
+      "duration_sec": 19.5,
+      "audio": {
+        "en": {
+          "duration_sec": 18.51,
+          "speaker": "aparna_en_companion",
+          "model": "bulbul:v4-pro"
+        },
+        "hi": {
+          "duration_sec": 18.51,
+          "speaker": "rehan_hi_social",
+          "model": "bulbul:v4-pro"
+        },
+        "hinglish": {
+          "duration_sec": 18.51,
+          "speaker": "sunny_hi_reels",
+          "model": "bulbul:v4-pro"
+        },
+        "bn": {
+          "duration_sec": 18.5,
+          "speaker": "bimal_bn_suspense",
+          "model": "bulbul:v4-pro"
+        },
+        "ta": {
+          "duration_sec": 18.5,
+          "speaker": "gokul_ta_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "te": {
+          "duration_sec": 18.49,
+          "speaker": "kavitha_te_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "gu": {
+          "duration_sec": 18.52,
+          "speaker": "shubh_enhi_companion",
+          "model": "bulbul:v4-pro"
+        },
+        "kn": {
+          "duration_sec": 18.48,
+          "speaker": "suchitra_kn_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "ml": {
+          "duration_sec": 18.5,
+          "speaker": "anagha_ml_companion",
+          "model": "bulbul:v4-flash"
+        },
+        "mr": {
+          "duration_sec": 18.51,
+          "speaker": "mrunal_mr_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "pa": {
+          "duration_sec": 18.64,
+          "speaker": "harpreet_pa_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "or": {
+          "duration_sec": 18.5,
+          "speaker": "debasish_or_narration",
+          "model": "bulbul:v4-flash"
+        }
+      }
+    },
+    "step3": {
+      "video": "/api/demos/step3.mp4",
+      "duration_sec": 19.5,
+      "audio": {
+        "en": {
+          "duration_sec": 19.11,
+          "speaker": "aparna_en_companion",
+          "model": "bulbul:v4-pro"
+        },
+        "hi": {
+          "duration_sec": 19.85,
+          "speaker": "rehan_hi_social",
+          "model": "bulbul:v4-pro"
+        },
+        "hinglish": {
+          "duration_sec": 18.94,
+          "speaker": "sunny_hi_reels",
+          "model": "bulbul:v4-pro"
+        },
+        "bn": {
+          "duration_sec": 18.5,
+          "speaker": "bimal_bn_suspense",
+          "model": "bulbul:v4-pro"
+        },
+        "ta": {
+          "duration_sec": 23.68,
+          "speaker": "gokul_ta_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "te": {
+          "duration_sec": 22.76,
+          "speaker": "kavitha_te_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "gu": {
+          "duration_sec": 21.37,
+          "speaker": "shubh_enhi_companion",
+          "model": "bulbul:v4-pro"
+        },
+        "kn": {
+          "duration_sec": 24.42,
+          "speaker": "suchitra_kn_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "ml": {
+          "duration_sec": 19.35,
+          "speaker": "anagha_ml_companion",
+          "model": "bulbul:v4-flash"
+        },
+        "mr": {
+          "duration_sec": 20.41,
+          "speaker": "mrunal_mr_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "pa": {
+          "duration_sec": 22.19,
+          "speaker": "harpreet_pa_narration",
+          "model": "bulbul:v4-pro"
+        },
+        "or": {
+          "duration_sec": 19.67,
+          "speaker": "debasish_or_narration",
+          "model": "bulbul:v4-flash"
+        }
+      }
+    }
+  }
+}

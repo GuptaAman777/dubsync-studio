@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ChevronDown,
   Clapperboard,
   Clock,
   Download,
   Film,
+  Info,
   Loader2,
   Mic,
   RefreshCw,
@@ -180,6 +182,14 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
   );
 
   const csStatus = project.cs_status || "";
+  const [expanded, setExpanded] = useState(
+    () => project.cs_status === "processing" || project.cs_status === "error"
+  );
+  useEffect(() => {
+    if (project.cs_status === "processing" || project.cs_status === "error") {
+      setExpanded(true);
+    }
+  }, [project.cs_status]);
   const isBusy = starting || csStatus === "processing";
   const pct = project.cs_progress_pct ?? 0;
   const est = project.cost_estimate;
@@ -227,7 +237,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
     <div className="space-y-2.5">
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <div className="space-y-1">
-          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+          <label className="block text-[11px] font-medium text-[#7C80A3]">
             {t("cs.sourceLang")}
           </label>
           <PixelSelect
@@ -240,7 +250,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
           />
         </div>
         <div className="space-y-1">
-          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+          <label className="block text-[11px] font-medium text-[#7C80A3]">
             {t("cs.targetLang")}
           </label>
           <PixelSelect
@@ -254,7 +264,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
           />
         </div>
         <div className="space-y-1">
-          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+          <label className="block text-[11px] font-medium text-[#7C80A3]">
             {t("cs.numSpeakers")}
           </label>
           <PixelSelect
@@ -266,7 +276,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
           />
         </div>
         <div className="space-y-1">
-          <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+          <label className="block text-[11px] font-medium text-[#7C80A3]">
             {t("cs.translationStyle")}
           </label>
           <PixelSelect
@@ -281,7 +291,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
       </div>
 
       <div className="space-y-1">
-        <label className="font-pixel block text-[8px] uppercase text-[#A6A9C8]">
+        <label className="block text-[11px] font-medium text-[#7C80A3]">
           {t("cs.voice")}
         </label>
         <PixelSelect
@@ -302,25 +312,25 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
         type="button"
         disabled={isBusy}
         onClick={() => setInputMode("audio")}
-        className={`flex items-start gap-2 rounded-[4px] border-2 px-3 py-2 text-left transition ${
+        className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
           inputMode === "audio"
-            ? "border-[#E96C2F] bg-[#2B1F21] text-[#FBFAFA]"
-            : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#8196F8]"
+            ? "border-[#E96C2F]/60 bg-[#E96C2F]/10 text-[#E4E6F2]"
+            : "border-white/10 bg-[#101223] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#B8BCD4]"
         } disabled:opacity-60`}
       >
         <Mic
           className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-            inputMode === "audio" ? "text-[#E96C2F]" : "text-[#A6A9C8]"
+            inputMode === "audio" ? "text-[#E96C2F]" : "text-[#7C80A3]"
           }`}
         />
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
             {t("cs.audioOnly")}
-            <span className="font-pixel rounded-[2px] border border-[#6FD39C]/70 bg-[#13262B] px-1 py-0.5 text-[7px] uppercase text-[#6FD39C]">
+            <span className="rounded bg-[#6FD39C]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#6FD39C]">
               {t("cs.fast")}
             </span>
           </div>
-          <div className="mt-0.5 text-[10px] text-[#A6A9C8]">
+          <div className="font-mono-num mt-0.5 text-[11px] text-[#7C80A3]">
             {t("cs.audioSub", { size: formatMb(est?.audio_est_mb) })}
           </div>
         </div>
@@ -330,25 +340,25 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
         type="button"
         disabled={isBusy}
         onClick={() => setInputMode("video")}
-        className={`flex items-start gap-2 rounded-[4px] border-2 px-3 py-2 text-left transition ${
+        className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
           inputMode === "video"
-            ? "border-[#FFB053] bg-[#3A2A12]/60 text-[#FBFAFA]"
-            : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#8196F8]"
+            ? "border-[#FFB053]/60 bg-[#FFB053]/10 text-[#E4E6F2]"
+            : "border-white/10 bg-[#101223] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#B8BCD4]"
         } disabled:opacity-60`}
       >
         <Film
           className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-            inputMode === "video" ? "text-[#FFB053]" : "text-[#A6A9C8]"
+            inputMode === "video" ? "text-[#FFB053]" : "text-[#7C80A3]"
           }`}
         />
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
             {t("cs.fullVideo")}
-            <span className="font-pixel rounded-[2px] border border-[#FFB053]/70 bg-[#3A2A12] px-1 py-0.5 text-[7px] uppercase text-[#FFB053]">
+            <span className="rounded bg-[#FFB053]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#FFB053]">
               {t("cs.slower")}
             </span>
           </div>
-          <div className="mt-0.5 text-[10px] text-[#A6A9C8]">
+          <div className="font-mono-num mt-0.5 text-[11px] text-[#7C80A3]">
             {t("cs.videoSub", { size: formatMb(est?.video_mb) })}
           </div>
         </div>
@@ -356,106 +366,98 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
     </div>
   );
 
+  const debugTooltip = est
+    ? `Breakdown: STT ₹${est.breakdown.stt.toFixed(2)} · Translate ₹${est.breakdown.translate.toFixed(2)}${est.same_language_skip_translate ? " (skipped)" : ""} · Prism ₹${est.breakdown.prism.toFixed(3)} · LLM ₹${est.breakdown.llm.toFixed(2)} · TTS ₹${est.breakdown.tts.toFixed(2)}. ${est.promo_active ? `Starts at ₹40/min until ${est.promo_ends_on} (₹80/min regular after). ` : "Regular rate ₹80/min. "}Audio Only & Video cost the same (editor_flow=false; true = ₹${est.content_studio_editor_credits.toFixed(2)} regular). Excl. GST; bulbul:v4-pro Beta uses published v4-flash rate (₹2/1K chars).`
+    : "";
+
   return (
-    <div className="pixel-card w-full min-w-0 max-w-full space-y-3 overflow-visible p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#8196F8]">
-            <Clapperboard className="h-4 w-4 text-[#131313]" />
+    <div className="studio-card w-full min-w-0 max-w-full overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-[#1C1F38]/60"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#8196F8]/15 text-[#8196F8]">
+            <Clapperboard className="h-3.5 w-3.5" />
           </div>
-          <div>
-            <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
-              {t("cs.badge")}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="truncate text-xs font-semibold text-[#E4E6F2]">
+                {t("cs.title")}
+              </span>
+              <span className="rounded bg-[#8196F8]/[0.12] px-1.5 py-0.5 text-[10px] font-semibold leading-none uppercase tracking-wide text-[#8196F8]">
+                Beta
+              </span>
+              {csStatus === "completed" && (
+                <span className="rounded bg-[#6FD39C]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#6FD39C]">
+                  {t("cs.ready")}
+                </span>
+              )}
+              {csStatus === "processing" && (
+                <span className="font-mono-num inline-flex items-center gap-1 rounded bg-[#E96C2F]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FFB053]">
+                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                  {pct}%
+                </span>
+              )}
             </div>
-            <h4 className="text-xs font-bold text-[#FBFAFA]">
-              {t("cs.title")}
-            </h4>
+            {est && (
+              <p className="font-mono-num truncate text-[11px] text-[#7C80A3]">
+                Est. ₹{est.content_studio_effective_credits.toFixed(0)}
+                {est.promo_active ? ` (${est.promo_discount_pct}% off)` : ""} · vs ₹
+                {est.dubsync_credits.toFixed(2)} DubSync · {est.billed_seconds}s billed
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {csStatus === "completed" && (
-            <>
-              <span className="font-pixel rounded-[3px] border border-[#8196F8] bg-[#181A3A] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
-                {(project.cs_mode || "audio").toUpperCase()}
-              </span>
-              <span className="font-pixel rounded-[3px] border border-[#6FD39C] bg-[#13262B] px-1.5 py-0.5 text-[8px] uppercase text-[#6FD39C]">
-                {t("cs.ready")}
-              </span>
-            </>
-          )}
+        <div className="flex shrink-0 items-center gap-1.5 text-xs text-[#B8BCD4]">
+          <span className="hidden sm:inline">{expanded ? "Hide" : "Configure"}</span>
+          <ChevronDown
+            className={`h-4 w-4 text-[#7C80A3] transition-transform ${expanded ? "rotate-180" : ""}`}
+          />
         </div>
-      </div>
+      </button>
 
-      {/* Live credit & cost comparison calculator */}
-      {est && (
-        <div className="space-y-2 rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26] p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-pixel text-[8px] uppercase text-[#A6A9C8]">
-              {t("cs.estCostHeader", { sec: est.billed_seconds })}
-            </span>
-            <span className="font-pixel rounded-[3px] border border-[#FFB053] bg-[#3A2A12] px-1.5 py-0.5 text-[8px] uppercase text-[#FFB053]">
-              {t("cs.costCompare", { mult: est.multiplier.toFixed(1) })}
-              {est.promo_active ? t("cs.costRegular", { mult: est.multiplier_regular.toFixed(1) }) : ""}
-            </span>
-          </div>
-
-          {est.promo_active && (
-            <div className="flex flex-wrap items-center gap-1.5 rounded-[3px] border border-[#6FD39C]/70 bg-[#13262B] px-2 py-1 text-[10px] font-semibold text-[#6FD39C]">
-              <span className="font-pixel rounded-[2px] border border-[#6FD39C] bg-[#0E0F26] px-1 py-0.5 text-[7px] uppercase">
-                {t("cs.promoOff", { pct: est.promo_discount_pct })}
-              </span>
-              <span>{t("cs.promoBanner")}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-[3px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1.5">
-              <div className="text-[10px] text-[#A6A9C8]">
-                {est.promo_active ? t("cs.csLabelPromo") : t("cs.csLabelRegular")}
-              </div>
-              <div className="flex flex-wrap items-baseline gap-1.5 font-mono text-sm font-bold text-[#FFB053]">
-                {est.promo_active && (
-                  <span className="text-[11px] font-normal text-[#A6A9C8] line-through">
-                    ₹{est.content_studio_credits.toFixed(2)}
+      {expanded && (
+        <div className="space-y-3 border-t border-white/10 p-3.5">
+          {/* Compact price comparison row (debug details tucked into Info tooltip) */}
+          {est && (
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="studio-card-inset px-3 py-2">
+                <div className="flex items-center justify-between gap-1 text-[11px] text-[#7C80A3]">
+                  <span>{est.promo_active ? t("cs.csLabelPromo") : t("cs.csLabelRegular")}</span>
+                  <span
+                    title={debugTooltip}
+                    className="inline-flex cursor-help text-[#7C80A3] hover:text-[#E4E6F2]"
+                  >
+                    <Info className="h-3.5 w-3.5" />
                   </span>
-                )}
-                <span>₹{est.content_studio_effective_credits.toFixed(2)}</span>
-                <span className="text-[10px] font-normal text-[#A6A9C8]">
-                  ({est.content_studio_effective_credits.toFixed(1)} cr)
-                </span>
+                </div>
+                <div className="font-mono-num mt-0.5 flex flex-wrap items-baseline gap-1.5 text-sm font-semibold text-[#FFB053]">
+                  {est.promo_active && (
+                    <span className="text-[11px] font-normal text-[#7C80A3] line-through">
+                      ₹{est.content_studio_credits.toFixed(2)}
+                    </span>
+                  )}
+                  <span>₹{est.content_studio_effective_credits.toFixed(2)}</span>
+                </div>
+              </div>
+              <div className="studio-card-inset px-3 py-2">
+                <div className="text-[11px] text-[#7C80A3]">{t("cs.dubsyncEst")}</div>
+                <div className="font-mono-num mt-0.5 text-sm font-semibold text-[#6FD39C]">
+                  ₹{est.dubsync_credits.toFixed(2)}
+                  <span className="ml-1.5 text-[11px] font-normal text-[#7C80A3]">
+                    ~{est.multiplier.toFixed(1)}× cheaper
+                  </span>
+                </div>
               </div>
             </div>
-            <div className="rounded-[3px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1.5">
-              <div className="text-[10px] text-[#A6A9C8]">{t("cs.dubsyncEst")}</div>
-              <div className="font-mono text-sm font-bold text-[#6FD39C]">
-                ₹{est.dubsync_credits.toFixed(2)}{" "}
-                <span className="text-[10px] font-normal text-[#A6A9C8]">
-                  ({est.dubsync_credits.toFixed(1)} cr)
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="text-[10px] leading-relaxed text-[#A6A9C8]">
-            Breakdown: STT ₹{est.breakdown.stt.toFixed(2)} · Translate ₹
-            {est.breakdown.translate.toFixed(2)}
-            {est.same_language_skip_translate ? " (skipped)" : ""} · Prism ₹
-            {est.breakdown.prism.toFixed(3)} · LLM ₹{est.breakdown.llm.toFixed(2)} · TTS ₹
-            {est.breakdown.tts.toFixed(2)}.{" "}
-            {est.promo_active
-              ? `Starts at ₹40/min until ${est.promo_ends_on} (₹80/min regular after); `
-              : "Regular rate ₹80/min; "}
-            Audio Only &amp; Video cost the same (<code>editor_flow=false</code>;{" "}
-            <code>true</code> would be ₹{est.content_studio_editor_credits.toFixed(2)} regular). Excl.
-            GST; <code>bulbul:v4-pro</code> Beta uses published <code>v4-flash</code> rate (₹2/1K
-            chars).
-          </div>
-        </div>
-      )}
+          )}
 
       {localError && (
-        <div role="alert" className="rounded-[4px] border-2 border-[#FF8A80] bg-[#2D1622] px-3 py-2 text-xs text-[#FF8A80]">
+        <div role="alert" className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-3 py-2 text-xs text-[#FF8A80]">
           {localError}
         </div>
       )}
@@ -466,12 +468,12 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
           {optionsGrid}
 
           {inputMode === "video" ? (
-            <div className="flex items-start gap-2 rounded-[4px] border border-[#FFB053]/60 bg-[#3A2A12]/50 px-2.5 py-1.5 text-[11px] text-[#FFB053]">
+            <div className="flex items-start gap-2 rounded-lg border border-[#FFB053]/35 bg-[#FFB053]/10 px-2.5 py-1.5 text-[11px] text-[#FFB053]">
               <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{t("cs.videoWarn")}</span>
             </div>
           ) : (
-            <p className="text-[11px] leading-relaxed text-[#A6A9C8]">{t("cs.audioInfo")}</p>
+            <p className="text-[11px] leading-relaxed text-[#7C80A3]">{t("cs.audioInfo")}</p>
           )}
 
           <div className="flex justify-end">
@@ -479,7 +481,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
               type="button"
               disabled={isBusy}
               onClick={handleRun}
-              className="pixel-btn-sec flex items-center gap-1.5 px-4 py-1.5 text-xs hover:border-[#8196F8] disabled:opacity-50"
+              className="studio-btn studio-btn-ghost flex items-center gap-1.5 px-4 py-1.5 text-xs hover:border-[#8196F8] disabled:opacity-50"
             >
               {isBusy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E96C2F]" />
@@ -495,13 +497,13 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
       {csStatus === "processing" && (
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-[#F1F1F7]">
+            <span className="flex items-center gap-1.5 font-medium text-[#E4E6F2]">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E96C2F]" />
               {project.cs_progress_step || "Processing on Content Studio..."}
             </span>
             <span className="font-mono text-xs font-bold text-[#FFB053]">{pct}%</span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-[2px] border border-[#2A2D55] bg-[#0E0F26]">
+          <div className="h-2.5 w-full overflow-hidden rounded border border-white/[0.09] bg-[#101223]">
             <div
               className="h-full bg-[#8196F8] transition-all duration-300"
               style={{ width: `${Math.max(5, pct)}%` }}
@@ -515,7 +517,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
 
       {csStatus === "error" && (
         <div className="space-y-2.5">
-          <div className="rounded-[4px] border-2 border-[#FF8A80] bg-[#2D1622] px-3 py-2 text-xs text-[#FF8A80]">
+          <div className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-3 py-2 text-xs text-[#FF8A80]">
             {project.cs_error_message || "Content Studio dubbing failed."}
           </div>
           {modeSelector}
@@ -526,7 +528,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
                 type="button"
                 disabled={syncing || isBusy}
                 onClick={handleSync}
-                className="flex items-center gap-1.5 rounded-full border-2 border-[#8196F8] bg-[#1B224D] px-3 py-1 text-xs font-semibold text-[#A8B8FF] transition hover:bg-[#3133A3] hover:text-[#F1F1F7] disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-full border border-[#8196F8] bg-[#8196F8]/[0.12] px-3 py-1 text-xs font-semibold text-[#A8B8FF] transition hover:bg-[#3133A3] hover:text-[#E4E6F2] disabled:opacity-50"
               >
                 <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
                 {syncing ? t("cs.syncing") : t("cs.syncStatus")}
@@ -536,7 +538,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
               type="button"
               disabled={isBusy}
               onClick={handleRun}
-              className="pixel-btn-sec flex items-center gap-1.5 px-3 py-1 text-xs"
+              className="studio-btn studio-btn-ghost flex items-center gap-1.5 px-3 py-1 text-xs"
             >
               {isBusy ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -557,14 +559,14 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
             controls
             onPlay={onVideoPlay}
             onError={() => setLocalError("Content Studio video failed to load.")}
-            className="aspect-video w-full rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26]"
+            className="aspect-video w-full rounded-lg border border-white/[0.09] bg-[#101223]"
           />
           <div className="flex flex-wrap items-center gap-2">
             {project.cs_mp4_url && (
               <a
                 href={project.cs_mp4_url}
                 download
-                className="pixel-btn-pri flex items-center gap-1.5 px-3 py-1 text-[11px]"
+                className="studio-btn studio-btn-primary flex items-center gap-1.5 px-3 py-1 text-[11px]"
               >
                 <Download className="h-3 w-3" />
                 CS MP4
@@ -574,7 +576,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
               <a
                 href={project.cs_wav_url}
                 download
-                className="pixel-btn-sec flex items-center gap-1.5 px-3 py-1 text-[11px]"
+                className="studio-btn studio-btn-ghost flex items-center gap-1.5 px-3 py-1 text-[11px]"
               >
                 <Download className="h-3 w-3" />
                 CS WAV
@@ -584,31 +586,33 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
               <a
                 href={project.cs_srt_url}
                 download
-                className="pixel-btn-sec flex items-center gap-1.5 px-3 py-1 text-[11px]"
+                className="studio-btn studio-btn-ghost flex items-center gap-1.5 px-3 py-1 text-[11px]"
               >
                 <Download className="h-3 w-3" />
                 CS SRT
               </a>
             )}
           </div>
-          <div className="space-y-2.5 border-t border-[#2A2D55] pt-2.5">
+          <div className="space-y-2.5 border-t border-white/[0.09] pt-2.5">
             {modeSelector}
             {optionsGrid}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] text-[#A6A9C8]">
+              <span className="text-[10px] text-[#7C80A3]">
                 {inputMode === "video" ? t("cs.videoShortNote") : t("cs.audioShortNote")}
               </span>
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={handleRun}
-                className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#F1F1F7] hover:text-[#FFB053]"
+                className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#E4E6F2] hover:text-[#FFB053]"
               >
                 <RefreshCw className={`h-3 w-3 ${isBusy ? "animate-spin" : ""}`} />
                 {inputMode === "audio" ? t("cs.rerunAudio") : t("cs.rerunVideo")}
               </button>
             </div>
           </div>
+        </div>
+      )}
         </div>
       )}
     </div>

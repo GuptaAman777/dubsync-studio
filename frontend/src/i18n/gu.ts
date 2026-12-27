@@ -75,7 +75,7 @@ export const gu: TranslationDict = {
   "drop.step3Title": "કમ્પેર અને એક્સપોર્ટ કરો",
   "drop.step3Desc": "PRO વિરુદ્ધ FLASH બેઝલાઇન ટેસ્ટ કરો, બેકગ્રાઉન્ડ ડકિંગ % સેટ કરો, અને MP4, WAV અને SRT ડાઉનલોડ કરો.",
   "drop.heroTagline": "દરેક લાઇન, ઇમોશન અને વોઇસ પર પૂરા કંટ્રોલ સાથે કોઈપણ ક્રિએટર વીડિયોને નેચરલ ભારતીય ભાષાઓમાં ડબ કરો.",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ક્રિએટર વીડિયોને નેચરલ ભારતીય અવાજોમાં ડબ કરો",
   "drop.chipFlat": "ફ્લેટ વોઇસ →",
   "drop.chipRedo": "આખી ક્લિપ ફરીથી કરો →",

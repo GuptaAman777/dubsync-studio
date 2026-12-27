@@ -12,9 +12,11 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
+import { formatTimecodeMs } from "../utils/time";
 import type { SampleVideoInfo, UploadProgress, UrlImportProgress } from "../api/client";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
+import { DemoVideoPlayer, type DemoStepId } from "./DemoVideoPlayer";
 
 interface QuickStepItem {
   no: string;
@@ -26,19 +28,21 @@ interface QuickStepItem {
   intro: string;
   highlights: Array<{ heading: string; body: string }>;
   tips: string[];
+  demoStepId?: DemoStepId;
   demoVideoUrl?: string;
 }
 
 const QUICK_STEPS: QuickStepItem[] = [
   {
     no: "STEP 1",
+    demoStepId: "step1",
     title: "Upload your clip",
     desc: "Drop any MP4, MOV, MKV or WebM. Audio is split locally via FFmpeg (0 credits).",
     bg: "#3133A3",
     accent: "#8196F8",
     icon: "upload",
     intro:
-      "Start with any short creator clip, reel, explainer, or talking-head video. Nothing gets overwritten and no Sarvam credits are touched until you actually click Auto-Dub.",
+ "Start with any short creator clip, reel, explainer, or talking-head video. Nothing gets overwritten and no Sarvam credits are touched until you actually click Auto-Dub.",
     highlights: [
       {
         heading: "Which videos work best?",
@@ -58,20 +62,21 @@ const QUICK_STEPS: QuickStepItem[] = [
       },
     ],
     tips: [
-      "Hosted Railway demo limits clips to 50 MB / 2 min (120s) and wipes session data automatically when you leave. Running locally has no limits (0 = Unlimited).",
-      "Press the + button on the tab bar any time to open a fresh Home tab and keep multiple videos going side-by-side.",
-      "Under the hood, Auto-Dub runs the full 5-product Sarvam stack: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul.",
+ "Hosted demo limits clips to 50 MB / 1 min (60s) by default and wipes session data automatically when you leave. Running locally has no limits (0 = Unlimited).",
+ "Press the + button on the tab bar any time to open a fresh Home tab and keep multiple videos going side-by-side.",
+ "Under the hood, Auto-Dub runs the full 5-product Sarvam stack: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul.",
     ],
   },
   {
     no: "STEP 2",
+    demoStepId: "step2",
     title: "Fix just 1 line",
     desc: "Open any segment, edit native script & emotion tags, and re-dub only that line.",
     bg: "#FFB053",
     accent: "#FFB053",
     icon: "mic",
     intro:
-      "Normal auto-dubbers make you redo the whole video just because one sentence sounded flat or mispronounced a name. Here, every single line stays cached—you only pay to re-dub the exact line you tweak.",
+ "Normal auto-dubbers make you redo the whole video just because one sentence sounded flat or mispronounced a name. Here, every single line stays cached—you only pay to re-dub the exact line you tweak.",
     highlights: [
       {
         heading: "Expand only the line you care about",
@@ -91,20 +96,21 @@ const QUICK_STEPS: QuickStepItem[] = [
       },
     ],
     tips: [
-      "Seeing a 'Tighten text' warning? That means the dubbed sentence ran longer than the original slot (even at 1.25× speed). Cut 2–3 extra words and hit Re-Dub Line.",
-      "Tweak Pace, Pitch, and Loudness in small steps—small nudges sound way more natural than extreme sliders.",
-      "Spot a weird pronunciation, clipping, or abrupt cutoff? Click Flag on that line to save it with a clean $SARVAM_API_KEY cURL repro for FEEDBACK.md.",
+ "Seeing a 'Tighten text' warning? That means the dubbed sentence ran longer than the original slot (even at 1.25× speed). Cut 2–3 extra words and hit Re-Dub Line.",
+ "Tweak Pace, Pitch, and Loudness in small steps—small nudges sound way more natural than extreme sliders.",
+ "Spot a weird pronunciation, clipping, or abrupt cutoff? Click Flag on that line to save it with a clean $SARVAM_API_KEY cURL repro for FEEDBACK.md.",
     ],
   },
   {
     no: "STEP 3",
+    demoStepId: "step3",
     title: "Compare & export",
     desc: "Test Pro vs. Flash baseline, tune background ducking %, and download MP4, WAV & SRT.",
     bg: "#8196F8",
     accent: "#8196F8",
     icon: "film",
     intro:
-      "Once your lines sound right, listen closely against the original clip, mix in just enough room ambience, and export crisp lossless files ready to upload anywhere.",
+ "Once your lines sound right, listen closely against the original clip, mix in just enough room ambience, and export crisp lossless files ready to upload anywhere.",
     highlights: [
       {
         heading: "Three player modes (zero double audio)",
@@ -124,9 +130,9 @@ const QUICK_STEPS: QuickStepItem[] = [
       },
     ],
     tips: [
-      "Open Beta X-Ray in the top bar anytime to inspect Mean TTFA, p95 latency, RTF, clipping/cutoff flags, and exact live vs. cache credit counts.",
-      "Need to report Sarvam model quirks? Export FEEDBACK.md right from Beta X-Ray—your API key is always masked as $SARVAM_API_KEY.",
-      "Remember on the hosted demo: export your MP4, WAV, and SRT before closing the tab or ending your session.",
+ "Open Beta X-Ray in the top bar anytime to inspect Mean TTFA, p95 latency, RTF, clipping/cutoff flags, and exact live vs. cache credit counts.",
+ "Need to report Sarvam model quirks? Export FEEDBACK.md right from Beta X-Ray—your API key is always masked as $SARVAM_API_KEY.",
+ "Remember on the hosted demo: export your MP4, WAV, and SRT before closing the tab or ending your session.",
     ],
   },
 ];
@@ -157,11 +163,11 @@ const CHECKPOINTS: CheckpointRecord[] = [
     subtitle: "First end-to-end dubbing loop, single-line edits, QA drawer & encrypted hosting.",
     stackLabel: "3× Sarvam",
     done: [
-      "End-to-end dubbing flow: saaras:v4 → local DSP → sarvam-105b → bulbul:v4-pro",
-      "Single-line edit & re-dub + bulbul:v4-flash A/B compare (unchanged lines stay cached)",
-      "Persistent video tabs, collapsible timeline & lossless -c:v copy MP4 / WAV / SRT export",
-      "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + sanitized FEEDBACK.md",
-      "Encrypted per-user sessions & BYOK (Fernet AES + HMAC) live on Railway",
+ "End-to-end dubbing flow: saaras:v4 → local DSP → sarvam-105b → bulbul:v4-pro",
+ "Single-line edit & re-dub + bulbul:v4-flash A/B compare (unchanged lines stay cached)",
+ "Persistent video tabs, collapsible timeline & lossless -c:v copy MP4 / WAV / SRT export",
+ "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + sanitized FEEDBACK.md",
+ "Encrypted per-user sessions & BYOK (Fernet AES + HMAC) live on Railway",
     ],
     next: [
       {
@@ -186,48 +192,96 @@ const CHECKPOINTS: CheckpointRecord[] = [
     label: "CHECKPOINT 2",
     title: "6-Product Stack, Audio Mastering & Live Hosting",
     subtitle: "Content Studio benchmark, Live Tone & Mix, FIR EQ mastering, Trim Clip, 24/24 UI locales, hosted live key & bug fixes.",
-    current: true,
     stackLabel: "6× Sarvam",
     done: [
-      "Upgraded to 6 Sarvam products: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul (v4-pro / v4-flash / v3) + opt-in Content Studio",
-      "Added Content Studio Dubbing benchmark (Audio Only vs Full Video, 50% promo cost calc, Sync Status recovery, 23 source / 12 target languages) & fixed csPauseSignal self-pause bug",
-      "Added Live Tone & Mix panel below player: instant zero-credit audio-only remix, 3-pass FIR EQ mic & room match, dynamic speech ducking & Cut Ghost Voice",
-      "Collision-free elastic audio scheduler (0 OVERLAPS), dead-air reclamation, per-segment Loudness slider & zero-credit Trim Clip controls",
-      "XHR upload progress bar (EMA speed & ETA), bundled 73.7s sample test reel (Try Sample Video + Download) & 24/24 UI locales at 100% key parity (255/255 keys, RTL for ur/ks/sd)",
-      "Auto-routes non-Mayura source languages (all 23 Indian languages detected by Saaras) to sarvam-translate:v1 + full language names in LLM prompts",
-      "Calibrated emotion confidence & sound-cue gating via Sarvam Prism (POST /v2/systemone) + local_dsp zero-credit fallback & Mayura draft view",
-      "Hosted live key mode on Railway (50 MB / 120s, 100-call session cap), automatic session-end wipe (sendBeacon + grace window) & password-gated admin cap Unlock / Lock",
-      "Fixed LLM JSON repair + retry/fallback, [current_step] error context, multi-user cache-key scoping, WAV MemoryError, translation direction/native-script rules & 36+ passing backend tests",
-      "Fixed sidebar-to-footer empty gap (removed mt-12, stretching aside), matched footer background (#131438) to theme, framed PixelSelect dropdowns & refreshed all v2 README screenshots",
+ "Upgraded to 6 Sarvam products: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul (v4-pro / v4-flash / v3) + opt-in Content Studio",
+ "Added Content Studio Dubbing benchmark (Audio Only vs Full Video, 50% promo cost calc, Sync Status recovery, 23 source / 12 target languages) & fixed csPauseSignal self-pause bug",
+ "Added Live Tone & Mix panel below player: instant zero-credit audio-only remix, 3-pass FIR EQ mic & room match, dynamic speech ducking & Cut Ghost Voice",
+ "Collision-free elastic audio scheduler (0 OVERLAPS), dead-air reclamation, per-segment Loudness slider & zero-credit Trim Clip controls",
+ "XHR upload progress bar (EMA speed & ETA), bundled 73.7s sample test reel (Try Sample Video + Download) & 24/24 UI locales at 100% key parity (255/255 keys, RTL for ur/ks/sd)",
+ "Auto-routes non-Mayura source languages (all 23 Indian languages detected by Saaras) to sarvam-translate:v1 + full language names in LLM prompts",
+ "Calibrated emotion confidence & sound-cue gating via Sarvam Prism (POST /v2/systemone) + local_dsp zero-credit fallback & Mayura draft view",
+ "Hosted live key mode on Railway (50 MB / 120s, 100-call session cap), automatic session-end wipe (sendBeacon + grace window) & password-gated admin cap Unlock / Lock",
+ "Fixed LLM JSON repair + retry/fallback, [current_step] error context, multi-user cache-key scoping, WAV MemoryError, translation direction/native-script rules & 36+ passing backend tests",
+ "Fixed sidebar-to-footer empty gap (removed mt-12, stretching aside), matched footer background (#121428) to theme, framed PixelSelect dropdowns & refreshed all v2 README screenshots",
     ],
     next: [
       {
         text: "Keep voice, tone & pacing even more consistent across longer 2+ min multi-speaker videos",
-        status: "open",
-        badge: "FROM CP1",
+        status: "done_in_next",
+        badge: "✓ CP3 (1–4P + Auto-Fit)",
       },
       {
         text: "Add global / per-IP spend cap guard for public hosted live keys",
+        status: "carried",
+        badge: "→ CP3",
+      },
+      {
+        text: "Optimise the studio properly for mobile webview (touch layout, drawers & player)",
+        status: "carried",
+        badge: "→ CP3",
+      },
+      {
+        text: "Search for a lightweight model—or train one from scratch on past data—to judge voice emotion properly",
+        status: "carried",
+        badge: "→ CP3",
+      },
+      {
+        text: "Record & drop in the 3 walkthrough clips for the 'Demo Video SOON' step slots",
+        status: "done_in_next",
+        badge: "✓ CP3 (60 fps)",
+      },
+      {
+        text: "Add 'Use Compare Take' button to promote a winning A/B test take into export",
+        status: "carried",
+        badge: "→ CP3",
+      },
+    ],
+  },
+  {
+    id: "cp3",
+    label: "CHECKPOINT 3",
+    title: "Multi-Speaker, AI Stems, Audio Integrity & Studio UI",
+    subtitle: "1–4 speaker diarization & additive overlap mixing, GPU/CPU AI stems, silent-WAV & Range guards, dead-tail auto-fit fix, Saved Videos library tab & studio UI overhaul.",
+    current: true,
+    stackLabel: "6× Sarvam + MDX-Net",
+    done: [
+ "1–4 speaker diarization via Saaras v4 Batch API with word-overlap boundaries (fixed overlapping-word timestamp crash), 3–5s preview WAVs (HTTP 206), interactive SpeakerAssignModal & 1P–4P selector (1P solo path unchanged)",
+ "Gender-grouped mayura:v1 translation (preserving exact segment order), zero-STT-rerun voice reassignment, per-segment Voice selector + S1–S4 pills & spoken-email TTS normalization",
+ "Per-speaker additive overlap mixing, lossless -50 dBFS hysteresis edge-silence trim, speaker/drift-aware slot budgets & clamped >2.2× outlier auto-fit (eliminated end-of-line truncation on multi-speaker reels)",
+ "Local 0-credit AI vocal/background stem separation (UVR-MDX-NET-Inst_HQ_3.onnx) with GPU/CPU ONNX Runtime support, unified top DubConfigBar toggle (inline % remix bar, GPU/CPU chip) & PipelineMap Separating animation",
+ "Closed-loop AI self-trim (Sarvam 105B) + native Bulbul pace auto-fit with min_words/min_chars floor, intrinsic-first cursor (no downstream cascade), Pass-2 <90% pace guard, Pass-3 real-collision fallback & gentle 0.95–1.00 under-fill relaxation (verified live: 2.0s → 0.35s tail)",
+ "Audio integrity & playback reliability: deterministic DualVideoPlayer reload (mix_qa.revision + single sync coordinator + gain-only Web Audio mute + Retry banner), ETag/If-Range HTTP 206 safety, read-only WAV validator + 1-shot stream→REST fallback, useClipPreview hook & silent/gap QA badges",
+ "Transparent audio overhaul: Exact Clean Voice default (bit-exact raw Bulbul, 0 filters), Mid/Side STFT bed suppression, lookahead hold ducking & fast-path peak limiter",
+ "yt-dlp URL video import (YouTube, Instagram, X, TikTok, direct MP4) with SSRF guards, live SSE progress stream & 39 Dec 2026 bulbul:v4-flash regional voices (od-IN, te-IN, kn-IN, ta-IN, ml-IN)",
+ "Full softened studio UI overhaul (hairline .studio-card tokens, Figtree + JetBrains Mono tabular nums, full-viewport split timeline with playhead auto-scroll, fixed PipelineMap SVG pills, raised Settings max live cap to 1M)",
+ "Saved Videos 6-card grid polish (dot status, 2-line titles, date/time stamps) + View all → dedicated library tab sorted by date & time with search, sort toggle, clear row hover highlight & whole-row click",
+ "Recorded & dropped in 3 smooth 60 fps HyperFrames walkthrough clips (1280×720 H.264) for all 3 How It Works step slots with language-synced Sarvam voiceovers (12 native packs covering all 24 UI locales via fallbacks)",
+ "Verified with passing DRY_RUN backend tests, strict tsc --noEmit build & Vite production build",
+    ],
+    next: [
+      {
+        text: "Add global / per-IP spend cap guard for public hosted live keys",
         status: "open",
+        badge: "FROM CP2",
       },
       {
         text: "Optimise the studio properly for mobile webview (touch layout, drawers & player)",
         status: "open",
+        badge: "FROM CP2",
       },
       {
         text: "Search for a lightweight model—or train one from scratch on past data—to judge voice emotion properly",
         status: "open",
-      },
-      {
-        text: "Record & drop in the 3 walkthrough clips for the 'Demo Video SOON' step slots",
-        status: "open",
+        badge: "FROM CP2",
       },
       {
         text: "Add 'Use Compare Take' button to promote a winning A/B test take into export",
         status: "open",
+        badge: "FROM CP2",
       },
     ],
-    note: "(Brainstorming more ideas to make it better hahah. Hook me up at Discord @katowhy)",
+    note: "(Feedback and feature ideas are always welcome via the in-app Flag Quirk tool.)",
   },
 ];
 
@@ -249,6 +303,7 @@ interface UploadDropzoneProps {
   onTrim?: (startMs: number, endMs: number) => Promise<void>;
   onStartDub: () => void;
   onOpenProject?: (id: string) => void;
+  onOpenAllSaved?: () => void;
   onDeleteProject?: (id: string) => void;
 }
 
@@ -288,6 +343,7 @@ export function UploadDropzone({
   onTrim,
   onStartDub,
   onOpenProject,
+  onOpenAllSaved,
   onDeleteProject,
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -356,13 +412,13 @@ export function UploadDropzone({
     const onKey = (e: KeyboardEvent) => {
       if (activeCpModal !== null) {
         if (e.key === "Escape") closeCpModal();
-        else if (e.key === "ArrowRight") setActiveCpModal((i) => (i === null ? 0 : (i + 1) % CHECKPOINTS.length));
-        else if (e.key === "ArrowLeft") setActiveCpModal((i) => (i === null ? 0 : (i - 1 + CHECKPOINTS.length) % CHECKPOINTS.length));
+        else if (e.key === "ArrowRight") setActiveCpModal((i) => (i === null ? 0 : Math.min(CHECKPOINTS.length - 1, i + 1)));
+        else if (e.key === "ArrowLeft") setActiveCpModal((i) => (i === null ? 0 : Math.max(0, i - 1)));
         return;
       }
       if (e.key === "Escape") closeStepModal();
-      else if (e.key === "ArrowRight") setActiveStepModal((i) => (i === null ? 0 : (i + 1) % QUICK_STEPS.length));
-      else if (e.key === "ArrowLeft") setActiveStepModal((i) => (i === null ? 0 : (i - 1 + QUICK_STEPS.length) % QUICK_STEPS.length));
+      else if (e.key === "ArrowRight") setActiveStepModal((i) => (i === null ? 0 : Math.min(QUICK_STEPS.length - 1, i + 1)));
+      else if (e.key === "ArrowLeft") setActiveStepModal((i) => (i === null ? 0 : Math.max(0, i - 1)));
     };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -438,28 +494,28 @@ export function UploadDropzone({
       {/* Clear Plain-English Hero / Problem -> Solution */}
       {!project && (
         <section className="space-y-3 text-center">
-          <div className="font-pixel inline-flex items-center gap-2 rounded-[4px] border border-[#2A2D55] bg-[#181A3A] px-2.5 py-1 text-[10px] uppercase text-[#FFB053]">
-            <span className="inline-block h-2 w-2 bg-[#E96C2F]" />
+          <div className="font-mono-num inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#1C1F38] px-3 py-1 text-[10px] uppercase text-[#FFB053]">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#E96C2F]" />
             {t("drop.heroBadge")}
           </div>
-          <h2 className="mx-auto max-w-3xl text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#FBFAFA] sm:text-[32px]">
+          <h2 className="mx-auto max-w-3xl text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#E4E6F2] sm:text-[32px]">
             {t("drop.heroTitle")}
           </h2>
-          <p className="mx-auto max-w-2xl text-sm leading-relaxed text-[#A6A9C8]">
+          <p className="mx-auto max-w-2xl text-sm leading-relaxed text-[#7C80A3]">
             {t("drop.heroTagline")}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
-            <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
+            <span className="rounded-full border border-white/[0.09] bg-[#232746] px-3 py-1 text-[#E4E6F2]">
               {t("drop.chipFlat")}{" "}
               <strong className="text-[#E96C2F]">
                 {activeTtsModel}
                 {activeTtsModel === "bulbul:v4-pro" ? " tags" : " voice"}
               </strong>
             </span>
-            <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
+            <span className="rounded-full border border-white/[0.09] bg-[#232746] px-3 py-1 text-[#E4E6F2]">
               {t("drop.chipRedo")} <strong className="text-[#FFB053]">{t("drop.chipRedoVal")}</strong>
             </span>
-            <span className="rounded-full border border-[#2A2D55] bg-[#22255A] px-3 py-1 text-[#F1F1F7]">
+            <span className="rounded-full border border-white/[0.09] bg-[#232746] px-3 py-1 text-[#E4E6F2]">
               {t("drop.chipKeys")} <strong className="text-[#6FD39C]">{t("drop.chipKeysVal")}</strong>
             </span>
           </div>
@@ -488,10 +544,10 @@ export function UploadDropzone({
         }}
         onDrop={handleDrop}
         onClick={() => !uploading && !isProcessing && inputRef.current?.click()}
-        className={`cursor-pointer rounded-[6px] border-2 p-6 text-center transition sm:p-9 ${
+        className={`cursor-pointer rounded-lg border p-6 text-center transition sm:p-9 ${
           dragging
-            ? "border-[#E96C2F] bg-[#211B3F] shadow-[4px_4px_0_#E96C2F]"
-            : "border-[#F1F1F7] bg-[#181A3A] shadow-[4px_4px_0_#F1F1F7] hover:bg-[#1D2047]"
+            ? "border-[#E96C2F] bg-[#E96C2F]/[0.08] shadow-[0_0_32px_-8px_rgba(233,108,47,0.35)]"
+            : "border-white/[0.12] bg-[#16182D]/90 hover:border-[#8196F8]/50 hover:bg-[#161936]"
         }`}
       >
         <input
@@ -505,33 +561,33 @@ export function UploadDropzone({
             e.target.value = "";
           }}
         />
-        <div className="mx-auto mb-4 flex h-[54px] w-[54px] items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#E96C2F] shadow-[3px_3px_0_#131313]">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#E96C2F]/30 bg-[#E96C2F]/[0.12] text-[#FFB053]">
           {uploading ? (
-            <Loader2 className="h-7 w-7 animate-spin text-[#131313]" />
+            <Loader2 className="h-7 w-7 animate-spin text-[#FFB053]" />
           ) : (
             <PixelIcon kind="upload" className="h-7 w-7" />
           )}
         </div>
-        <div className="font-pixel mb-2 text-[11px] uppercase text-[#FFB053]">
+        <div className="font-mono-num mb-2 text-[11px] uppercase text-[#FFB053]">
           {project ? t("drop.readyToDub") : t("drop.tryIt")}
         </div>
-        <h3 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#F1F1F7]">
+        <h3 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#E4E6F2]">
           {project ? project.title : t("drop.title")}
         </h3>
-        <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#A6A9C8]">
+        <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#7C80A3]">
           {t("drop.subtitle")}
         </p>
 
         {uploading && uploadProgress && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mx-auto mt-5 w-full max-w-md space-y-2 rounded-[6px] border-2 border-[#E96C2F] bg-[#0E0F26] p-3.5 text-left shadow-[3px_3px_0_#131313]"
+            className="mx-auto mt-5 w-full max-w-md space-y-2 rounded-lg border border-[#E96C2F] bg-[#101223] p-3.5 text-left"
           >
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="truncate font-semibold text-[#F1F1F7]">
+              <span className="truncate font-semibold text-[#E4E6F2]">
                 {uploadProgress.finalizing ? t("drop.probingVideo") : uploadProgress.fileName}
               </span>
-              <span className="font-pixel shrink-0 text-[10px] tabular-nums text-[#FFB053]">
+              <span className="font-mono-num shrink-0 text-[10px] tabular-nums text-[#FFB053]">
                 {uploadProgress.finalizing ? "100%" : `${uploadProgress.pct}%`}
               </span>
             </div>
@@ -541,14 +597,14 @@ export function UploadDropzone({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={uploadProgress.pct}
-              className="h-3 w-full overflow-hidden rounded-[3px] border border-[#2A2D55] bg-[#181A3A]"
+              className="h-3 w-full overflow-hidden rounded-md border border-white/[0.09] bg-[#1C1F38]"
             >
               <div
                 className="h-full bg-gradient-to-r from-[#E96C2F] to-[#FFB053] transition-[width] duration-150"
                 style={{ width: `${Math.max(uploadProgress.pct, 2)}%` }}
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#A6A9C8]">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#7C80A3]">
               <span>
                 {formatUploadBytes(uploadProgress.loaded)} / {formatUploadBytes(uploadProgress.total)}
               </span>
@@ -567,18 +623,18 @@ export function UploadDropzone({
         )}
 
         {limits && !project && (limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0 || sessionWipeOnClose || limits.session_ttl_hours > 0) && (
-          <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#2A2D55] bg-[#0E0F26] px-3.5 py-1 text-[11px] text-[#A6A9C8]">
+          <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/[0.09] bg-[#101223] px-3.5 py-1 text-[11px] text-[#7C80A3]">
             {limits.max_upload_mb > 0 && (
               <span>{t("drop.maxSize", { mb: limits.max_upload_mb })}</span>
             )}
             {limits.max_upload_mb > 0 && limits.max_video_duration_sec > 0 && (
-              <span className="text-[#2A2D55]">·</span>
+              <span className="text-white/20">·</span>
             )}
             {limits.max_video_duration_sec > 0 && (
               <span>{t("drop.maxDur", { sec: limits.max_video_duration_sec })}</span>
             )}
             {(limits.max_upload_mb > 0 || limits.max_video_duration_sec > 0) && (sessionWipeOnClose || limits.session_ttl_hours > 0) && (
-              <span className="text-[#2A2D55]">·</span>
+              <span className="text-white/20">·</span>
             )}
             {sessionWipeOnClose ? (
               <span>{t("drop.wipesAfterSession")}</span>
@@ -599,7 +655,7 @@ export function UploadDropzone({
               type="button"
               onClick={onUseSample}
               disabled={loadingSample}
-              className="pixel-btn-sec inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold disabled:opacity-60"
+              className="studio-btn studio-btn-ghost inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold disabled:opacity-60"
             >
               {loadingSample ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFB053]" />
@@ -619,7 +675,7 @@ export function UploadDropzone({
               href="/api/sample-video/download"
               download={sampleVideo.filename || "sample_test_video.mp4"}
               title="Download sample video to test drag-and-drop upload speed"
-              className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#2A2D55] bg-[#0E0F26] px-3 py-2 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#101223] px-3 py-2 text-[11px] font-semibold text-[#7C80A3] transition hover:border-white/[0.10] hover:text-[#E4E6F2]"
             >
               <Download className="h-3.5 w-3.5" />
               {t("drop.sampleDownload")}
@@ -628,16 +684,16 @@ export function UploadDropzone({
         )}
 
         {project && (
-          <div className="mt-5 inline-flex items-center gap-3 rounded-full border-2 border-[#F1F1F7] bg-[#0E0F26] px-4 py-1.5 text-xs font-medium text-[#F1F1F7]">
+          <div className="mt-5 inline-flex items-center gap-3 rounded-full border border-white/[0.10] bg-[#101223] px-4 py-1.5 text-xs font-medium text-[#E4E6F2]">
             <Film className="h-3.5 w-3.5 text-[#8196F8]" />
-            <span className="font-mono font-bold tabular-nums">
-              {(project.duration_ms / 1000).toFixed(1)}s
+            <span className="font-mono-num font-semibold">
+              {formatTimecodeMs(project.duration_ms, true)}
             </span>
-            <span className="text-[#A6A9C8]">•</span>
+            <span className="text-[#7C80A3]">•</span>
             <span>
               {project.width}×{project.height}
             </span>
-            <span className="text-[#A6A9C8]">•</span>
+            <span className="text-[#7C80A3]">•</span>
             <span>{project.audio_sample_rate} Hz</span>
           </div>
         )}
@@ -646,17 +702,17 @@ export function UploadDropzone({
       {!project && !uploading && onImportUrl && (
         <form
           onSubmit={handleUrlSubmit}
-          className="pixel-card mx-auto w-full max-w-3xl space-y-2.5 px-4 py-3.5 sm:px-5"
+          className="studio-card mx-auto w-full max-w-3xl space-y-2.5 px-4 py-3.5 sm:px-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="dubsync-import-url"
-              className="font-pixel flex items-center gap-1.5 text-[9px] uppercase text-[#8196F8]"
+              className="font-mono-num flex items-center gap-1.5 text-[9px] uppercase text-[#8196F8]"
             >
               <Link2 className="h-3.5 w-3.5 text-[#FFB053]" />
               Or Import From Video URL
             </label>
-            <span className="text-[10px] text-[#A6A9C8]">
+            <span className="text-[10px] text-[#7C80A3]">
               YouTube · Instagram · X · TikTok · direct MP4 &amp; more (yt-dlp)
             </span>
           </div>
@@ -672,12 +728,12 @@ export function UploadDropzone({
                 setImportUrl(e.target.value);
                 if (urlError) setUrlError(null);
               }}
-              className="pixel-select flex-1 bg-[#0E0F26] px-3 py-2 text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/50 disabled:opacity-60"
+              className="pixel-select flex-1 bg-[#101223] px-3 py-2 text-xs text-[#E4E6F2] placeholder:text-[#7C80A3]/50 disabled:opacity-60"
             />
             <button
               type="submit"
               disabled={importingUrl || !importUrl.trim()}
-              className="pixel-btn-sec inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 py-2 text-xs font-semibold disabled:opacity-50"
+              className="studio-btn studio-btn-ghost inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 py-2 text-xs font-semibold disabled:opacity-50"
             >
               {importingUrl ? (
                 <>
@@ -693,13 +749,13 @@ export function UploadDropzone({
             </button>
           </div>
           {importingUrl && urlProgress && (
-            <div className="space-y-2 rounded-[6px] border-2 border-[#E96C2F] bg-[#0E0F26] p-3 text-left shadow-[3px_3px_0_#131313]">
+            <div className="space-y-2 rounded-lg border border-[#E96C2F] bg-[#101223] p-3 text-left">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="flex min-w-0 items-center gap-2 font-semibold text-[#F1F1F7]">
+                <span className="flex min-w-0 items-center gap-2 font-semibold text-[#E4E6F2]">
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#FFB053]" />
                   <span className="truncate">{urlProgress.label}</span>
                 </span>
-                <span className="font-pixel shrink-0 text-[10px] tabular-nums text-[#FFB053]">
+                <span className="font-mono-num shrink-0 text-[10px] tabular-nums text-[#FFB053]">
                   {Math.max(0, Math.min(100, Math.round(urlProgress.pct)))}%
                 </span>
               </div>
@@ -709,14 +765,14 @@ export function UploadDropzone({
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(urlProgress.pct)}
-                className="h-3 w-full overflow-hidden rounded-[3px] border border-[#2A2D55] bg-[#181A3A]"
+                className="h-3 w-full overflow-hidden rounded-md border border-white/[0.09] bg-[#1C1F38]"
               >
                 <div
                   className="h-full bg-gradient-to-r from-[#E96C2F] to-[#FFB053] transition-[width] duration-150"
                   style={{ width: `${Math.max(urlProgress.pct, 3)}%` }}
                 />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#A6A9C8]">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#7C80A3]">
                 <span className="truncate">
                   {urlProgress.title ? urlProgress.title : `Step: ${urlProgress.phase.toUpperCase()}`}
                 </span>
@@ -740,7 +796,7 @@ export function UploadDropzone({
             </div>
           )}
           {urlError && (
-            <div className="rounded-[4px] border border-[#FF8A80] bg-[#2D1622] px-2.5 py-1.5 text-[11px] text-[#FF8A80]">
+            <div className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-2.5 py-1.5 text-[11px] text-[#FF8A80]">
               {urlError}
             </div>
           )}
@@ -750,23 +806,23 @@ export function UploadDropzone({
       {project && project.status === "uploaded" && (
         <div className="space-y-4">
           {onTrim && project.duration_ms > 500 && (
-            <div className="pixel-card mx-auto max-w-xl space-y-2.5 p-4">
+            <div className="studio-card mx-auto max-w-xl space-y-2.5 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-pixel flex items-center gap-1.5 text-[9px] uppercase text-[#6FD39C]">
+                <span className="font-mono-num flex items-center gap-1.5 text-[9px] uppercase text-[#6FD39C]">
                   <Scissors className="h-3.5 w-3.5" />
                   {t("drop.trimTitle")}
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-[#A6A9C8]">
-                  {Math.max(0, trimEndSec - trimStartSec).toFixed(1)}s / {(project.duration_ms / 1000).toFixed(1)}s
+                <span className="font-mono text-[11px] tabular-nums text-[#7C80A3]">
+                  {formatTimecodeMs(Math.max(0, trimEndSec - trimStartSec) * 1000, true)} / {formatTimecodeMs(project.duration_ms, true)}
                 </span>
               </div>
               {trimError && (
-                <div className="rounded-[4px] border border-[#FF8A80] bg-[#2D1622] px-2.5 py-1 text-[11px] text-[#FF8A80]">
+                <div className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-2.5 py-1 text-[11px] text-[#FF8A80]">
                   {trimError}
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-                <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                   {t("drop.trimStart")}
                   <input
                     type="number"
@@ -775,10 +831,10 @@ export function UploadDropzone({
                     step={0.1}
                     value={trimStartSec}
                     onChange={(e) => setTrimStartSec(Number(e.target.value))}
-                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2]"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                   {t("drop.trimEnd")}
                   <input
                     type="number"
@@ -787,14 +843,14 @@ export function UploadDropzone({
                     step={0.1}
                     value={trimEndSec}
                     onChange={(e) => setTrimEndSec(Number(e.target.value))}
-                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2]"
                   />
                 </label>
                 <button
                   type="button"
                   disabled={trimming || (trimStartSec <= 0.05 && trimEndSec >= project.duration_ms / 1000 - 0.05)}
                   onClick={handleApplyTrim}
-                  className="pixel-btn-sec col-span-2 flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs disabled:opacity-45 sm:col-span-1"
+                  className="studio-btn studio-btn-ghost col-span-2 flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs disabled:opacity-45 sm:col-span-1"
                 >
                   {trimming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
                   {trimming ? t("drop.trimming") : t("drop.trimApply")}
@@ -806,7 +862,7 @@ export function UploadDropzone({
           <div className="flex justify-center">
             <button
               onClick={onStartDub}
-              className="pixel-btn-pri flex items-center gap-2 px-7 py-3 text-sm"
+              className="studio-btn studio-btn-primary flex items-center gap-2 px-7 py-3 text-sm"
             >
               {t("drop.autoDubBtn", { model: activeTtsModel })}
               <ArrowRight className="h-4 w-4" />
@@ -816,80 +872,113 @@ export function UploadDropzone({
       )}
 
       {project?.status === "error" && (
-        <div className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] p-4 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]">
+        <div className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 p-4 text-sm text-[#FF8A80]">
           <strong>{t("drop.pipelineError")}</strong> {project.error_message || "Unknown failure"}
         </div>
       )}
 
       {/* Saved Videos Library */}
       {!project && savedProjects.length > 0 && onOpenProject && (
-        <section className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
-              {t("drop.savedVideos")}
-            </h3>
-            <span className="font-pixel rounded-[4px] border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[10px] text-[#6FD39C]">
-              {savedProjects.length}
-            </span>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {savedProjects.map((p) => (
-              <div
-                key={p.id}
-                className="pixel-card flex flex-col gap-2 p-4 text-left transition hover:-translate-y-0.5 hover:bg-[#211B3F]"
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-lg font-semibold tracking-[-0.015em] text-[#E4E6F2]">
+                {t("drop.savedVideos")}
+              </h3>
+              <span className="font-mono-num rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-[#B8BCD4]">
+                {savedProjects.length}
+              </span>
+            </div>
+            {savedProjects.length > 6 && onOpenAllSaved && (
+              <button
+                type="button"
+                onClick={onOpenAllSaved}
+                aria-label={`View all ${savedProjects.length} saved videos`}
+                title="Open all saved videos in a new tab"
+                className="group inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#16182D] px-3 text-xs font-medium text-[#B8BCD4] transition hover:border-white/[0.16] hover:bg-[#1C1F38] hover:text-[#E4E6F2]"
               >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="font-pixel rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
-                    {p.target_language}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`font-pixel rounded-full border px-2 py-0.5 text-[8px] uppercase ${
-                        p.status === "completed"
-                          ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
-                          : p.status === "processing"
-                          ? "border-[#E96C2F] bg-[#211B3F] text-[#FFB053]"
-                          : p.status === "error"
-                          ? "border-[#FF8A80] bg-[#2D1622] text-[#FF8A80]"
-                          : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7]"
-                      }`}
-                    >
-                      {p.status === "completed"
-                        ? t("drop.status.completed")
-                        : p.status === "processing"
-                        ? t("drop.status.processing")
-                        : p.status === "error"
-                        ? t("drop.status.error")
-                        : t("drop.status.uploaded")}
-                    </span>
+                <span>View all</span>
+                <ArrowRight className="h-3.5 w-3.5 text-[#FFB053] transition-transform group-hover:translate-x-0.5" />
+              </button>
+            )}
+          </div>
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            {savedProjects.slice(0, 6).map((p) => {
+              const dt = new Date(p.created_at);
+              const shortDate = Number.isFinite(dt.getTime())
+                ? dt.toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })
+                : "";
+              const statusMeta =
+                p.status === "completed"
+                  ? { dot: "bg-[#6FD39C]", text: "text-[#6FD39C]", label: "Completed" }
+                  : p.status === "processing"
+                  ? { dot: "bg-[#E96C2F]", text: "text-[#FFB053]", label: "Processing" }
+                  : p.status === "awaiting_voices"
+                  ? { dot: "bg-[#FFB053]", text: "text-[#FFB053]", label: "Awaiting voices" }
+                  : p.status === "error"
+                  ? { dot: "bg-[#FF8A80]", text: "text-[#FF8A80]", label: "Error" }
+                  : { dot: "bg-[#8196F8]", text: "text-[#B8BCD4]", label: "Uploaded" };
+
+              return (
+                <div
+                  key={p.id}
+                  className="group relative flex flex-col rounded-xl border border-white/[0.09] bg-[#16182D] p-4 text-left transition hover:border-white/[0.16] hover:bg-[#1C1F38]"
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[#8196F8]">
+                        {p.target_language}
+                      </span>
+                      <span className={`inline-flex items-center gap-1.5 truncate text-[11px] font-medium ${statusMeta.text}`}>
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`} />
+                        {statusMeta.label}
+                      </span>
+                    </div>
                     {onDeleteProject && (
                       <button
                         type="button"
                         onClick={() => onDeleteProject(p.id)}
                         title={t("drop.deleteTitle")}
                         aria-label={`Delete ${p.title}`}
-                        className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#7C80A3] opacity-70 transition hover:border-[#FF8A80]/30 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenProject(p.id)}
+                    className="flex flex-1 flex-col text-left focus-visible:outline-none"
+                  >
+                    <h4 className="mb-4 line-clamp-2 min-h-[2.75rem] text-[14px] font-semibold leading-[1.4] text-[#E4E6F2] group-hover:text-white">
+                      {p.title}
+                    </h4>
+                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5 text-[11px]">
+                      <div className="font-mono-num flex min-w-0 items-center gap-1.5 truncate text-[#7C80A3]">
+                        <span className="text-[#B8BCD4]">{formatTimecodeMs(p.duration_ms, true)}</span>
+                        {shortDate && (
+                          <>
+                            <span className="text-white/20">·</span>
+                            <span className="truncate">{shortDate}</span>
+                          </>
+                        )}
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#FFB053]">
+                        Open
+                        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenProject(p.id)}
-                  className="flex flex-1 flex-col gap-2 text-left"
-                >
-                  <div className="truncate text-sm font-bold text-[#F1F1F7]">{p.title}</div>
-                  <div className="flex items-center justify-between text-[11px] text-[#A6A9C8]">
-                    <span className="font-mono tabular-nums">
-                      {(p.duration_ms / 1000).toFixed(1)}s
-                    </span>
-                    <span className="font-semibold text-[#FFB053]">{t("drop.openTab")}</span>
-                  </div>
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -898,10 +987,10 @@ export function UploadDropzone({
       {!project && (
         <section className="space-y-4">
           <div>
-            <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
+            <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#E4E6F2]">
               {t("drop.howItWorks")}
             </h3>
-            <p className="text-sm text-[#A6A9C8]">{t("drop.howItWorksSub")}</p>
+            <p className="text-sm text-[#7C80A3]">{t("drop.howItWorksSub")}</p>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             {QUICK_STEPS.map((step, idx) => {
@@ -922,23 +1011,23 @@ export function UploadDropzone({
                 key={step.no}
                 type="button"
                 onClick={() => openStepModal(idx)}
-                className="pixel-card group flex flex-col gap-3 p-5 text-left transition-all duration-150 hover:-translate-y-1 hover:border-[#FFB053] hover:shadow-[6px_6px_0_#FFB053] active:translate-y-0 active:shadow-[3px_3px_0_#F1F1F7]"
+                className="studio-card group flex flex-col gap-3 p-5 text-left transition-all duration-150 hover:-translate-y-1 hover:border-[#FFB053] hover: active:translate-y-0 active:"
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
                     <div
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#131313] transition-transform duration-150 group-hover:scale-105"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/[0.10] transition-transform duration-150 group-hover:scale-105"
                       style={{ backgroundColor: step.bg }}
                     >
                       <PixelIcon kind={step.icon} className="h-6 w-6" />
                     </div>
-                    <span className="font-pixel text-[13px] text-[#E96C2F]">{step.no}</span>
+                    <span className="font-mono-num text-[13px] text-[#E96C2F]">{step.no}</span>
                   </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-[#A6A9C8] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#FFB053]" />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-[#7C80A3] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#FFB053]" />
                 </div>
-                <h4 className="text-[17px] font-semibold text-[#F1F1F7]">{title}</h4>
-                <p className="flex-1 text-[13px] leading-relaxed text-[#A6A9C8]">{desc}</p>
-                <span className="font-pixel mt-1 text-[9px] uppercase text-[#FFB053]/85 transition-colors group-hover:text-[#FFB053]">
+                <h4 className="text-[17px] font-semibold text-[#E4E6F2]">{title}</h4>
+                <p className="flex-1 text-[13px] leading-relaxed text-[#7C80A3]">{desc}</p>
+                <span className="font-mono-num mt-1 text-[9px] uppercase text-[#FFB053]/85 transition-colors group-hover:text-[#FFB053]">
                   {t("drop.stepGuideCta")}
                 </span>
               </button>
@@ -959,36 +1048,36 @@ export function UploadDropzone({
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) closeStepModal();
             }}
-            className={`fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm ${
+            className={`fixed inset-0 z-50 flex items-center justify-center bg-[#0B0D1C]/92 p-4 ${
               closingStepModal ? "step-backdrop-out" : "step-backdrop-in"
             }`}
           >
             <div
-              className={`pixel-modal flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden ${
+              className={`studio-card border-white/[0.10] shadow-2xl shadow-black/60 flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden ${
                 closingStepModal ? "step-scale-out" : "step-scale-in"
               }`}
             >
               {/* Header */}
-              <div className="flex items-center justify-between gap-4 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-4">
+              <div className="flex items-center justify-between gap-4 border-b border-white/[0.09] bg-[#121428] px-6 py-4">
                 <div className="flex min-w-0 items-center gap-3.5">
                   <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#131313] shadow-[2px_2px_0_#131313]"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/[0.10]"
                     style={{ backgroundColor: step.bg }}
                   >
                     <PixelIcon kind={step.icon} className="h-6 w-6" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                    <div className="font-mono-num text-[10px] uppercase text-[#FFB053]">
                       {step.no} OF 03 · HOW IT WORKS
                     </div>
-                    <h3 className="truncate text-lg font-bold text-[#FBFAFA]">{step.title}</h3>
+                    <h3 className="truncate text-lg font-bold text-[#E4E6F2]">{step.title}</h3>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={closeStepModal}
                   aria-label="Close guide"
-                  className="rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                  className="rounded-lg border border-white/[0.09] bg-[#101223] p-1.5 text-[#7C80A3] transition hover:border-white/[0.10] hover:text-[#E4E6F2]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -998,7 +1087,7 @@ export function UploadDropzone({
               <div className="grid flex-1 gap-6 overflow-y-auto p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
                 {/* Left Column — Detailed Guide */}
                 <div className="space-y-4">
-                  <p className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3.5 text-sm leading-relaxed text-[#F1F1F7]">
+                  <p className="rounded-lg border border-white/[0.09] bg-[#101223] p-3.5 text-sm leading-relaxed text-[#E4E6F2]">
                     {step.intro}
                   </p>
 
@@ -1006,28 +1095,28 @@ export function UploadDropzone({
                     {step.highlights.map((item) => (
                       <div
                         key={item.heading}
-                        className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26]/70 p-3.5"
+                        className="rounded-lg border border-white/[0.09] bg-[#101223]/70 p-3.5"
                       >
-                        <div className="flex items-center gap-2 text-sm font-semibold text-[#FBFAFA]">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-[#E4E6F2]">
                           <span
-                            className="inline-block h-2.5 w-2.5 shrink-0 border border-[#131313]"
+                            className="inline-block h-2 w-2 shrink-0 rounded-full"
                             style={{ backgroundColor: step.accent }}
                           />
                           {item.heading}
                         </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#A6A9C8]">{item.body}</p>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#7C80A3]">{item.body}</p>
                       </div>
                     ))}
                   </div>
 
-                  <div className="rounded-[6px] border border-[#6FD39C]/50 bg-[#13262B]/70 p-3.5">
-                    <div className="font-pixel mb-2 text-[9px] uppercase text-[#6FD39C]">
+                  <div className="rounded-lg border border-[#6FD39C]/25 bg-[#6FD39C]/[0.07] p-3.5">
+                    <div className="font-mono-num mb-2 text-[9px] uppercase text-[#6FD39C]">
                       Quick tips to keep in mind
                     </div>
-                    <ul className="space-y-1.5 text-xs leading-relaxed text-[#F1F1F7]/90">
+                    <ul className="space-y-1.5 text-xs leading-relaxed text-[#E4E6F2]/90">
                       {step.tips.map((tip) => (
                         <li key={tip} className="flex items-start gap-2">
-                          <span className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 bg-[#6FD39C]" />
+                          <span className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#6FD39C]" />
                           <span>{tip}</span>
                         </li>
                       ))}
@@ -1037,27 +1126,29 @@ export function UploadDropzone({
 
                 {/* Right Column — Reserved Demo Video Slot */}
                 <div className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
-                  <div className="font-pixel text-[10px] uppercase text-[#A6A9C8]">
+                  <div className="font-mono-num text-[10px] uppercase text-[#7C80A3]">
                     Walkthrough Clip · {step.no}
                   </div>
-                  {step.demoVideoUrl ? (
-                    <div className="overflow-hidden rounded-[6px] border-2 border-[#F1F1F7] bg-[#0E0F26] shadow-[4px_4px_0_#F1F1F7]">
+                  {step.demoStepId ? (
+                    <DemoVideoPlayer stepId={step.demoStepId} title={step.title} />
+                  ) : step.demoVideoUrl ? (
+                    <div className="overflow-hidden rounded-lg border border-white/[0.10] bg-[#101223]">
                       <video
                         src={step.demoVideoUrl}
                         controls
-                        className="aspect-video w-full bg-[#0E0F26]"
+                        className="aspect-video w-full bg-[#101223]"
                       />
                     </div>
                   ) : (
-                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-[6px] border-2 border-dashed border-[#2A2D55] bg-[#0E0F26] p-6 text-center">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] text-[#FFB053]">
+                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/[0.09] bg-[#101223] p-6 text-center">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#FFB053]">
                         <Clapperboard className="h-6 w-6" />
                       </div>
-                      <div className="font-pixel text-sm uppercase tracking-wide text-[#F1F1F7]">
+                      <div className="font-mono-num text-sm uppercase tracking-wide text-[#E4E6F2]">
                         {t("drop.demoSoon")}
                       </div>
-                      <p className="max-w-xs text-xs leading-relaxed text-[#A6A9C8]">
-                        A short clip showing <strong className="text-[#F1F1F7]">{step.title}</strong>{" "}
+                      <p className="max-w-xs text-xs leading-relaxed text-[#7C80A3]">
+                        A short clip showing <strong className="text-[#E4E6F2]">{step.title}</strong>{" "}
                         in action will appear right here soon.
                       </p>
                     </div>
@@ -1066,39 +1157,52 @@ export function UploadDropzone({
               </div>
 
               {/* Footer Step Navigation */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveStepModal((activeStepModal - 1 + QUICK_STEPS.length) % QUICK_STEPS.length)
-                  }
-                  className="pixel-btn-sec flex items-center gap-1.5 px-4 py-1.5 text-xs"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Prev step
-                </button>
-                <div className="flex items-center gap-2">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t border-white/[0.08] bg-[#121428] px-6 py-3">
+                <div className="justify-self-start">
+                  {activeStepModal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveStepModal(Math.max(0, activeStepModal - 1))}
+                      className="studio-btn studio-btn-ghost h-8 px-3.5 text-xs"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Prev step
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 justify-self-center">
                   {QUICK_STEPS.map((s, i) => (
                     <button
                       key={s.no}
                       type="button"
                       onClick={() => setActiveStepModal(i)}
                       aria-label={`Jump to ${s.no}`}
-                      className={`h-2.5 rounded-[2px] border border-[#131313] transition-all ${
-                        i === activeStepModal ? "w-8 bg-[#E96C2F]" : "w-2.5 bg-[#2A2D55] hover:bg-[#A6A9C8]"
+                      className={`h-2 rounded-full transition-all ${
+                        i === activeStepModal ? "w-7 bg-[#E96C2F]/90" : "w-2 bg-white/[0.14] hover:bg-white/[0.28]"
                       }`}
                     />
                   ))}
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveStepModal((activeStepModal + 1) % QUICK_STEPS.length)}
-                    className="pixel-btn-pri flex items-center gap-1.5 px-4 py-1.5 text-xs"
-                  >
-                    {t("drop.nextStep")}
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+                <div className="justify-self-end">
+                  {activeStepModal === QUICK_STEPS.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={closeStepModal}
+                      className="studio-btn studio-btn-secondary h-8 px-3.5 text-xs"
+                    >
+                      Close
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setActiveStepModal(Math.min(QUICK_STEPS.length - 1, activeStepModal + 1))}
+                      className="studio-btn studio-btn-primary h-8 px-3.5 text-xs"
+                    >
+                      {t("drop.nextStep")}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1111,72 +1215,109 @@ export function UploadDropzone({
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h3 className="text-xl font-semibold tracking-[-0.02em] text-[#F1F1F7]">
+              <h3 className="text-lg font-semibold tracking-[-0.015em] text-[#E4E6F2]">
                 {t("cp.heading")}
               </h3>
-              <p className="text-sm text-[#A6A9C8]">
+              <p className="mt-0.5 text-sm text-[#7C80A3]">
                 {t("cp.subtitle")}
               </p>
             </div>
-            <span className="font-pixel rounded-[4px] border border-[#2A2D55] bg-[#181A3A] px-2 py-1 text-[9px] uppercase text-[#FFB053]">
-              {t("cp.countBadge", { count: CHECKPOINTS.length })}
+            <span className="font-mono-num rounded-md bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#B8BCD4]">
+              {CHECKPOINTS.length} milestones
             </span>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
             {CHECKPOINTS.map((cp, idx) => {
               const total = cp.done.length + cp.next.length;
               const pct = Math.round((cp.done.length / Math.max(1, total)) * 100);
               const carriedCount = cp.next.filter((n) => n.status === "carried").length;
               const openCount = cp.next.filter((n) => n.status === "open").length;
-              const cpLabel = cp.id === "cp1" ? t("cp.cp1Label") : t("cp.cp2Label");
-              const cpTitle = cp.id === "cp1" ? t("cp.cp1Title") : t("cp.cp2Title");
-              const cpSubtitle = cp.id === "cp1" ? t("cp.cp1Subtitle") : t("cp.cp2Subtitle");
+              const cpLabel =
+                cp.id === "cp1"
+                  ? t("cp.cp1Label")
+                  : cp.id === "cp2"
+                  ? t("cp.cp2Label")
+                  : t("cp.cp3Label");
+              const cpTitle =
+                cp.id === "cp1"
+                  ? t("cp.cp1Title")
+                  : cp.id === "cp2"
+                  ? t("cp.cp2Title")
+                  : t("cp.cp3Title");
+              const cpSubtitle =
+                cp.id === "cp1"
+                  ? t("cp.cp1Subtitle")
+                  : cp.id === "cp2"
+                  ? t("cp.cp2Subtitle")
+                  : t("cp.cp3Subtitle");
+              const statusSummary = [
+                `${cp.done.length} shipped`,
+                carriedCount > 0 ? `${carriedCount} → ${cp.id === "cp1" ? "CP2" : "CP3"}` : null,
+                openCount > 0 ? `${openCount} next` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+
               return (
                 <button
                   key={cp.id}
                   type="button"
                   onClick={() => openCpModal(idx)}
-                  className={`${
-                    cp.current ? "pixel-card-beta" : "pixel-card"
-                  } group flex h-full flex-col gap-3 p-5 text-left transition-all duration-150 hover:-translate-y-1 active:translate-y-0`}
+                  className={`group flex h-full flex-col rounded-xl border p-5 text-left transition-colors duration-150 ${
+                    cp.current
+                      ? "border-[#E96C2F]/30 border-l-2 border-l-[#E96C2F] bg-[#19172E] hover:border-[#E96C2F]/45 hover:bg-[#201C38]"
+                      : "border-white/[0.09] bg-[#16182D] hover:border-white/[0.18] hover:bg-[#1C1F38]"
+                  }`}
                 >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-pixel text-[11px] uppercase text-[#E96C2F]">
-                        {cpLabel}
+                  <div className="mb-3 flex w-full items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${
+                          cp.current ? "text-[#FFB053]" : "text-[#7C80A3]"
+                        }`}
+                      >
+                        {cpLabel.replace("CHECKPOINT ", "CP")}
                       </span>
                       {cp.current && (
-                        <span className="font-pixel rounded-[3px] border border-[#131313] bg-[#E96C2F] px-1.5 py-0.5 text-[7.5px] uppercase text-[#131313]">
-                          {t("cp.current")}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E96C2F]/20 px-2 py-0.5 text-[10px] font-semibold leading-none text-[#FFB053]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#E96C2F]" />
+                          Current
                         </span>
                       )}
                     </div>
-                    <span className="font-pixel rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
+                    <span className="font-mono-num shrink-0 rounded bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-[#8196F8]">
                       {cp.stackLabel}
                     </span>
                   </div>
 
-                  <div>
-                    <h4 className="text-[17px] font-semibold text-[#F1F1F7]">{cpTitle}</h4>
-                    <p className="mt-1 text-[13px] leading-relaxed text-[#A6A9C8]">{cpSubtitle}</p>
+                  <div className="flex-1">
+                    <h4 className="text-[15px] font-semibold leading-[1.35] text-[#E4E6F2] group-hover:text-white">
+                      {cpTitle}
+                    </h4>
+                    <p className="mt-2 line-clamp-3 text-[13px] leading-relaxed text-[#8E92B5]">
+                      {cpSubtitle}
+                    </p>
                   </div>
 
-                  <div className="mt-auto w-full space-y-1.5 pt-2">
-                    <div className="h-2.5 w-full overflow-hidden rounded-[2px] border border-[#2A2D55] bg-[#0E0F26]">
+                  <div className="mt-5 w-full space-y-2.5 border-t border-white/[0.06] pt-3">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                       <div
-                        className={`h-full ${cp.current ? "bg-[#E96C2F]" : "bg-[#6FD39C]"}`}
+                        className={`h-full rounded-full ${
+                          cp.current
+                            ? "bg-gradient-to-r from-[#E96C2F] to-[#FFB053]"
+                            : "bg-[#6FD39C]"
+                        }`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-pixel text-[9px] text-[#6FD39C]">
-                        {t("cp.shipped", { count: cp.done.length })}
-                        {carriedCount > 0 ? ` · ${t("cp.carried", { count: carriedCount })}` : ""}
-                        {openCount > 0 ? ` · ${t("cp.nextCount", { count: openCount })}` : ""}
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono-num text-[#B8BCD4]">
+                        {statusSummary}
                       </span>
-                      <span className="font-pixel text-[9px] uppercase text-[#FFB053]/90 transition-colors group-hover:text-[#FFB053]">
-                        {t("cp.expand")}
+                      <span className="inline-flex shrink-0 items-center gap-1 font-medium text-[#FFB053]">
+                        Details
+                        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
                       </span>
                     </div>
                   </div>
@@ -1192,9 +1333,24 @@ export function UploadDropzone({
         const cp = CHECKPOINTS[activeCpModal];
         const total = cp.done.length + cp.next.length;
         const pct = Math.round((cp.done.length / Math.max(1, total)) * 100);
-        const cpLabel = cp.id === "cp1" ? t("cp.cp1Label") : t("cp.cp2Label");
-        const cpTitle = cp.id === "cp1" ? t("cp.cp1Title") : t("cp.cp2Title");
-        const cpSubtitle = cp.id === "cp1" ? t("cp.cp1Subtitle") : t("cp.cp2Subtitle");
+        const cpLabel =
+          cp.id === "cp1"
+            ? t("cp.cp1Label")
+            : cp.id === "cp2"
+            ? t("cp.cp2Label")
+            : t("cp.cp3Label");
+        const cpTitle =
+          cp.id === "cp1"
+            ? t("cp.cp1Title")
+            : cp.id === "cp2"
+            ? t("cp.cp2Title")
+            : t("cp.cp3Title");
+        const cpSubtitle =
+          cp.id === "cp1"
+            ? t("cp.cp1Subtitle")
+            : cp.id === "cp2"
+            ? t("cp.cp2Subtitle")
+            : t("cp.cp3Subtitle");
         return (
           <div
             role="dialog"
@@ -1203,71 +1359,71 @@ export function UploadDropzone({
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) closeCpModal();
             }}
-            className={`fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm ${
+            className={`fixed inset-0 z-50 flex items-center justify-center bg-[#0B0D1C]/92 p-4 ${
               closingCpModal ? "step-backdrop-out" : "step-backdrop-in"
             }`}
           >
             <div
-              className={`pixel-modal flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden ${
+              className={`studio-card border-white/[0.10] shadow-2xl shadow-black/60 flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden ${
                 closingCpModal ? "step-scale-out" : "step-scale-in"
               }`}
             >
               {/* Header */}
-              <div className="flex items-center justify-between gap-4 border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-4">
+              <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#121428] px-6 py-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFB053]/90">
                       {t("cp.buildTracker", { label: cpLabel })}
                     </span>
                     {cp.current && (
-                      <span className="font-pixel rounded-[3px] border border-[#131313] bg-[#E96C2F] px-1.5 py-0.5 text-[8px] uppercase text-[#131313]">
+                      <span className="rounded-md bg-[#E96C2F]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#FFB053]">
                         {t("cp.current")}
                       </span>
                     )}
-                    <span className="font-pixel rounded-[3px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] uppercase text-[#8196F8]">
+                    <span className="font-mono-num rounded-md bg-[#8196F8]/10 px-1.5 py-0.5 text-[10px] font-medium uppercase text-[#8196F8]">
                       {cp.stackLabel}
                     </span>
                   </div>
-                  <h3 className="mt-1 truncate text-lg font-bold text-[#FBFAFA]">{cpTitle}</h3>
-                  <p className="mt-0.5 text-xs text-[#A6A9C8]">{cpSubtitle}</p>
+                  <h3 className="mt-1 truncate text-lg font-semibold text-[#E4E6F2]">{cpTitle}</h3>
+                  <p className="mt-0.5 text-xs text-[#7C80A3]">{cpSubtitle}</p>
                 </div>
                 <button
                   type="button"
                   onClick={closeCpModal}
                   aria-label="Close checkpoint"
-                  className="shrink-0 rounded-[4px] border-2 border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                  className="studio-btn studio-btn-ghost h-8 w-8 shrink-0 p-0"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Progress bar */}
-              <div className="flex items-center gap-3 border-b border-[#2A2D55] bg-[#14153A] px-6 py-2.5">
-                <div className="h-2.5 flex-1 overflow-hidden rounded-[2px] border border-[#2A2D55] bg-[#0E0F26]">
+              {/* Progress bar: borderless */}
+              <div className="flex items-center gap-3 border-b border-white/[0.07] bg-[#16182D] px-6 py-2.5">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
                   <div
-                    className={`h-full ${cp.current ? "bg-[#E96C2F]" : "bg-[#6FD39C]"}`}
+                    className={`h-full rounded-full transition-[width] duration-300 ${cp.current ? "bg-[#E96C2F]/85" : "bg-[#6FD39C]/85"}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <span className="font-pixel shrink-0 text-[10px] text-[#6FD39C]">
+                <span className="font-mono-num shrink-0 text-[11px] text-[#7C80A3]">
                   {t("cp.doneRatio", { done: cp.done.length, total })}
                 </span>
               </div>
 
-              {/* Body */}
+              {/* Body: borderless soft-tinted checklist rows */}
               <div className="grid flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-2">
                 {/* Shipped */}
-                <div className="space-y-3">
-                  <div className="font-pixel text-[10px] uppercase text-[#6FD39C]">
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6FD39C]/85">
                     {t("cp.addedIn", { label: cpLabel })}
                   </div>
-                  <ul className="space-y-2.5">
+                  <ul className="space-y-1.5">
                     {cp.done.map((item) => (
                       <li
                         key={item}
-                        className="flex items-start gap-2.5 rounded-[4px] border border-[#2A2D55] bg-[#0E0F26]/70 p-2.5 text-xs text-[#F1F1F7]"
+                        className="flex items-start gap-2.5 rounded-lg bg-white/[0.025] px-3 py-2.5 text-[13px] text-[#B8BCD4]"
                       >
-                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border border-[#131313] bg-[#6FD39C] text-[10px] font-bold text-[#131313]">
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#6FD39C]/20 text-[10px] font-bold text-[#6FD39C]">
                           ✓
                         </span>
                         <span className="leading-relaxed">{item}</span>
@@ -1277,32 +1433,32 @@ export function UploadDropzone({
                 </div>
 
                 {/* Next to Build / Carried Over */}
-                <div className="space-y-3">
-                  <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFB053]/85">
                     {cp.current ? t("cp.nextHeadingCurrent") : t("cp.nextHeadingPast")}
                   </div>
-                  <ul className="space-y-2.5">
+                  <ul className="space-y-1.5">
                     {cp.next.map((item) => {
                       const isStruck = item.status === "carried" || item.status === "done_in_next";
                       const isDoneNext = item.status === "done_in_next";
                       return (
                         <li
                           key={item.text}
-                          className={`flex items-start gap-2.5 rounded-[4px] border p-2.5 text-xs ${
+                          className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-[13px] ${
                             isDoneNext
-                              ? "border-[#6FD39C]/50 bg-[#13262B]/60 text-[#A6A9C8]"
+                              ? "bg-[#6FD39C]/[0.06] text-[#9CA0BE]"
                               : isStruck
-                              ? "border-[#2A2D55] bg-[#0E0F26]/40 text-[#A6A9C8]/75"
-                              : "border-[#2A2D55] bg-[#0E0F26]/70 text-[#F1F1F7]"
+                              ? "bg-white/[0.015] text-[#7C80A3]"
+                              : "bg-white/[0.025] text-[#9CA0BE]"
                           }`}
                         >
                           <span
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] text-[10px] font-bold ${
+                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
                               isDoneNext
-                                ? "border border-[#131313] bg-[#6FD39C] text-[#131313]"
+                                ? "bg-[#6FD39C]/20 text-[#6FD39C]"
                                 : isStruck
-                                ? "border border-[#FFB053]/60 bg-[#3A2A12] text-[#FFB053]"
-                                : "border-2 border-[#FFB053]/70 bg-[#0E0F26]"
+                                ? "bg-[#FFB053]/15 text-[#FFB053]"
+                                : "border border-white/[0.14] bg-transparent"
                             }`}
                           >
                             {isDoneNext ? "✓" : isStruck ? "→" : ""}
@@ -1310,19 +1466,19 @@ export function UploadDropzone({
                           <div className="min-w-0 flex-1 space-y-1">
                             <span
                               className={`block leading-relaxed ${
-                                isStruck ? "line-through decoration-[#FFB053]/80 decoration-2" : ""
+                                isStruck ? "line-through decoration-[#FFB053]/60" : ""
                               }`}
                             >
                               {item.text}
                             </span>
                             {item.badge && (
                               <span
-                                className={`font-pixel inline-block rounded-[3px] border px-1.5 py-0.5 text-[7.5px] uppercase ${
+                                className={`font-mono-num inline-block rounded px-1.5 py-0.5 text-[10px] uppercase ${
                                   isDoneNext
-                                    ? "border-[#6FD39C]/70 bg-[#13262B] text-[#6FD39C]"
+                                    ? "bg-[#6FD39C]/10 text-[#6FD39C]"
                                     : item.status === "carried"
-                                    ? "border-[#FFB053]/70 bg-[#3A2A12] text-[#FFB053]"
-                                    : "border-[#8196F8]/70 bg-[#1B224D] text-[#A8B8FF]"
+                                    ? "bg-[#FFB053]/10 text-[#FFB053]"
+                                    : "bg-[#8196F8]/10 text-[#8196F8]"
                                 }`}
                               >
                                 {item.badge}
@@ -1334,7 +1490,7 @@ export function UploadDropzone({
                     })}
                   </ul>
                   {cp.note && (
-                    <p className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-3 py-2 text-[11px] text-[#A6A9C8]">
+                    <p className="rounded-lg bg-white/[0.025] px-3 py-2 text-[11px] text-[#7C80A3]">
                       {cp.note.split("@katowhy")[0]}
                       {cp.note.includes("@katowhy") && (
                         <>
@@ -1348,38 +1504,53 @@ export function UploadDropzone({
               </div>
 
               {/* Footer navigation */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveCpModal((activeCpModal - 1 + CHECKPOINTS.length) % CHECKPOINTS.length)
-                  }
-                  className="pixel-btn-sec flex items-center gap-1.5 px-4 py-1.5 text-xs"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  {t("cp.prev")}
-                </button>
-                <div className="flex items-center gap-2">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t border-white/[0.08] bg-[#121428] px-6 py-3">
+                <div className="justify-self-start">
+                  {activeCpModal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveCpModal(Math.max(0, activeCpModal - 1))}
+                      className="studio-btn studio-btn-ghost h-8 px-3.5 text-xs"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      {t("cp.prev")}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 justify-self-center">
                   {CHECKPOINTS.map((c, i) => (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => setActiveCpModal(i)}
                       aria-label={`Jump to ${c.label}`}
-                      className={`h-2.5 rounded-[2px] border border-[#131313] transition-all ${
-                        i === activeCpModal ? "w-8 bg-[#E96C2F]" : "w-2.5 bg-[#2A2D55] hover:bg-[#A6A9C8]"
+                      className={`h-2 rounded-full transition-all ${
+                        i === activeCpModal ? "w-7 bg-[#E96C2F]/90" : "w-2 bg-white/[0.14] hover:bg-white/[0.28]"
                       }`}
                     />
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveCpModal((activeCpModal + 1) % CHECKPOINTS.length)}
-                  className="pixel-btn-pri flex items-center gap-1.5 px-4 py-1.5 text-xs"
-                >
-                  {t("cp.next")}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+                <div className="justify-self-end">
+                  {activeCpModal === CHECKPOINTS.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={closeCpModal}
+                      className="studio-btn studio-btn-secondary h-8 px-3.5 text-xs"
+                    >
+                      Close
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setActiveCpModal(Math.min(CHECKPOINTS.length - 1, activeCpModal + 1))}
+                      className="studio-btn studio-btn-primary h-8 px-3.5 text-xs"
+                    >
+                      {t("cp.next")}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

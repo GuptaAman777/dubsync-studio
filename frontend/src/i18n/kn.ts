@@ -75,7 +75,7 @@ export const kn: TranslationDict = {
   "drop.step3Title": "ಕಂಪೇರ್ ಮತ್ತು ಎಕ್ಸ್‌ಪೋರ್ಟ್ ಮಾಡಿ",
   "drop.step3Desc": "PRO vs FLASH ಬೇಸ್‌ಲೈನ್ ಟೆಸ್ಟ್ ಮಾಡಿ, ಬ್ಯಾಕ್‌ಗ್ರೌಂಡ್ ಡಕಿಂಗ್ % ಟ್ಯೂನ್ ಮಾಡಿ, ಮತ್ತು MP4, WAV, SRT ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ.",
   "drop.heroTagline": "ಪ್ರತಿ ಲೈನ್, ಎಮೋಷನ್ ಮತ್ತು ವಾಯ್ಸ್ ಮೇಲೆ ಪೂರ್ಣ ಕಂಟ್ರೋಲ್ ಇಟ್ಟುಕೊಂಡು ಯಾವುದೇ ಕ್ರಿಯೇಟರ್ ವೀಡಿಯೊವನ್ನು ಸಹಜ ಭಾರತೀಯ ಭಾಷೆಗಳಲ್ಲಿ ಡಬ್ ಮಾಡಿ.",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ಕ್ರಿಯೇಟರ್ ವೀಡಿಯೊಗಳನ್ನು ಸಹಜ ಭಾರತೀಯ ವಾಯ್ಸ್‌ಗಳಲ್ಲಿ ಡಬ್ ಮಾಡಿ",
   "drop.chipFlat": "ಫ್ಲ್ಯಾಟ್ ವಾಯ್ಸ್ →",
   "drop.chipRedo": "ಪೂರ್ತಿ ಕ್ಲಿಪ್ ಮತ್ತೆ ಮಾಡಿ →",

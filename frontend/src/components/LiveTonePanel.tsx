@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, SlidersHorizontal, Sparkles } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import type { Project } from "../types";
+import { syncNotice, type FitState } from "../utils/drift";
 
 interface LiveTonePanelProps {
   project: Project;
+  onRedub?: () => void;
   onApplyLive: (
     duckVolume: number,
     srtMode: "dub" | "bilingual",
@@ -11,11 +13,14 @@ interface LiveTonePanelProps {
       eq_match_strength: number;
       vocal_suppress_bed: boolean;
       dynamic_ducking: boolean;
+      preserve_background_stems: boolean;
       advanced_filters: boolean;
       skip_video_mux: boolean;
     }
   ) => Promise<void>;
 }
+
+const MAX_DUCK_VOLUME = 0.5;
 
 const EQ_PRESETS = [
   { label: "Off", val: 0 },
@@ -24,8 +29,13 @@ const EQ_PRESETS = [
   { label: "90%", val: 0.9 },
 ];
 
-export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
+export function LiveTonePanel({
+  project,
+  onRedub,
+  onApplyLive,
+}: LiveTonePanelProps) {
   const [advancedFilters, setAdvancedFilters] = useState(Boolean(project.mix_qa?.advanced_filters));
+  const [preserveStems, setPreserveStems] = useState(Boolean(project.mix_qa?.preserve_background_stems));
   const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.0);
   const [duckVolume, setDuckVolume] = useState(project.original_duck_volume ?? 0.0);
   const [vocalSuppress, setVocalSuppress] = useState(Boolean(project.mix_qa?.vocal_suppress_bed));
@@ -41,6 +51,7 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
   useEffect(() => {
     if (isDirtyRef.current) return;
     setAdvancedFilters(Boolean(project.mix_qa?.advanced_filters));
+    setPreserveStems(Boolean(project.mix_qa?.preserve_background_stems));
     setEqMatch(project.mix_qa?.eq_match_strength ?? 0.0);
     setDuckVolume(project.original_duck_volume ?? 0.0);
     setVocalSuppress(Boolean(project.mix_qa?.vocal_suppress_bed));
@@ -49,6 +60,7 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
     project.id,
     project.original_duck_volume,
     project.mix_qa?.advanced_filters,
+    project.mix_qa?.preserve_background_stems,
     project.mix_qa?.eq_match_strength,
     project.mix_qa?.vocal_suppress_bed,
     project.mix_qa?.dynamic_ducking,
@@ -62,6 +74,7 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
 
   const commit = async (next: {
     advancedFilters: boolean;
+    preserveStems: boolean;
     eqMatch: number;
     duckVolume: number;
     vocalSuppress: boolean;
@@ -71,8 +84,9 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
     setApplying(true);
     setApplyErr(null);
     try {
-      await onApplyLive(next.duckVolume, "dub", {
+      await onApplyLive(next.duckVolume, project.last_srt_mode ?? "dub", {
         advanced_filters: next.advancedFilters,
+        preserve_background_stems: next.preserveStems,
         eq_match_strength: next.eqMatch,
         vocal_suppress_bed: next.vocalSuppress,
         dynamic_ducking: next.dynamicDuck,
@@ -95,6 +109,7 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
   const scheduleCommit = (
     next: {
       advancedFilters: boolean;
+      preserveStems: boolean;
       eqMatch: number;
       duckVolume: number;
       vocalSuppress: boolean;
@@ -118,64 +133,95 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
   };
 
   const mixQa = project.mix_qa;
+  const rev = mixQa?.revision ?? "current";
+  const notice = mixQa
+    ? syncNotice(
+        {
+          revision: rev,
+          mode: advancedFilters ? "transparent" : "clean",
+          fit: (mixQa.fit_state ?? "unknown") as FitState,
+          maxAbsShiftMs: mixQa.max_abs_shift_ms ?? mixQa.max_shift_ms ?? null,
+          over150: mixQa.shifted_segments ?? null,
+          dropped: mixQa.dropped_ids ? mixQa.dropped_ids.length : null,
+          missing: mixQa.missing_audio_ids ? mixQa.missing_audio_ids.length : null,
+          lostFrames: mixQa.total_lost_frames ?? null,
+          sampleRate: mixQa.render_sample_rate ?? mixQa.sample_rate ?? null,
+          truncatedLineNumbers: mixQa.truncated_segments?.map((t) => t.order_index + 1) ?? null,
+          overlapCount: mixQa.overlap_count ?? null,
+          gapViolations: mixQa.gap_violations ?? null,
+          unresolvedLines: mixQa.overflow_segments ?? null,
+          paceLimitedLines: mixQa.pace_limited_lines ?? null,
+          creditsAvailable: null,
+        },
+        rev
+      )
+    : null;
+
+  const masterPeak = project.mix_qa?.master_peak_dbfs;
+  const masterSilent =
+    project.segments.length > 0 &&
+    typeof masterPeak === "number" &&
+    masterPeak < -45;
 
   return (
-    <div className="pixel-card space-y-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {advancedFilters ? (
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[#8196F8]" />
-          ) : (
-            <Sparkles className="h-3.5 w-3.5 text-[#6FD39C]" />
-          )}
-          <span
-            className={`font-pixel text-[10px] uppercase ${
-              advancedFilters ? "text-[#8196F8]" : "text-[#6FD39C]"
-            }`}
-          >
-            {advancedFilters ? "Advanced Audio Processing" : "Exact Clean Voice"}
-          </span>
-          <span
-            className={`font-pixel rounded-[3px] border px-1.5 py-0.5 text-[8px] uppercase ${
-              advancedFilters
-                ? "border-[#FFB053]/60 bg-[#3A2A12] text-[#FFB053]"
-                : "border-[#6FD39C]/60 bg-[#13262B] text-[#6FD39C]"
-            }`}
-          >
-            {advancedFilters ? "FILTERS ON" : "RAW BULBUL · 0 FILTERS"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-[10px] font-mono">
-          {applying ? (
-            <span className="inline-flex items-center gap-1 text-[#FFB053]">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              Applying...
-            </span>
-          ) : (
-            <span className="text-[#6FD39C]">● Synced</span>
-          )}
-        </div>
-      </div>
-
-      {applyErr && (
-        <div className="rounded-[4px] border border-[#FF8A80] bg-[#2D1622] px-2.5 py-1.5 text-[11px] text-[#FF8A80]">
-          {applyErr}
+    <div className="studio-card overflow-hidden">
+      {masterSilent && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 border-b border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-xs text-[#FFD0CC]"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FF8A80]" />
+          <p>
+            <strong className="font-semibold text-[#FF8A80]">Master mix is silent: </strong>
+            peak is {masterPeak.toFixed(1)} dBFS. Re-dub affected lines or rebuild the mix.
+          </p>
         </div>
       )}
-
-      {!advancedFilters ? (
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#6FD39C]/35 bg-[#112228] px-3 py-2.5">
-            <p className="text-[11px] leading-relaxed text-[#D8F5E5]">
-              Playing unmodified generated Bulbul audio directly — zero EQ, trimming, pause chopping,
-              time-stretch, limiting, or background bleed.
-            </p>
+      {/* Primary Compact Control Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="group"
+            aria-label="Audio processing mode"
+            className="inline-flex rounded-lg bg-[#101223] p-0.5 ring-1 ring-white/[0.08]"
+          >
             <button
               type="button"
-              aria-pressed={false}
+              aria-pressed={!advancedFilters}
+              onClick={() => {
+                const next = {
+                  advancedFilters: false,
+                  preserveStems,
+                  eqMatch: 0.0,
+                  duckVolume: preserveStems ? duckVolume : 0.0,
+                  vocalSuppress: false,
+                  dynamicDuck: preserveStems,
+                };
+                setAdvancedFilters(false);
+                setEqMatch(0.0);
+                if (!preserveStems) setDuckVolume(0.0);
+                setVocalSuppress(false);
+                setDynamicDuck(preserveStems);
+                scheduleCommit(next, true);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                !advancedFilters
+                  ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                  : "text-[#7C80A3] hover:text-[#B8BCD4]"
+              }`}
+            >
+              {!advancedFilters && (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#6FD39C]" />
+              )}
+              <span>Exact Clean</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={advancedFilters}
               onClick={() => {
                 const next = {
                   advancedFilters: true,
+                  preserveStems,
                   eqMatch,
                   duckVolume,
                   vocalSuppress,
@@ -184,62 +230,124 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
                 setAdvancedFilters(true);
                 scheduleCommit(next, true);
               }}
-              className="shrink-0 rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] px-2.5 py-1.5 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#8196F8] hover:text-[#F1F1F7]"
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                advancedFilters
+                  ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                  : "text-[#7C80A3] hover:text-[#B8BCD4]"
+              }`}
             >
-              Enable Advanced Filters
-            </button>
-          </div>
-          {((mixQa?.overflow_segments ?? 0) > 0 || (mixQa?.max_shift_ms ?? 0) > 500) && (
-            <div className="rounded-[6px] border border-[#FFB053]/60 bg-[#3A2A12]/80 px-3 py-2 text-[11px] leading-relaxed text-[#FFE0B5]">
-              <strong>Timing drift detected:</strong>{" "}
-              {(mixQa?.max_shift_ms ?? 0) > 0 && (
-                <span>up to +{((mixQa?.max_shift_ms ?? 0) / 1000).toFixed(1)}s behind</span>
+              {advancedFilters && (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E96C2F]" />
               )}
-              {(mixQa?.overflow_segments ?? 0) > 0 && (
-                <span>
-                  {(mixQa?.max_shift_ms ?? 0) > 0 ? " · " : ""}
-                  {((mixQa?.total_hard_faded_ms ?? 0) / 1000).toFixed(1)}s trimmed at video end
-                </span>
-              )}
-              . Hit <strong>Re-Dub Video</strong> above to let AI trim long lines and auto-fit native
-              Bulbul pace (0 FFmpeg filters).
-            </div>
-          )}
-        </div>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#FFB053]/40 bg-[#2A2016] px-3 py-2 text-[11px] text-[#FFE0B5]">
-            <span>Extra DSP active (timeline fit, limiter &amp; optional EQ / bed ducking).</span>
-            <button
-              type="button"
-              aria-pressed={true}
-              onClick={() => {
-                const next = {
-                  advancedFilters: false,
-                  eqMatch: 0.0,
-                  duckVolume: 0.0,
-                  vocalSuppress: false,
-                  dynamicDuck: false,
-                };
-                setAdvancedFilters(false);
-                setEqMatch(0.0);
-                setDuckVolume(0.0);
-                setVocalSuppress(false);
-                setDynamicDuck(false);
-                scheduleCommit(next, true);
-              }}
-              className="shrink-0 rounded-[6px] border border-[#6FD39C] bg-[#13262B] px-2.5 py-1 text-[10px] font-semibold text-[#6FD39C] transition hover:brightness-110"
-            >
-              Use Exact Clean Voice (Off)
+              <span>Advanced</span>
             </button>
           </div>
 
+          <span className="inline-flex items-center gap-1.5 text-xs text-[#6FD39C]">
+            {applying ? (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin text-[#FFB053]" />
+                <span className="text-[#FFB053]">Applying…</span>
+              </>
+            ) : (
+              <>
+                <span className="h-1.5 w-1.5 rounded-full bg-[#6FD39C]" />
+                <span>{advancedFilters ? "Transparent Sync" : "Raw Bulbul · 0 filters"}</span>
+              </>
+            )}
+          </span>
+        </div>
+
+        {mixQa && (
+          <div className="font-mono-num flex items-center gap-2 text-[11px] text-[#7C80A3]">
+            {mixQa.sample_rate && (
+              <span>
+                {(mixQa.sample_rate / 1000).toFixed(mixQa.sample_rate % 1000 === 0 ? 0 : 1)} kHz
+              </span>
+            )}
+            {mixQa.sample_rate && mixQa.master_peak_dbfs != null && (
+              <span className="text-white/20">·</span>
+            )}
+            {mixQa.master_peak_dbfs != null && (
+              <span>Peak {mixQa.master_peak_dbfs.toFixed(1)} dB</span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {mixQa?.stem_warning && (
+        <div className="border-t border-[#FFB053]/25 bg-[#FFB053]/10 px-3.5 py-1.5 text-[11px] text-[#FFE0B5]">
+          {mixQa.stem_warning}
+        </div>
+      )}
+
+      {applyErr && (
+        <div className="border-t border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-xs text-[#FF8A80]">
+          {applyErr}
+        </div>
+      )}
+
+      {/* Prominent QA Alert Banner (never buried) */}
+      {notice && (
+        <div
+          role="status"
+          className={`flex items-start gap-2 border-t px-3.5 py-2 text-xs leading-relaxed ${
+            notice.severity === "error"
+              ? "border-[#FF8A80]/25 bg-[#FF8A80]/10 text-[#FFD0CC]"
+              : notice.severity === "warning"
+                ? "border-[#FFB053]/25 bg-[#FFB053]/10 text-[#FFE0B5]"
+                : "border-[#8196F8]/25 bg-[#8196F8]/10 text-[#D8E0FF]"
+          }`}
+        >
+          <AlertTriangle
+            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+              notice.severity === "error"
+                ? "text-[#FF8A80]"
+                : notice.severity === "warning"
+                  ? "text-[#FFB053]"
+                  : "text-[#8196F8]"
+            }`}
+          />
+          <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+            <p>{notice.message}</p>
+            {notice.action === "preview_sync" && !advancedFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdvancedFilters(true);
+                  scheduleCommit(
+                    { advancedFilters: true, preserveStems, eqMatch, duckVolume, vocalSuppress, dynamicDuck },
+                    true
+                  );
+                }}
+                className="shrink-0 rounded-md border border-[#FFB053]/45 bg-[#FFB053]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#FFB053]/25"
+              >
+                Switch to Advanced
+              </button>
+            )}
+            {notice.action === "run_fit" && onRedub && (
+              <button
+                type="button"
+                onClick={onRedub}
+                className="shrink-0 rounded-md border border-[#E96C2F]/50 bg-[#E96C2F]/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#E96C2F]/30"
+              >
+                Re-Dub Video
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Expandable Mastering Controls (only when Advanced active) */}
+      {advancedFilters && (
+        <div className="space-y-3 border-t border-white/[0.08] bg-[#121428] px-3.5 py-3">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[#F1F1F7]">
-                Mic &amp; Room Tone Match <span className="font-normal text-[#A6A9C8]">(FIR EQ · live in player)</span>
+              <span className="font-medium text-[#E4E6F2]">
+                Mic &amp; Room Tone Match{" "}
+                <span className="font-normal text-[#7C80A3]">(FIR EQ · live)</span>
               </span>
-              <span className="font-pixel text-xs tabular-nums text-[#6FD39C]">
+              <span className="font-mono-num text-[11px] font-semibold text-[#6FD39C]">
                 {eqMatch === 0 ? "OFF" : `${Math.round(eqMatch * 100)}%`}
               </span>
             </div>
@@ -253,7 +361,7 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
               onChange={(e) => {
                 const val = Number(e.target.value);
                 setEqMatch(val);
-                scheduleCommit({ advancedFilters: true, eqMatch: val, duckVolume, vocalSuppress, dynamicDuck });
+                scheduleCommit({ advancedFilters: true, preserveStems, eqMatch: val, duckVolume, vocalSuppress, dynamicDuck });
               }}
               className="studio-range w-full"
             />
@@ -268,14 +376,14 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
                     onClick={() => {
                       setEqMatch(p.val);
                       scheduleCommit(
-                        { advancedFilters: true, eqMatch: p.val, duckVolume, vocalSuppress, dynamicDuck },
+                        { advancedFilters: true, preserveStems, eqMatch: p.val, duckVolume, vocalSuppress, dynamicDuck },
                         true
                       );
                     }}
-                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
                       active
-                        ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
-                        : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                        ? "border-[#6FD39C]/50 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
+                        : "border-white/10 bg-[#16182D] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
                     }`}
                   >
                     {p.label}
@@ -283,93 +391,87 @@ export function LiveTonePanel({ project, onApplyLive }: LiveTonePanelProps) {
                 );
               })}
               {mixQa?.loudness_gain_db != null && (
-                <span className="ml-auto font-mono text-[10px] tabular-nums text-[#A6A9C8]">
-                  Gain: {mixQa.loudness_gain_db >= 0 ? "+" : ""}{mixQa.loudness_gain_db.toFixed(1)} dB
+                <span className="font-mono-num ml-auto text-[11px] text-[#7C80A3]">
+                  Gain {mixQa.loudness_gain_db >= 0 ? "+" : ""}
+                  {mixQa.loudness_gain_db.toFixed(1)} dB
                 </span>
               )}
             </div>
           </div>
 
-          <div className="grid gap-2.5 border-t border-[#2A2D55] pt-2.5 sm:grid-cols-2">
-            <div className="space-y-1 sm:col-span-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#A6A9C8]">
-                  Original Bed Ducking <span className="text-[#A6A9C8]/70">(master mix &amp; export)</span>
-                </span>
-                <span className="font-mono font-bold tabular-nums text-[#E96C2F]">
-                  {Math.round(duckVolume * 100)}%
-                </span>
+          {preserveStems ? (
+            <p className="border-t border-white/10 pt-2.5 text-[11px] text-[#7C80A3]">
+              AI Stems active — background level and −4.5 dB lookahead ducking are controlled by the switch above.
+            </p>
+          ) : (
+            <div className="grid gap-2.5 border-t border-white/10 pt-2.5 sm:grid-cols-2">
+              <div className="space-y-1 sm:col-span-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#B8BCD4]">Original Bed Ducking</span>
+                  <span className="font-mono-num text-[11px] font-semibold text-[#E96C2F]">
+                    {Math.round(duckVolume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Original Bed Ducking"
+                  min={0}
+                  max={MAX_DUCK_VOLUME}
+                  step={0.01}
+                  value={duckVolume}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setDuckVolume(val);
+                    scheduleCommit({ advancedFilters: true, preserveStems, eqMatch, duckVolume: val, vocalSuppress, dynamicDuck });
+                  }}
+                  className="studio-range w-full"
+                />
               </div>
-              <input
-                type="range"
-                aria-label="Original Bed Ducking"
-                min={0}
-                max={0.25}
-                step={0.01}
-                value={duckVolume}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setDuckVolume(val);
-                  scheduleCommit({ advancedFilters: true, eqMatch, duckVolume: val, vocalSuppress, dynamicDuck });
+              <button
+                type="button"
+                aria-pressed={vocalSuppress}
+                onClick={() => {
+                  const val = !vocalSuppress;
+                  setVocalSuppress(val);
+                  scheduleCommit({ advancedFilters: true, preserveStems, eqMatch, duckVolume, vocalSuppress: val, dynamicDuck }, true);
                 }}
-                className="studio-range w-full"
-              />
+                className={`rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                  vocalSuppress
+                    ? "border-[#6FD39C]/45 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
+                    : "border-white/10 bg-[#16182D] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                }`}
+              >
+                {vocalSuppress ? "✓ " : ""}Cut Ghost Voice
+              </button>
+              <button
+                type="button"
+                aria-pressed={dynamicDuck}
+                onClick={() => {
+                  const val = !dynamicDuck;
+                  setDynamicDuck(val);
+                  scheduleCommit({ advancedFilters: true, preserveStems, eqMatch, duckVolume, vocalSuppress, dynamicDuck: val }, true);
+                }}
+                className={`rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                  dynamicDuck
+                    ? "border-[#8196F8]/45 bg-[#8196F8]/15 text-[#A8B8FF]"
+                    : "border-white/10 bg-[#16182D] text-[#7C80A3] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                }`}
+              >
+                {dynamicDuck ? "✓ " : ""}Dynamic Ducking
+              </button>
             </div>
-            <button
-              type="button"
-              aria-pressed={vocalSuppress}
-              onClick={() => {
-                const val = !vocalSuppress;
-                setVocalSuppress(val);
-                scheduleCommit({ advancedFilters: true, eqMatch, duckVolume, vocalSuppress: val, dynamicDuck }, true);
-              }}
-              className={`rounded-[6px] border px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
-                vocalSuppress
-                  ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
-                  : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7]"
-              }`}
-            >
-              {vocalSuppress ? "✓ " : ""}Cut Ghost Voice
-            </button>
-            <button
-              type="button"
-              aria-pressed={dynamicDuck}
-              onClick={() => {
-                const val = !dynamicDuck;
-                setDynamicDuck(val);
-                scheduleCommit({ advancedFilters: true, eqMatch, duckVolume, vocalSuppress, dynamicDuck: val }, true);
-              }}
-              className={`rounded-[6px] border px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
-                dynamicDuck
-                  ? "border-[#8196F8] bg-[#1B224D] text-[#A8B8FF]"
-                  : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7]"
-              }`}
-            >
-              {dynamicDuck ? "✓ " : ""}Dynamic Ducking
-            </button>
-          </div>
-        </>
-      )}
-
-      {mixQa && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-[#2A2D55] pt-2 text-[10px]">
-          <span className="font-pixel rounded-[3px] border border-[#6FD39C]/70 bg-[#13262B] px-1.5 py-0.5 text-[8px] text-[#6FD39C]">
-            {mixQa.sample_rate ? `${(mixQa.sample_rate / 1000).toFixed(mixQa.sample_rate % 1000 === 0 ? 0 : 1)} kHz` : `${mixQa.overlap_count ?? 0} OVERLAPS`}
-          </span>
-          {mixQa.master_peak_dbfs != null && (
-            <span className="font-mono text-[#A6A9C8]">
-              Peak: {mixQa.master_peak_dbfs.toFixed(1)} dB
-            </span>
           )}
-          {advancedFilters && mixQa.spectral_rmse_vs_orig_db != null && (
-            <span className="font-mono text-[#F1F1F7]">
-              Match: <strong className="text-[#6FD39C]">{mixQa.spectral_rmse_vs_orig_db.toFixed(2)} dB</strong>
-            </span>
-          )}
-          {advancedFilters && ((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0 && (
-            <span className="font-mono text-[#FFB053]">
-              -{(((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) / 1000).toFixed(1)}s dead air
-            </span>
+          {mixQa && (mixQa.spectral_rmse_vs_orig_db != null || ((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0) && (
+            <div className="font-mono-num flex flex-wrap items-center gap-3 border-t border-white/10 pt-2 text-[11px] text-[#7C80A3]">
+              {mixQa.spectral_rmse_vs_orig_db != null && (
+                <span>Match {mixQa.spectral_rmse_vs_orig_db.toFixed(2)} dB</span>
+              )}
+              {((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0 && (
+                <span className="text-[#FFB053]">
+                  -{(((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) / 1000).toFixed(1)}s dead air
+                </span>
+              )}
+            </div>
           )}
         </div>
       )}

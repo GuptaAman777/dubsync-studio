@@ -75,7 +75,7 @@ export const sat: TranslationDict = {
   "drop.step3Title": "ᱛᱩᱞᱟᱹᱡᱚᱠᱷᱟ ᱟᱨ ᱮᱠᱥᱯᱚᱨᱴ ᱢᱮ",
   "drop.step3Desc": "PRO ᱟᱨ FLASH ᱵᱮᱥᱞᱟᱭᱤᱱ ᱴᱮᱥᱴ ᱢᱮ, ᱵᱮᱠᱜᱨᱟᱣᱩᱱᱰ ᱰᱚᱠᱤᱝ % ᱥᱮᱴ ᱢᱮ, ᱟᱨ MP4, WAV ᱟᱨ SRT ᱰᱟᱣᱩᱱᱞᱳᱰ ᱢᱮ᱾",
   "drop.heroTagline": "ᱡᱚᱛᱚ ᱞᱟᱭᱤᱱ, ᱤᱢᱳᱥᱚᱱ ᱟᱨ ᱟᱲᱟᱝ ᱪᱮᱛᱟᱱ ᱯᱩᱨᱟᱹ ᱠᱚᱱᱴᱨᱳᱞ ᱫᱚᱦᱚ ᱠᱟᱛᱮ ᱡᱟᱦᱟᱸ ᱜᱮ ᱠᱨᱤᱭᱮᱴᱚᱨ ᱵᱷᱤᱰᱤᱭᱳ ᱥᱟᱫᱷᱟᱨᱚᱱ ᱵᱷᱟᱨᱚᱛᱤᱭᱚ ᱯᱟᱹᱨᱥᱤ ᱛᱮ ᱰᱚᱵᱽ ᱢᱮ᱾",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ᱠᱨᱤᱭᱮᱴᱚᱨ ᱵᱷᱤᱰᱤᱭᱳ ᱠᱚ ᱥᱟᱫᱷᱟᱨᱚᱱ ᱵᱷᱟᱨᱚᱛᱤᱭᱚ ᱟᱲᱟᱝ ᱛᱮ ᱰᱚᱵᱽ ᱢᱮ",
   "drop.chipFlat": "ᱯᱷᱞᱮᱴ ᱟᱲᱟᱝ →",
   "drop.chipRedo": "ᱯᱩᱨᱟᱹ ᱠᱞᱤᱯ ᱫᱚᱦᱲᱟ ᱢᱮ →",

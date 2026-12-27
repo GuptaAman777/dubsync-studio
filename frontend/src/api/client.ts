@@ -142,7 +142,8 @@ export const api = {
       default_tts_model?: string;
       title?: string;
     },
-    onProgress?: (progress: UrlImportProgress) => void
+    onProgress?: (progress: UrlImportProgress) => void,
+    signal?: AbortSignal
   ): Promise<Project> => {
     onProgress?.({ phase: "validating", label: "Checking URL safety...", pct: 3 });
     const res = await fetch("/api/projects/from-url/stream", {
@@ -150,6 +151,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify({ url, ...opts }),
+      signal,
     });
     if (!res.ok) {
       const raw = await res.text();
@@ -165,46 +167,63 @@ export const api = {
     let resultProject: Project | null = null;
     let lastTitle: string | undefined;
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop() ?? "";
-      for (const chunk of parts) {
-        const line = chunk
-          .split("\n")
-          .find((l) => l.startsWith("data:"));
-        if (!line) continue;
-        const rawJson = line.slice(5).trim();
-        if (!rawJson) continue;
-        let ev: Record<string, unknown>;
-        try {
-          ev = JSON.parse(rawJson) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-        const phase = String(ev.phase || "downloading") as UrlImportProgress["phase"];
-        if (typeof ev.title === "string" && ev.title) lastTitle = ev.title;
-        if (phase === "error") {
-          const code = typeof ev.status_code === "number" ? ev.status_code : 400;
-          const detail = typeof ev.detail === "string" ? ev.detail : "Failed to import video from URL.";
-          throw new ApiError(code, detail);
-        }
-        onProgress?.({
-          phase,
-          label: typeof ev.label === "string" ? ev.label : "Importing...",
-          pct: typeof ev.pct === "number" ? ev.pct : 0,
-          downloadedBytes: typeof ev.downloaded_bytes === "number" ? ev.downloaded_bytes : undefined,
-          totalBytes: typeof ev.total_bytes === "number" ? ev.total_bytes : undefined,
-          speedBps: typeof ev.speed_bps === "number" ? ev.speed_bps : undefined,
-          etaSec: typeof ev.eta_sec === "number" ? ev.eta_sec : null,
-          title: lastTitle,
-        });
-        if (phase === "done" && ev.project && typeof ev.project === "object") {
-          resultProject = ev.project as Project;
+    const processChunk = async (chunk: string): Promise<void> => {
+      const dataLines = chunk
+        .split("\n")
+        .filter((l) => l.startsWith("data:"))
+        .map((l) => l.slice(5).trim());
+      if (dataLines.length === 0) return;
+      const rawJson = dataLines.join("\n").trim();
+      if (!rawJson) return;
+      let ev: Record<string, unknown>;
+      try {
+        ev = JSON.parse(rawJson) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      const phase = String(ev.phase || "downloading") as UrlImportProgress["phase"];
+      if (typeof ev.title === "string" && ev.title) lastTitle = ev.title;
+      if (phase === "error") {
+        await reader.cancel().catch(() => {});
+        const code = typeof ev.status_code === "number" ? ev.status_code : 400;
+        const detail = typeof ev.detail === "string" ? ev.detail : "Failed to import video from URL.";
+        throw new ApiError(code, detail);
+      }
+      onProgress?.({
+        phase,
+        label: typeof ev.label === "string" ? ev.label : "Importing...",
+        pct: typeof ev.pct === "number" ? ev.pct : 0,
+        downloadedBytes: typeof ev.downloaded_bytes === "number" ? ev.downloaded_bytes : undefined,
+        totalBytes: typeof ev.total_bytes === "number" ? ev.total_bytes : undefined,
+        speedBps: typeof ev.speed_bps === "number" ? ev.speed_bps : undefined,
+        etaSec: typeof ev.eta_sec === "number" ? ev.eta_sec : null,
+        title: lastTitle,
+      });
+      if (phase === "done" && ev.project && typeof ev.project === "object") {
+        resultProject = ev.project as Project;
+      }
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() ?? "";
+        for (const chunk of parts) {
+          await processChunk(chunk);
         }
       }
+      // Flush any trailing bytes/event if the server closed without a final blank line
+      buffer += decoder.decode().replace(/\r\n/g, "\n");
+      if (buffer.trim()) {
+        for (const chunk of buffer.split("\n\n")) {
+          await processChunk(chunk);
+        }
+      }
+    } finally {
+      reader.releaseLock();
     }
 
     if (!resultProject) {
@@ -334,12 +353,27 @@ export const api = {
       localization_style: string;
       default_speaker_id: string;
       default_tts_model?: string;
+      num_speakers?: number;
+      preserve_background_stems?: boolean;
     }
   ) =>
     req<{ project_id: string; status: string }>(`/api/projects/${projectId}/dub`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(opts),
+    }),
+  assignSpeakers: (
+    projectId: string,
+    speaker_map: Record<string, { speaker_id: string; tts_model: string }>
+  ) =>
+    req<{
+      project_id: string;
+      status: string;
+      speaker_map: Record<string, { speaker_id: string; tts_model: string }>;
+    }>(`/api/projects/${projectId}/dub/assign-speakers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ speaker_map }),
     }),
   startContentStudioDub: (
     projectId: string,
@@ -398,6 +432,7 @@ export const api = {
       eq_match_strength?: number;
       vocal_suppress_bed?: boolean;
       dynamic_ducking?: boolean;
+      preserve_background_stems?: boolean;
       advanced_filters?: boolean;
       skip_video_mux?: boolean;
     }

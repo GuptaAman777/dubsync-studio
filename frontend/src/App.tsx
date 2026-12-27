@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Trash2, X } from "lucide-react";
+import { AlertTriangle, Plus, Trash2, Users, X } from "lucide-react";
+import { formatTimecodeMs } from "./utils/time";
 import { ApiError, api, type SampleVideoInfo, type UploadProgress, type UrlImportProgress } from "./api/client";
 import { useI18n } from "./i18n";
 import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
@@ -12,8 +13,10 @@ import { Footer } from "./components/Footer";
 import { LiveTonePanel } from "./components/LiveTonePanel";
 import { PipelineMap } from "./components/PipelineMap";
 import { ProjectTabBar, type TabItem, type TabLayout } from "./components/ProjectTabBar";
+import { SavedVideosLibrary } from "./components/SavedVideosLibrary";
 import { SegmentTimeline } from "./components/SegmentTimeline";
 import { SettingsModal } from "./components/SettingsModal";
+import { SpeakerAssignModal } from "./components/SpeakerAssignModal";
 import { TopBar } from "./components/TopBar";
 import { UploadDropzone } from "./components/UploadDropzone";
 import type {
@@ -24,6 +27,7 @@ import type {
   Project,
   ProjectSummary,
   Segment,
+  SpeakerAssignment,
   TelemetrySummary,
 } from "./types";
 
@@ -50,7 +54,14 @@ function readInitialTabs(): TabItem[] {
           if (!item || typeof item !== "object") continue;
           const rec = item as Record<string, unknown>;
           if (typeof rec.id !== "string" || !rec.id.trim() || seen.has(rec.id)) continue;
-          const kind = rec.kind === "project" ? "project" : rec.kind === "home" ? "home" : null;
+          const kind =
+            rec.kind === "project"
+              ? "project"
+              : rec.kind === "library"
+              ? "library"
+              : rec.kind === "home"
+              ? "home"
+              : null;
           if (!kind) continue;
           if (kind === "project" && (typeof rec.projectId !== "string" || !rec.projectId.trim())) {
             continue;
@@ -106,6 +117,8 @@ export default function App() {
   const [dubStyle, setDubStyle] = useState("hinglish_creator");
   const [speakerId, setSpeakerId] = useState("rehan_hi_social");
   const [ttsModel, setTtsModel] = useState("bulbul:v4-pro");
+  const [numSpeakers, setNumSpeakers] = useState(1);
+  const [preserveBgStems, setPreserveBgStems] = useState(true);
 
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
@@ -123,9 +136,11 @@ export default function App() {
 
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [speakerModalOpen, setSpeakerModalOpen] = useState(false);
   const [xrayOpen, setXrayOpen] = useState(false);
   const [flagSegment, setFlagSegment] = useState<Segment | null>(null);
   const [warnDismissed, setWarnDismissed] = useState(false);
+  const dismissedSpeakerPromptRef = useRef<Set<string>>(new Set());
   const [confirmState, setConfirmState] = useState<{
     title: string;
     body: string;
@@ -135,7 +150,9 @@ export default function App() {
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const metaReqIdRef = useRef(0);
   const mixReqIdRef = useRef(0);
+  const dubStartingRef = useRef(false);
   const lastSyncedProjIdRef = useRef<string | null>(null);
+  const lastSyncedCatalogReadyRef = useRef(false);
   const projectsRef = useRef<Record<string, Project>>({});
   projectsRef.current = projectsById;
 
@@ -145,6 +162,8 @@ export default function App() {
   );
 
   const activeProjectId = activeTabObj?.kind === "project" ? activeTabObj.projectId ?? null : null;
+  const activeProjectIdRef = useRef<string | null>(null);
+  activeProjectIdRef.current = activeProjectId;
   const project = activeProjectId ? projectsById[activeProjectId] ?? null : null;
   const activeTtsModel =
     project?.status === "completed"
@@ -163,13 +182,24 @@ export default function App() {
     completedHold: boolean;
     exiting: boolean;
   } | null>(null);
+  const [stemBusyPct, setStemBusyPct] = useState<number | null>(null);
+  const [stemVolumeDraft, setStemVolumeDraft] = useState<number>(0.5);
+  const stemVolTimerRef = useRef<number | null>(null);
+  const stemProgTimerRef = useRef<number | null>(null);
   const [studioRevealId, setStudioRevealId] = useState<string | null>(null);
 
   const activePipelineStages = useMemo(() => {
     const stages: Array<{ key: string; pct: number; label: string }> = [
       { key: "Extracting", pct: 12, label: "Extracting Audio (FFmpeg)" },
-      { key: "Transcribing", pct: 30, label: `Transcribing (${activeSttModel})` },
     ];
+    if (preserveBgStems) {
+      stages.push({
+        key: "Separating",
+        pct: 22,
+        label: `Separating Background Stems (MDX-Net · ${(health?.active_stem_device ?? "cpu").toUpperCase()})`,
+      });
+    }
+    stages.push({ key: "Transcribing", pct: 30, label: `Transcribing (${activeSttModel})` });
     if (activeTranslateModel !== "sarvam-105b") {
       stages.push({ key: "Translating", pct: 52, label: `Translating (${activeTranslateModel})` });
     }
@@ -190,6 +220,9 @@ export default function App() {
     );
     return stages;
   }, [
+    preserveBgStems,
+    project?.mix_qa?.preserve_background_stems,
+    health?.active_stem_device,
     activeSttModel,
     activeTranslateModel,
     activeEmotionEngine,
@@ -388,7 +421,10 @@ export default function App() {
       const validIds = new Set(list.map((p) => p.id));
       setTabs((prev) => {
         const cleaned = prev.filter(
-          (tab) => tab.kind === "home" || (tab.projectId && validIds.has(tab.projectId))
+          (tab) =>
+            tab.kind === "home" ||
+            tab.kind === "library" ||
+            (tab.projectId && validIds.has(tab.projectId))
         );
         return cleaned.length > 0 ? cleaned : [makeHomeTab()];
       });
@@ -466,7 +502,13 @@ export default function App() {
     let timer: number | null = null;
     const controller = new AbortController();
 
+    const isTabHidden = () => document.visibilityState === "hidden";
+
     const tick = async () => {
+      if (cancelled || isTabHidden()) {
+        // Pause network polling while tab is hidden; visibilitychange resumes immediately
+        return;
+      }
       const results = await Promise.allSettled(
         processingIds.map((id) => api.getProject(id, controller.signal))
       );
@@ -515,14 +557,30 @@ export default function App() {
       if (anyFinished) {
         void refreshMeta();
       }
-      if (!cancelled) {
+      if (!cancelled && !isTabHidden()) {
         timer = window.setTimeout(() => void tick(), 600);
       }
     };
 
-    timer = window.setTimeout(() => void tick(), 600);
+    const onVisibilityChange = () => {
+      if (cancelled || document.visibilityState === "hidden") {
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        return;
+      }
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => void tick(), 0);
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    if (document.visibilityState !== "hidden") {
+      timer = window.setTimeout(() => void tick(), 600);
+    }
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       controller.abort();
       if (timer !== null) window.clearTimeout(timer);
     };
@@ -564,6 +622,7 @@ export default function App() {
   const handleSelectTab = (tabId: string) => {
     stopAllAudio();
     setError(null);
+    setSpeakerModalOpen(false);
     setActiveTabId(tabId);
     setPlayheadMs(0);
   };
@@ -572,7 +631,25 @@ export default function App() {
   const handleNewHomeTab = () => {
     stopAllAudio();
     setError(null);
+    setSpeakerModalOpen(false);
     const nextTab = makeHomeTab();
+    setTabs((prev) => [nextTab, ...prev]);
+    setActiveTabId(nextTab.id);
+    setPlayheadMs(0);
+  };
+
+  // Opens (or focuses) a dedicated tab listing all saved videos sorted by date & time
+  const handleOpenLibraryTab = () => {
+    stopAllAudio();
+    setError(null);
+    setSpeakerModalOpen(false);
+    const existing = tabs.find((t) => t.kind === "library");
+    if (existing) {
+      setActiveTabId(existing.id);
+      setPlayheadMs(0);
+      return;
+    }
+    const nextTab: TabItem = { id: "library_all", kind: "library" };
     setTabs((prev) => [nextTab, ...prev]);
     setActiveTabId(nextTab.id);
     setPlayheadMs(0);
@@ -730,7 +807,7 @@ export default function App() {
       ) {
         return;
       }
-      if (settingsOpen || exportOpen || flagSegment || confirmState) return;
+      if (settingsOpen || exportOpen || speakerModalOpen || flagSegment || confirmState) return;
       if (e.key === "j" || e.key === "J") {
         if (project?.status === "completed") {
           setSeekMs(Math.max(0, playheadMs - 5000));
@@ -743,18 +820,33 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [settingsOpen, exportOpen, flagSegment, confirmState, project?.status, project?.duration_ms, playheadMs]);
+  }, [settingsOpen, exportOpen, speakerModalOpen, flagSegment, confirmState, project?.status, project?.duration_ms, playheadMs]);
 
-  // Sync DubConfigBar selections ONLY when switching project tabs (never wipe unsaved edits on catalog reload!)
+  // Sync DubConfigBar selections ONLY when switching project tabs (or once catalog first arrives)
   useEffect(() => {
     if (!project) {
       lastSyncedProjIdRef.current = null;
+      lastSyncedCatalogReadyRef.current = false;
       return;
     }
-    if (lastSyncedProjIdRef.current === project.id) return;
+    const catalogReady = Boolean(catalog && catalog.speakers.length > 0);
+    if (
+      lastSyncedProjIdRef.current === project.id &&
+      (lastSyncedCatalogReadyRef.current || !catalogReady)
+    ) {
+      return;
+    }
     lastSyncedProjIdRef.current = project.id;
+    lastSyncedCatalogReadyRef.current = catalogReady;
     setTargetLang(project.target_language || "hi-IN");
     setDubStyle(project.localization_style || "hinglish_creator");
+    setNumSpeakers(Math.min(4, Math.max(1, project.num_speakers || 1)));
+    setPreserveBgStems(project.mix_qa?.preserve_background_stems ?? true);
+    setStemVolumeDraft(
+      project.original_duck_volume && project.original_duck_volume > 0.01
+        ? project.original_duck_volume
+        : 0.5
+    );
     const avail = catalog?.speakers ?? [];
     const matching = avail.filter((sp) => sp.lang === project.target_language);
     if (project.default_tts_model) {
@@ -772,13 +864,27 @@ export default function App() {
     }
   }, [project?.id, catalog]);
 
+  // Automatically open voice assignment prompt once when a multi-speaker job pauses at awaiting_voices.
+  useEffect(() => {
+    if (!project) return;
+    if (project.status === "awaiting_voices") {
+      if (!dismissedSpeakerPromptRef.current.has(project.id)) {
+        setSpeakerModalOpen(true);
+      }
+    } else {
+      dismissedSpeakerPromptRef.current.delete(project.id);
+    }
+  }, [project?.id, project?.status]);
+
   const hasConfigChanged = Boolean(
     project &&
-      (project.status === "completed" || project.status === "error") &&
+      (project.status === "completed" || project.status === "error" || project.status === "awaiting_voices") &&
       (targetLang !== project.target_language ||
         dubStyle !== project.localization_style ||
-        speakerId !== project.default_speaker_id ||
-        ttsModel !== (project.default_tts_model || "bulbul:v4-pro"))
+        numSpeakers !== (project.num_speakers || 1) ||
+        (numSpeakers === 1 &&
+          (speakerId !== project.default_speaker_id ||
+            ttsModel !== (project.default_tts_model || "bulbul:v4-pro"))))
   );
 
   // Uploading inside a Home tab turns THAT exact tab into the video's tab
@@ -885,8 +991,7 @@ export default function App() {
       setPlayheadMs(0);
       await refreshMeta();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Failed to import video from URL";
-      setError(msg);
+      // Inline urlError inside UploadDropzone displays this cleanly without duplicate top banners.
       throw e;
     } finally {
       setImportingUrl(false);
@@ -903,7 +1008,8 @@ export default function App() {
   };
 
   const handleStartDub = async () => {
-    if (!project) return;
+    if (!project || dubStartingRef.current || project.status === "processing") return;
+    dubStartingRef.current = true;
     stopAllAudio();
     setError(null);
     try {
@@ -912,7 +1018,11 @@ export default function App() {
         localization_style: dubStyle,
         default_speaker_id: speakerId,
         default_tts_model: ttsModel,
+        num_speakers: numSpeakers,
+        preserve_background_stems: preserveBgStems,
       });
+      dismissedSpeakerPromptRef.current.delete(project.id);
+      setSpeakerModalOpen(false);
       setProjectsById((prev) => {
         const cur = prev[project.id] ?? project;
         return {
@@ -923,6 +1033,11 @@ export default function App() {
             localization_style: dubStyle,
             default_speaker_id: speakerId,
             default_tts_model: ttsModel,
+            num_speakers: numSpeakers,
+            mix_qa: {
+              ...(cur.mix_qa ?? {}),
+              preserve_background_stems: preserveBgStems,
+            },
             status: "processing",
             progress_step: "Starting pipeline...",
             progress_pct: 5,
@@ -932,7 +1047,32 @@ export default function App() {
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to start Auto-Dub");
+    } finally {
+      dubStartingRef.current = false;
     }
+  };
+
+  const handleAssignSpeakers = async (speakerMap: Record<string, SpeakerAssignment>) => {
+    if (!project) return;
+    stopAllAudio();
+    setError(null);
+    await api.assignSpeakers(project.id, speakerMap);
+    setSpeakerModalOpen(false);
+    dismissedSpeakerPromptRef.current.delete(project.id);
+    setProjectsById((prev) => {
+      const cur = prev[project.id] ?? project;
+      return {
+        ...prev,
+        [project.id]: {
+          ...cur,
+          speaker_map: speakerMap,
+          status: "processing",
+          progress_step: "Translating",
+          progress_pct: 50,
+          error_message: null,
+        },
+      };
+    });
   };
 
   const handleSyncContentStudio = async () => {
@@ -978,6 +1118,7 @@ export default function App() {
       tts_model?: string;
       language_code?: string;
       pro_params?: ProParams;
+      force_refresh?: boolean;
     }
   ) => {
     setError(null);
@@ -998,12 +1139,16 @@ export default function App() {
       eq_match_strength: number;
       vocal_suppress_bed: boolean;
       dynamic_ducking: boolean;
+      preserve_background_stems?: boolean;
       advanced_filters?: boolean;
       skip_video_mux?: boolean;
     }
   ) => {
     if (!project) return;
     const reqId = ++mixReqIdRef.current;
+    if (mastering?.preserve_background_stems !== undefined) {
+      setPreserveBgStems(Boolean(mastering.preserve_background_stems));
+    }
     const updated = await api.exportProject(project.id, {
       original_duck_volume: duckVolume,
       srt_mode: srtMode,
@@ -1014,6 +1159,92 @@ export default function App() {
     if (!mastering?.skip_video_mux) {
       await refreshMeta();
     }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (stemProgTimerRef.current !== null) window.clearInterval(stemProgTimerRef.current);
+      if (stemVolTimerRef.current !== null) window.clearTimeout(stemVolTimerRef.current);
+    };
+  }, []);
+
+  // Top-bar toggle: pre-dub just flips preference; completed video shows inline % ONLY on that toggle (no full-screen animation)
+  const handleTogglePreserveStems = async (nextOn: boolean) => {
+    setPreserveBgStems(nextOn);
+    if (!project || project.status !== "completed") return;
+    const targetProjId = project.id;
+    const nextDuck = nextOn ? (stemVolumeDraft > 0.01 ? stemVolumeDraft : 0.5) : 0.0;
+    if (nextOn && stemVolumeDraft <= 0.01) setStemVolumeDraft(0.5);
+    const needsFirstStemPass = nextOn && !project.has_stems;
+    const isGpu = (health?.active_stem_device ?? "cpu") === "gpu";
+
+    if (stemProgTimerRef.current !== null) {
+      window.clearInterval(stemProgTimerRef.current);
+      stemProgTimerRef.current = null;
+    }
+    setStemBusyPct(needsFirstStemPass ? 6 : 45);
+    if (needsFirstStemPass) {
+      const stepPerTick = isGpu ? 4 : 1.2;
+      stemProgTimerRef.current = window.setInterval(() => {
+        if (activeProjectIdRef.current !== targetProjId) {
+          if (stemProgTimerRef.current !== null) {
+            window.clearInterval(stemProgTimerRef.current);
+            stemProgTimerRef.current = null;
+          }
+          setStemBusyPct(null);
+          return;
+        }
+        setStemBusyPct((cur) => {
+          if (cur === null) return null;
+          return Math.min(94, cur + stepPerTick);
+        });
+      }, 300);
+    }
+
+    setError(null);
+    try {
+      await handleRebuildExport(nextDuck, project.last_srt_mode ?? "dub", {
+        eq_match_strength: Number(project.mix_qa?.eq_match_strength ?? 0),
+        vocal_suppress_bed: Boolean(project.mix_qa?.vocal_suppress_bed),
+        dynamic_ducking: nextOn ? true : Boolean(project.mix_qa?.dynamic_ducking),
+        preserve_background_stems: nextOn,
+        advanced_filters: Boolean(project.mix_qa?.advanced_filters),
+      });
+      if (stemProgTimerRef.current !== null) {
+        window.clearInterval(stemProgTimerRef.current);
+        stemProgTimerRef.current = null;
+      }
+      if (activeProjectIdRef.current !== targetProjId) return;
+      setStemBusyPct(100);
+      window.setTimeout(() => {
+        if (activeProjectIdRef.current === targetProjId) setStemBusyPct(null);
+      }, 450);
+    } catch (e) {
+      if (stemProgTimerRef.current !== null) {
+        window.clearInterval(stemProgTimerRef.current);
+        stemProgTimerRef.current = null;
+      }
+      if (activeProjectIdRef.current !== targetProjId) return;
+      setStemBusyPct(null);
+      setPreserveBgStems(!nextOn);
+      setError(e instanceof Error ? e.message : "Failed to update background stems");
+    }
+  };
+
+  const handleStemVolumeChange = (val: number) => {
+    setStemVolumeDraft(val);
+    if (!project || project.status !== "completed" || !preserveBgStems) return;
+    if (stemVolTimerRef.current !== null) window.clearTimeout(stemVolTimerRef.current);
+    stemVolTimerRef.current = window.setTimeout(() => {
+      void handleRebuildExport(val, project.last_srt_mode ?? "dub", {
+        eq_match_strength: Number(project.mix_qa?.eq_match_strength ?? 0),
+        vocal_suppress_bed: Boolean(project.mix_qa?.vocal_suppress_bed),
+        dynamic_ducking: true,
+        preserve_background_stems: true,
+        advanced_filters: Boolean(project.mix_qa?.advanced_filters),
+        skip_video_mux: true,
+      }).catch((e) => setError(e instanceof Error ? e.message : "Failed to update background level"));
+    }, 280);
   };
 
   const handleFlagSubmit = async (payload: {
@@ -1037,7 +1268,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#0E0F26] text-[#F1F1F7]">
+    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#101223] text-[#E4E6F2]">
       <TopBar
         health={health}
         activeTtsModel={activeTtsModel}
@@ -1055,6 +1286,7 @@ export default function App() {
         <ProjectTabBar
           tabs={tabs}
           projectsBySummary={projectsBySummary}
+          savedCount={savedProjects.length}
           activeTabId={activeTabObj?.id ?? ""}
           layout={tabLayout}
           onSelectTab={handleSelectTab}
@@ -1063,9 +1295,9 @@ export default function App() {
           onRenameTab={handleRenameTab}
         />
 
-        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 pt-4 pb-10 sm:px-5 sm:pt-5 sm:pb-12">
+        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 pt-4 pb-8 sm:px-5 sm:pt-4 sm:pb-10">
         {health?.public_demo_mode && !warnDismissed && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border-2 border-[#FFB053]/70 bg-[#3A2A12]/80 px-4 py-2.5 text-xs text-[#FFB053]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FFB053]/35 bg-[#FFB053]/10 px-4 py-2.5 text-xs text-[#FFB053]">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
@@ -1077,7 +1309,7 @@ export default function App() {
               type="button"
               onClick={() => setWarnDismissed(true)}
               aria-label="Dismiss warning"
-              className="shrink-0 rounded-[3px] p-1 text-[#FFB053]/80 hover:bg-[#0E0F26]/50 hover:text-[#F1F1F7]"
+              className="shrink-0 rounded-md p-1 text-[#FFB053]/80 hover:bg-[#101223]/50 hover:text-[#E4E6F2]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -1087,14 +1319,14 @@ export default function App() {
         {error && (
           <div
             role="alert"
-            className="mb-4 flex items-start justify-between gap-3 rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-4 py-3 text-sm text-[#FF8A80] shadow-[4px_4px_0_#FF8A80]"
+            className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-4 py-3 text-sm text-[#FF8A80]"
           >
             <span>{error}</span>
             <button
               type="button"
               onClick={() => setError(null)}
               aria-label={t("common.dismiss")}
-              className="shrink-0 rounded-[3px] p-0.5 text-[#FF8A80] hover:bg-[#0E0F26]/50"
+              className="shrink-0 rounded-md p-0.5 text-[#FF8A80] hover:bg-[#101223]/50"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1108,6 +1340,21 @@ export default function App() {
             dubStyle={dubStyle}
             speakerId={speakerId}
             ttsModel={ttsModel}
+            numSpeakers={numSpeakers}
+            onNumSpeakersChange={setNumSpeakers}
+            projectStatus={project?.status}
+            detectedSpeakersCount={project?.detected_speakers?.length ?? 0}
+            onOpenSpeakers={() => {
+              if (project) dismissedSpeakerPromptRef.current.delete(project.id);
+              setSpeakerModalOpen(true);
+            }}
+            preserveStems={preserveBgStems}
+            onPreserveStemsChange={handleTogglePreserveStems}
+            activeStemDevice={health?.active_stem_device ?? "cpu"}
+            stemBusyPct={stemBusyPct}
+            stemVolume={stemVolumeDraft}
+            onStemVolumeChange={handleStemVolumeChange}
+            onOpenSettings={() => setSettingsOpen(true)}
             onTargetLangChange={handleTargetLangChange}
             onDubStyleChange={setDubStyle}
             onVoiceChange={(nextSp, nextModel) => {
@@ -1118,6 +1365,7 @@ export default function App() {
             showRedubAction={
               project?.status === "completed" ||
               project?.status === "processing" ||
+              project?.status === "awaiting_voices" ||
               project?.status === "error"
             }
             hasConfigChanged={hasConfigChanged}
@@ -1145,6 +1393,20 @@ export default function App() {
             onImportUrl={handleImportUrl}
             onStartDub={handleStartDub}
             onOpenProject={handleOpenProject}
+            onOpenAllSaved={handleOpenLibraryTab}
+            onDeleteProject={(id) =>
+              setConfirmState({
+                title: "Delete video?",
+                body: "This removes the uploaded clip, cached audio, and exports permanently.",
+                confirmLabel: t("app.deleteVideo"),
+                onConfirm: () => handleDeleteProject(id),
+              })
+            }
+          />
+        ) : activeTabObj?.kind === "library" ? (
+          <SavedVideosLibrary
+            projects={savedProjects}
+            onOpenProject={handleOpenProject}
             onDeleteProject={(id) =>
               setConfirmState({
                 title: "Delete video?",
@@ -1155,7 +1417,7 @@ export default function App() {
             }
           />
         ) : !project ? (
-          <div className="py-16 text-center text-sm text-[#A6A9C8]">{t("app.loadingProject")}</div>
+          <div className="py-16 text-center text-sm text-[#7C80A3]">{t("app.loadingProject")}</div>
         ) : showPipelineScreen ? (
           <div className="mx-auto max-w-5xl py-6">
             <PipelineMap
@@ -1182,7 +1444,55 @@ export default function App() {
               }
               allDone={animDone}
               exiting={Boolean(pipelineAnim?.exiting)}
+              preserveBackgroundStems={preserveBgStems}
+              stemDevice={health?.active_stem_device ?? "cpu"}
             />
+          </div>
+        ) : project.status === "awaiting_voices" ? (
+          <div className="mx-auto max-w-3xl py-8">
+            <div className="studio-card space-y-5 p-6 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[#FFB053]/30 bg-[#FFB053]/[0.12] text-[#FFB053]">
+                <Users className="h-6 w-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-semibold text-[#E4E6F2]">
+                  {project.detected_speakers?.length || project.num_speakers || 1}{" "}
+                  {(project.detected_speakers?.length || project.num_speakers || 1) === 1
+                    ? "speaker detected"
+                    : "speakers detected"}
+                </h2>
+                <p className="mx-auto max-w-md text-xs leading-relaxed text-[#7C80A3]">
+                  Transcription and diarization are complete. Preview each detected speaker clip and assign a dubbing voice to continue.
+                </p>
+              </div>
+              {project.detected_speakers && project.detected_speakers.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {project.detected_speakers.map((sp) => (
+                    <span
+                      key={sp.label}
+                      className="font-mono-num rounded-lg border border-white/[0.09] bg-[#16182D] px-3 py-1.5 text-[11px] text-[#B8BCD4]"
+                    >
+                      {sp.display_name} · {sp.segment_count}{" "}
+                      {sp.segment_count === 1 ? "line" : "lines"} ·{" "}
+                      {formatTimecodeMs(sp.total_duration_ms, true)}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissedSpeakerPromptRef.current.delete(project.id);
+                    setSpeakerModalOpen(true);
+                  }}
+                  className="studio-btn studio-btn-primary h-10 px-5 text-sm"
+                >
+                  <Users className="h-4 w-4" />
+                  <span>Assign Speaker Voices</span>
+                </button>
+              </div>
+            </div>
           </div>
         ) : project.status !== "completed" ? (
           <UploadDropzone
@@ -1198,35 +1508,45 @@ export default function App() {
           />
         ) : (
           <div
-            className={`grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-6 ${
+            className={`space-y-3 ${
               studioRevealId === project.id ? "pipe-studio-enter" : ""
             }`}
           >
-            <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
-              <DualVideoPlayer
-                key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.default_tts_model ?? ""}`}
-                project={project}
-                seekMs={seekMs}
-                pauseSignal={videoPauseSignal}
-                onPlaybackStart={() => {
-                  setPreviewPauseSignal((n) => n + 1);
-                  setCsPauseSignal((n) => n + 1);
-                }}
-                onSeekHandled={() => setSeekMs(null)}
-                onTimeUpdateMs={setPlayheadMs}
-                activeSegment={activeSegment}
-              />
-              <LiveTonePanel
-                key={`tone_${project.id}`}
-                project={project}
-                onApplyLive={handleRebuildExport}
-              />
-              <div className="flex flex-wrap items-center gap-2">
+            {/* Compact Project Toolbar (replaces floating Upload/Delete buttons) */}
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <h2 className="truncate text-sm font-semibold text-[#E4E6F2]">
+                  {project.title}
+                </h2>
+                <span className="font-mono-num shrink-0 rounded-md bg-[#1C1F38] px-2 py-0.5 text-[11px] text-[#7C80A3]">
+                  {formatTimecodeMs(project.duration_ms, true)}
+                </span>
+                <span className="shrink-0 rounded-md bg-[#8196F8]/[0.12] px-2 py-0.5 text-[11px] font-medium text-[#8196F8]">
+                  {project.source_language && project.source_language !== "unknown"
+                    ? `${project.source_language.split("-")[0].toUpperCase()} → ${project.target_language.split("-")[0].toUpperCase()}`
+                    : project.target_language.toUpperCase()}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                {((project.detected_speakers?.length ?? 0) > 1 || (project.num_speakers ?? 1) > 1) && (
+                  <button
+                    type="button"
+                    onClick={() => setSpeakerModalOpen(true)}
+                    className="studio-btn studio-btn-secondary h-8 px-3 text-xs"
+                    title="Reassign voices for detected speakers without re-running STT"
+                  >
+                    <Users className="h-3.5 w-3.5 text-[#FFB053]" />
+                    <span>Speakers</span>
+                  </button>
+                )}
                 <button
+                  type="button"
                   onClick={handleNewHomeTab}
-                  className="pixel-btn-sec px-4 py-1.5 text-xs"
+                  className="studio-btn studio-btn-secondary h-8 px-3 text-xs"
                 >
-                  {t("app.uploadAnother")}
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t("app.uploadAnother")}</span>
                 </button>
                 <button
                   type="button"
@@ -1238,46 +1558,92 @@ export default function App() {
                       onConfirm: () => handleDeleteProject(project.id),
                     })
                   }
-                  className="flex items-center gap-1.5 rounded-full border-2 border-[#2A2D55] bg-[#181A3A] px-3.5 py-1.5 text-xs font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
+                  aria-label={t("app.deleteVideo")}
+                  title={t("app.deleteVideo")}
+                  className="studio-btn studio-btn-secondary h-8 w-8 p-0 text-[#7C80A3] hover:border-[#FF8A80]/40 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  {t("app.deleteVideo")}
                 </button>
               </div>
-              <ContentStudioCard
-                key={project.id}
-                project={project}
-                catalog={catalog}
-                pauseSignal={csPauseSignal}
-                onStart={handleStartContentStudio}
-                onSync={handleSyncContentStudio}
-                onVideoPlay={() => {
-                  setVideoPauseSignal((n) => n + 1);
-                  setPreviewPauseSignal((n) => n + 1);
-                }}
-              />
-            </div>
+            </header>
 
-            <SegmentTimeline
-              key={project.id}
-              segments={project.segments}
-              catalog={catalog}
-              targetLanguage={project.target_language}
-              baselineModel={health?.models?.tts_baseline || "bulbul:v4-flash"}
-              activeSegmentId={activeSegment?.id ?? null}
-              pauseSignal={previewPauseSignal}
-              onPreviewPlay={() => {
-                setVideoPauseSignal((n) => n + 1);
-                setCsPauseSignal((n) => n + 1);
-              }}
-              onJumpTo={(ms) => setSeekMs(ms)}
-              onRedub={handleRedub}
-              onFlagBug={(seg) => setFlagSegment(seg)}
-            />
+            <div className="grid min-w-0 items-stretch gap-4 lg:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)] lg:gap-4">
+              <div className="min-w-0 space-y-3">
+                <DualVideoPlayer
+                  key={`${project.id}_${project.target_language}_${project.default_speaker_id}_${project.default_tts_model ?? ""}`}
+                  project={project}
+                  seekMs={seekMs}
+                  pauseSignal={videoPauseSignal}
+                  onPlaybackStart={() => {
+                    setPreviewPauseSignal((n) => n + 1);
+                    setCsPauseSignal((n) => n + 1);
+                  }}
+                  onSeekHandled={() => setSeekMs(null)}
+                  onTimeUpdateMs={setPlayheadMs}
+                  activeSegment={activeSegment}
+                />
+                <LiveTonePanel
+                  key={`tone_${project.id}`}
+                  project={project}
+                  onRedub={handleStartDub}
+                  onApplyLive={handleRebuildExport}
+                />
+                <ContentStudioCard
+                  key={project.id}
+                  project={project}
+                  catalog={catalog}
+                  pauseSignal={csPauseSignal}
+                  onStart={handleStartContentStudio}
+                  onSync={handleSyncContentStudio}
+                  onVideoPlay={() => {
+                    setVideoPauseSignal((n) => n + 1);
+                    setPreviewPauseSignal((n) => n + 1);
+                  }}
+                />
+              </div>
+
+              <div className="relative min-w-0 lg:min-h-[540px]">
+                <div className="studio-card flex max-h-[65vh] flex-col overflow-hidden lg:absolute lg:inset-0 lg:max-h-none">
+                  <SegmentTimeline
+                    key={project.id}
+                    segments={project.segments}
+                    catalog={catalog}
+                    targetLanguage={project.target_language}
+                    baselineModel={health?.models?.tts_baseline || "bulbul:v4-flash"}
+                    numSpeakers={project.num_speakers ?? 1}
+                    activeSegmentId={activeSegment?.id ?? null}
+                    pauseSignal={previewPauseSignal}
+                    onPreviewPlay={() => {
+                      setVideoPauseSignal((n) => n + 1);
+                      setCsPauseSignal((n) => n + 1);
+                    }}
+                    onJumpTo={(ms) => setSeekMs(ms)}
+                    onRedub={handleRedub}
+                    onFlagBug={(seg) => setFlagSegment(seg)}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </main>
       </div>
+
+      {speakerModalOpen && project && (
+        <SpeakerAssignModal
+          project={project}
+          catalog={catalog}
+          preferredSpeakerId={speakerId}
+          preferredModelId={ttsModel}
+          onClose={() => {
+            if (project.status === "awaiting_voices") {
+              dismissedSpeakerPromptRef.current.add(project.id);
+            }
+            setSpeakerModalOpen(false);
+          }}
+          onSubmit={handleAssignSpeakers}
+        />
+      )}
 
       {exportOpen && project && (
         <ExportModal
@@ -1306,15 +1672,31 @@ export default function App() {
               const enabled = c.enabled_tts_models ?? ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"];
               if (!enabled.includes(ttsModel)) {
                 const nextModel = enabled[0];
+                const nextKey =
+                  nextModel === "bulbul:v4-pro"
+                    ? "pro"
+                    : nextModel === "bulbul:v4-flash"
+                    ? "flash"
+                    : "v3";
                 setTtsModel(nextModel);
                 if (nextModel === "bulbul:v3") {
                   const firstV3 = c.speakers.find((sp) => sp.models?.includes("v3"));
                   if (firstV3) setSpeakerId(firstV3.id);
                 } else {
-                  const match = c.speakers.find((sp) => sp.lang === targetLang && sp.models?.includes(nextModel === "bulbul:v4-pro" ? "pro" : "flash"));
-                  if (match) setSpeakerId(match.id);
+                  const match = c.speakers.find(
+                    (sp) => sp.lang === targetLang && sp.models?.includes(nextKey)
+                  );
+                  const defId = c.default_speaker_by_lang?.[targetLang];
+                  const defSp = defId
+                    ? c.speakers.find((sp) => sp.id === defId && sp.models?.includes(nextKey))
+                    : undefined;
+                  const fallback = c.speakers.find((sp) => sp.models?.includes(nextKey));
+                  const chosen = match ?? defSp ?? fallback;
+                  if (chosen) setSpeakerId(chosen.id);
                 }
               }
+            }).catch((e) => {
+              setError(e instanceof Error ? e.message : "Failed to reload voice catalog");
             });
             refreshMeta();
           }}
@@ -1339,19 +1721,19 @@ export default function App() {
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setConfirmState(null);
           }}
-          className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F26]/85 p-4 backdrop-blur-sm"
+          className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#101223]/85 p-4 backdrop-blur-sm"
         >
-          <div className="pixel-modal step-scale-in w-full max-w-sm space-y-4 p-5">
+          <div className="studio-card border-white/[0.10] shadow-2xl shadow-black/60 step-scale-in w-full max-w-sm space-y-4 p-5">
             <div>
-              <div className="font-pixel text-[9px] uppercase text-[#FF8A80]">Confirm Action</div>
-              <h3 className="mt-1 text-base font-bold text-[#F1F1F7]">{confirmState.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#A6A9C8]">{confirmState.body}</p>
+              <div className="font-mono-num text-[9px] uppercase text-[#FF8A80]">Confirm Action</div>
+              <h3 className="mt-1 text-base font-bold text-[#E4E6F2]">{confirmState.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-[#7C80A3]">{confirmState.body}</p>
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmState(null)}
-                className="pixel-btn-sec px-4 py-1.5 text-xs"
+                className="studio-btn studio-btn-ghost px-4 py-1.5 text-xs"
               >
                 {t("common.cancel")}
               </button>
@@ -1362,7 +1744,7 @@ export default function App() {
                   setConfirmState(null);
                   await fn();
                 }}
-                className="rounded-full border-2 border-[#FF8A80] bg-[#FF8A80] px-4 py-1.5 text-xs font-bold text-[#131313] shadow-[2px_2px_0_#F1F1F7] transition hover:brightness-105"
+                className="rounded-full border border-[#FF8A80] bg-[#FF8A80] px-4 py-1.5 text-xs font-bold text-[#131313] transition hover:brightness-105"
               >
                 {confirmState.confirmLabel}
               </button>

@@ -75,7 +75,7 @@ export const sa: TranslationDict = {
   "drop.step3Title": "तुलनां तथा एक्सपोर्ट् करोतु",
   "drop.step3Desc": "PRO बनाम् FLASH बेस्लाइन् परीक्षतु, पृष्ठभूमि-डकिङ्ग् % समायोजयतु, तथा MP4, WAV एवं SRT डाउनलोड़् करोतु।",
   "drop.heroTagline": "प्रत्येकं पङ्क्तौ, भावे, ध्वनौ च पूर्णनियन्त्रणेन कञ्चिदपि क्रिएटर् वीडियो सरल-भारतीयभाषासु डब् करोतु।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "क्रिएटर् वीडियो-सञ्चिकाः सहज-भारतीयध्वनिषु डब् करोतु",
   "drop.chipFlat": "सपाट-ध्वनिः →",
   "drop.chipRedo": "संपूर्णं क्लिप् पुनः करोतु →",

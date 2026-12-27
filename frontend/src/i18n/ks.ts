@@ -75,7 +75,7 @@ export const ks: TranslationDict = {
   "drop.step3Title": "کمپیئر تہٕ ایکسپورٹ کٔرِو",
   "drop.step3Desc": "PRO بمقابلہ FLASH بیس لائن ٹیسٹ کٔرِو، بیک گراؤنڈ ڈکنگ % سیٹ کٔرِو، تہٕ MP4، WAV تہٕ SRT ڈاؤنلوڈ کٔرِو۔",
   "drop.heroTagline": "ہر لائن، ایموشن تہٕ آوازِ پؠٹھ پوٗرٕ کنٹرول سۭتۍ کٔرِو کانٛہہ تہِ کریئیٹر ویڈیو نیچرل ہندوستٲنۍ زَبانَن منٛز ڈب۔",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "کریئیٹر ویڈیو کٔرِو نیچرل ہندوستٲنۍ آوازَن منٛز ڈب",
   "drop.chipFlat": "فلیٹ آواز →",
   "drop.chipRedo": "پوٗرٕ کلپ دُبارٕ کٔرِو →",

@@ -45,11 +45,13 @@ export function SettingsModal({
   const [llmModel, setLlmModel] = useState("sarvam-105b");
   const [baselineModel, setBaselineModel] = useState("bulbul:v4-flash");
   const [enabledTtsModels, setEnabledTtsModels] = useState<string[]>([
-    "bulbul:v4-pro",
-    "bulbul:v4-flash",
-    "bulbul:v3",
+ "bulbul:v4-pro",
+ "bulbul:v4-flash",
+ "bulbul:v3",
   ]);
   const [enableStreaming, setEnableStreaming] = useState(false);
+  const [stemDevice, setStemDevice] = useState<"gpu" | "cpu">("cpu");
+  const [savingStemDevice, setSavingStemDevice] = useState(false);
   const [ttsTimeout, setTtsTimeout] = useState(90);
   const [sttTimeout, setSttTimeout] = useState(60);
   const [llmTimeout, setLlmTimeout] = useState(90);
@@ -79,6 +81,7 @@ export function SettingsModal({
         : ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"]
     );
     setEnableStreaming(s.enable_pro_streaming);
+    setStemDevice(s.stem_device ?? "cpu");
     setTtsTimeout(s.sarvam_tts_timeout_sec);
     setSttTimeout(s.sarvam_stt_timeout_sec);
     setLlmTimeout(s.sarvam_llm_timeout_sec);
@@ -105,13 +108,23 @@ export function SettingsModal({
     loadSettings();
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const handleStemDeviceChange = async (next: "gpu" | "cpu") => {
+    if (savingStemDevice || !settings) return;
+    const prev = stemDevice;
+    setStemDevice(next);
+    setSavingStemDevice(true);
+    setError(null);
+    try {
+      const updated = await api.updateSettings({ stem_device: next });
+      hydrate(updated);
+      onSaved(updated);
+    } catch (err) {
+      setStemDevice(prev);
+      setError(err instanceof Error ? err.message : "Failed to switch stem compute device");
+    } finally {
+      setSavingStemDevice(false);
+    }
+  };
 
   const toggleEnabledModel = (modelId: string) => {
     setEnabledTtsModels((prev) => {
@@ -128,8 +141,8 @@ export function SettingsModal({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (maxLiveCalls < 0 || maxLiveCalls > 500 || Number.isNaN(maxLiveCalls)) {
-      setError("Max live API calls must be between 0 and 500 (0 = hard lock).");
+    if (maxLiveCalls < 0 || maxLiveCalls > 1000000 || Number.isNaN(maxLiveCalls)) {
+      setError("Max live API calls must be between 0 and 1,000,000 (0 = hard lock).");
       return;
     }
     if (
@@ -155,6 +168,7 @@ export function SettingsModal({
         sarvam_tts_baseline_model: baselineModel,
         enabled_tts_models: enabledTtsModels,
         enable_pro_streaming: enableStreaming,
+        stem_device: stemDevice,
         sarvam_tts_timeout_sec: Number(ttsTimeout),
         sarvam_stt_timeout_sec: Number(sttTimeout),
         sarvam_llm_timeout_sec: Number(llmTimeout),
@@ -235,27 +249,27 @@ export function SettingsModal({
         className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[8px]"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-white/[0.09] bg-[#121428] px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-[4px] border-2 border-[#131313] bg-[#8196F8]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.10] bg-[#8196F8]">
               <PixelIcon kind="sliders" className="h-5 w-5" />
             </div>
             <div>
-              <div className="font-pixel text-[9px] uppercase text-[#FFB053]">
+              <div className="font-mono-num text-[9px] uppercase text-[#FFB053]">
                 {settings?.public_demo_mode
                   ? settings?.using_shared_key
                     ? "HOSTED LIVE · PRIVATE SESSION"
                     : "ENCRYPTED BYOK · PRIVATE SESSION"
                   : "SERVER-SIDE · .ENV (0600)"}
               </div>
-              <h3 className="text-base font-bold text-[#F1F1F7]">{t("settings.title")}</h3>
+              <h3 className="text-base font-bold text-[#E4E6F2]">{t("settings.title")}</h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={t("settings.close")}
-            className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] p-1.5 text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1.5 text-[#7C80A3] hover:border-white/[0.10] hover:text-[#E4E6F2]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -264,13 +278,13 @@ export function SettingsModal({
         {/* Body */}
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
           {error && (
-            <div className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-3 py-2 text-xs text-[#FF8A80]">
+            <div className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-3 py-2 text-xs text-[#FF8A80]">
               {error}
             </div>
           )}
 
           {settings?.public_demo_mode && (
-            <div className="rounded-[6px] border-2 border-[#6FD39C] bg-[#13262B] px-3 py-2 text-xs text-[#6FD39C]">
+            <div className="rounded-lg border border-[#6FD39C] bg-[#6FD39C]/10 px-3 py-2 text-xs text-[#6FD39C]">
               {settings?.using_shared_key ? (
                 <>
                   <strong>Private Encrypted Workspace:</strong> A live Sarvam API key is pre-configured on the server (never exposed to the browser). Your videos, cache, and progress are isolated to this browser session and <strong>wiped automatically after your session ends</strong>. You can also paste your own key below to override.
@@ -284,17 +298,17 @@ export function SettingsModal({
           )}
 
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#A6A9C8]">
+            <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#7C80A3]">
               <Loader2 className="h-4 w-4 animate-spin text-[#E96C2F]" />
               {t("settings.loading")}
             </div>
           ) : !settings ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]/70 px-6 py-10 text-center">
-              <p className="text-xs text-[#A6A9C8]">{t("settings.loadFail")}</p>
+            <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-white/[0.09] bg-[#101223]/70 px-6 py-10 text-center">
+              <p className="text-xs text-[#7C80A3]">{t("settings.loadFail")}</p>
               <button
                 type="button"
                 onClick={loadSettings}
-                className="pixel-btn-sec px-4 py-1.5 text-xs"
+                className="studio-btn studio-btn-ghost px-4 py-1.5 text-xs"
               >
                 {t("settings.retryLoad")}
               </button>
@@ -302,19 +316,19 @@ export function SettingsModal({
           ) : (
             <>
               {/* 1. API Key & Credit Safety */}
-              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-4">
+              <section className="space-y-3 rounded-lg border border-white/[0.09] bg-[#101223] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <KeyRound className="h-4 w-4 text-[#E96C2F]" />
-                    <span className="font-pixel text-[10px] uppercase text-[#E96C2F]">
+                    <span className="font-mono-num text-[10px] uppercase text-[#E96C2F]">
                       {t("settings.apiGuard")}
                     </span>
                   </div>
                   <span
-                    className={`font-pixel shrink-0 whitespace-nowrap rounded-[4px] border px-2 py-0.5 text-[9px] uppercase ${
+                    className={`font-mono-num shrink-0 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[9px] uppercase ${
                       settings?.has_api_key
-                        ? "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]"
-                        : "border-[#FF8A80] bg-[#2D1622] text-[#FF8A80]"
+                        ? "border-[#6FD39C] bg-[#6FD39C]/10 text-[#6FD39C]"
+                        : "border-[#FF8A80] bg-[#FF8A80]/10 text-[#FF8A80]"
                     }`}
                   >
                     {settings?.has_api_key
@@ -339,13 +353,13 @@ export function SettingsModal({
                           ? "Enter new SARVAM_API_KEY to replace..."
                           : "Paste SARVAM_API_KEY (stored in .env only)"
                       }
-                      className="pixel-select w-full py-2 pl-3 pr-9 text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/60"
+                      className="pixel-select w-full py-2 pl-3 pr-9 text-xs text-[#E4E6F2] placeholder:text-[#7C80A3]/60"
                     />
                     <button
                       type="button"
                       onClick={() => setShowKey((s) => !s)}
                       title={showKey ? "Hide key" : "Show key"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A6A9C8] hover:text-[#F1F1F7]"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7C80A3] hover:text-[#E4E6F2]"
                     >
                       {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -360,14 +374,14 @@ export function SettingsModal({
                             await handleClearKey();
                           }}
                           disabled={saving}
-                          className="rounded-[6px] border-2 border-[#FF8A80] bg-[#2D1622] px-2.5 py-1.5 text-[11px] font-bold text-[#FF8A80] transition hover:bg-[#FF8A80] hover:text-[#131313]"
+                          className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#FF8A80] transition hover:bg-[#FF8A80] hover:text-[#131313]"
                         >
                           {t("common.confirm")}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmClearKey(false)}
-                          className="rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] px-2 py-1.5 text-[11px] text-[#A6A9C8] hover:text-[#F1F1F7]"
+                          className="rounded-lg border border-white/[0.09] bg-[#1C1F38] px-2 py-1.5 text-[11px] text-[#7C80A3] hover:text-[#E4E6F2]"
                         >
                           {t("common.cancel")}
                         </button>
@@ -378,7 +392,7 @@ export function SettingsModal({
                         onClick={() => setConfirmClearKey(true)}
                         disabled={saving}
                         title="Clear saved API key"
-                        className="flex shrink-0 items-center gap-1 rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] px-3 text-xs font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80] disabled:opacity-40"
+                        className="flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.09] bg-[#1C1F38] px-3 text-xs font-semibold text-[#7C80A3] transition hover:border-[#FF8A80] hover:text-[#FF8A80] disabled:opacity-40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         {t("settings.clear")}
@@ -386,14 +400,14 @@ export function SettingsModal({
                     )
                   )}
                 </div>
-                <p className="text-[11px] text-[#A6A9C8]">
+                <p className="text-[11px] text-[#7C80A3]">
                   {settings?.public_demo_mode ? (
                     <>
-                      Encrypted with <code className="text-[#F1F1F7]">Fernet (AES + HMAC)</code> and tied only to your signed <code className="text-[#F1F1F7]">HttpOnly</code> session cookie. Nobody else can access your key or videos.
+                      Encrypted with <code className="text-[#E4E6F2]">Fernet (AES + HMAC)</code> and tied only to your signed <code className="text-[#E4E6F2]">HttpOnly</code> session cookie. Nobody else can access your key or videos.
                     </>
                   ) : (
                     <>
-                      Saved only in server-side <code className="text-[#F1F1F7]">.env</code> (<code className="text-[#F1F1F7]">0600</code>). Never returned to the browser, logs, cURL repros, or <code className="text-[#F1F1F7]">FEEDBACK.md</code>.
+                      Saved only in server-side <code className="text-[#E4E6F2]">.env</code> (<code className="text-[#E4E6F2]">0600</code>). Never returned to the browser, logs, cURL repros, or <code className="text-[#E4E6F2]">FEEDBACK.md</code>.
                     </>
                   )}
                 </p>
@@ -402,33 +416,35 @@ export function SettingsModal({
                   {/* DRY RUN toggle */}
                   <button
                     type="button"
+                    role="switch"
+                    aria-checked={dryRun}
                     onClick={() => setDryRun((v) => !v)}
-                    className={`flex items-center justify-between rounded-[6px] border-2 px-3 py-2 text-left transition ${
+                    className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
                       dryRun
-                        ? "border-[#6FD39C] bg-[#13262B]"
-                        : "border-[#E96C2F] bg-[#211B3F]"
+                        ? "border-[#6FD39C] bg-[#6FD39C]/10"
+                        : "border-[#E96C2F] bg-[#1C1F38]"
                     }`}
                   >
                     <div>
-                      <div className="text-xs font-bold text-[#F1F1F7]">
+                      <div className="text-xs font-bold text-[#E4E6F2]">
                         {dryRun ? t("settings.dryTitle") : t("settings.liveTitle")}
                       </div>
-                      <div className="text-[10px] text-[#A6A9C8]">
+                      <div className="text-[10px] text-[#7C80A3]">
                         {dryRun ? t("settings.drySub") : t("settings.liveSub")}
                       </div>
                     </div>
                     <span
-                      className={`flex h-5 w-9 items-center rounded-full border border-[#131313] p-0.5 transition ${
-                        dryRun ? "justify-start bg-[#2A2D55]" : "justify-end bg-[#E96C2F]"
+                      className={`flex h-5 w-9 items-center rounded-full border border-white/[0.10] p-0.5 transition ${
+                        dryRun ? "justify-start bg-white/[0.08]" : "justify-end bg-[#E96C2F]"
                       }`}
                     >
-                      <span className="h-3.5 w-3.5 rounded-full bg-[#F1F1F7]" />
+                      <span className="h-3.5 w-3.5 rounded-full bg-[#E4E6F2]" />
                     </span>
                   </button>
 
                   {/* Max live calls */}
                   <label className="flex flex-col gap-1">
-                    <span className="flex items-center justify-between text-[11px] font-medium text-[#A6A9C8]">
+                    <span className="flex items-center justify-between text-[11px] font-medium text-[#7C80A3]">
                       <span>{t("settings.maxLive")}</span>
                       <span className="font-mono text-[#FFB053]">
                         {t("settings.used", { count: settings?.ledger.live_calls ?? 0 })}
@@ -441,15 +457,15 @@ export function SettingsModal({
                       disabled={Boolean(settings?.using_shared_key && !settings?.cap_unlocked)}
                       value={maxLiveCalls}
                       onChange={(e) => setMaxLiveCalls(Number(e.target.value))}
-                      className="pixel-select w-full px-3 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                      className="pixel-select w-full px-3 py-1.5 font-mono text-xs text-[#E4E6F2] disabled:opacity-60"
                     />
                   </label>
                 </div>
 
                 {settings?.using_shared_key && settings?.has_admin_cap_password && (
-                  <div className="space-y-2 border-t border-[#2A2D55] pt-3">
+                  <div className="space-y-2 border-t border-white/[0.09] pt-3">
                     {settings.cap_unlocked ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#6FD39C] bg-[#13262B] px-3 py-2 text-[11px] font-semibold text-[#6FD39C]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#6FD39C] bg-[#6FD39C]/10 px-3 py-2 text-[11px] font-semibold text-[#6FD39C]">
                         <div className="flex items-center gap-2">
                           <Unlock className="h-3.5 w-3.5 shrink-0" />
                           <span>Admin cap unlocked — set any limit above and click Save Settings.</span>
@@ -458,7 +474,7 @@ export function SettingsModal({
                           type="button"
                           onClick={() => void handleLockCap()}
                           disabled={unlockingCap}
-                          className="flex shrink-0 items-center gap-1 rounded-[4px] border border-[#6FD39C] bg-[#0E0F26] px-2.5 py-1 text-[11px] font-bold text-[#6FD39C] transition hover:bg-[#6FD39C] hover:text-[#131313] disabled:opacity-40"
+                          className="flex shrink-0 items-center gap-1 rounded-lg border border-[#6FD39C] bg-[#101223] px-2.5 py-1 text-[11px] font-bold text-[#6FD39C] transition hover:bg-[#6FD39C] hover:text-[#131313] disabled:opacity-40"
                         >
                           {unlockingCap ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
                           Lock
@@ -466,7 +482,7 @@ export function SettingsModal({
                       </div>
                     ) : (
                       <>
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#A6A9C8]">
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#7C80A3]">
                           <Lock className="h-3.5 w-3.5 text-[#FFB053]" />
                           <span>Admin password to unlock custom API call limit</span>
                         </div>
@@ -487,13 +503,13 @@ export function SettingsModal({
                               }}
                               autoComplete="off"
                               placeholder="Enter admin password..."
-                              className="pixel-select w-full py-1.5 pl-3 pr-9 font-mono text-xs text-[#F1F1F7] placeholder:text-[#A6A9C8]/60"
+                              className="pixel-select w-full py-1.5 pl-3 pr-9 font-mono text-xs text-[#E4E6F2] placeholder:text-[#7C80A3]/60"
                             />
                             <button
                               type="button"
                               onClick={() => setShowCapPassword((v) => !v)}
                               title={showCapPassword ? "Hide password" : "Show password"}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A6A9C8] hover:text-[#F1F1F7]"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7C80A3] hover:text-[#E4E6F2]"
                             >
                               {showCapPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                             </button>
@@ -502,7 +518,7 @@ export function SettingsModal({
                             type="button"
                             onClick={() => void handleUnlockCap()}
                             disabled={unlockingCap || !capPassword.trim()}
-                            className="flex shrink-0 items-center gap-1.5 rounded-[6px] border-2 border-[#FFB053] bg-[#3A2A12] px-3 py-1.5 text-xs font-bold text-[#FFB053] transition hover:bg-[#FFB053] hover:text-[#131313] disabled:opacity-40"
+                            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#FFB053] bg-[#FFB053]/[0.12] px-3 py-1.5 text-xs font-bold text-[#FFB053] transition hover:bg-[#FFB053] hover:text-[#131313] disabled:opacity-40"
                           >
                             {unlockingCap ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unlock className="h-3.5 w-3.5" />}
                             Unlock
@@ -518,12 +534,12 @@ export function SettingsModal({
               </section>
 
               {/* 2. Sarvam Pipeline (clean, integrated — power knobs tucked into Advanced) */}
-              <section className="space-y-3 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-4">
+              <section className="space-y-3 rounded-lg border border-white/[0.09] bg-[#101223] p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-pixel text-[10px] uppercase text-[#8196F8]">
+                  <span className="font-mono-num text-[10px] uppercase text-[#8196F8]">
                     {t("settings.sarvamPipeline")}
                   </span>
-                  <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
+                  <span className="font-mono-num text-[10px] font-semibold uppercase text-[#6FD39C]">
                     {enabledTtsModels.length}/3 Models
                   </span>
                 </div>
@@ -536,21 +552,21 @@ export function SettingsModal({
                       badge: "PRO",
                       desc: "Emotion & sound tags",
                       activeCls: "border-[#E96C2F] bg-[#3A2212]/70 text-[#FFB053]",
-                      checkCls: "border-[#131313] bg-[#E96C2F] text-[#131313]",
+                      checkCls: "border-white/[0.10] bg-[#E96C2F] text-[#131313]",
                     },
                     {
                       id: "bulbul:v4-flash",
                       badge: "FLASH",
                       desc: "Fast v4 personas",
-                      activeCls: "border-[#8196F8] bg-[#1B224D]/80 text-[#A8B8FF]",
-                      checkCls: "border-[#131313] bg-[#8196F8] text-[#131313]",
+                      activeCls: "border-[#8196F8]/60 bg-[#8196F8]/10 text-[#A8B8FF]",
+                      checkCls: "border-white/[0.10] bg-[#8196F8] text-[#131313]",
                     },
                     {
                       id: "bulbul:v3",
                       badge: "V3",
                       desc: "37 classic voices",
-                      activeCls: "border-[#6FD39C] bg-[#13262B] text-[#6FD39C]",
-                      checkCls: "border-[#131313] bg-[#6FD39C] text-[#131313]",
+                      activeCls: "border-[#6FD39C] bg-[#6FD39C]/10 text-[#6FD39C]",
+                      checkCls: "border-white/[0.10] bg-[#6FD39C] text-[#131313]",
                     },
                   ].map((m) => {
                     const checked = enabledTtsModels.includes(m.id);
@@ -568,29 +584,29 @@ export function SettingsModal({
                             ? "At least one TTS model must stay enabled"
                             : `Toggle ${m.id} voices in Voice Cast`
                         }
-                        className={`flex items-start gap-2 rounded-[6px] border-2 px-2.5 py-2 text-left transition ${
+                        className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
                           checked
                             ? m.activeCls
-                            : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] hover:border-[#F1F1F7]/60"
+                            : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-white/[0.14]"
                         } ${isOnlyOne ? "cursor-not-allowed" : "cursor-pointer"}`}
                       >
                         <span
-                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border ${
+                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-md border ${
                             checked
                               ? m.checkCls
-                              : "border-[#A6A9C8]/50 bg-[#0E0F26]"
+                              : "border-[#7C80A3]/50 bg-[#101223]"
                           }`}
                         >
                           {checked && <Check className="h-3 w-3 stroke-[3]" />}
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[11px] font-bold text-[#F1F1F7]">
+                            <span className="font-mono text-[11px] font-bold text-[#E4E6F2]">
                               {m.id.replace("bulbul:", "")}
                             </span>
-                            <span className="font-pixel text-[7.5px] uppercase">{m.badge}</span>
+                            <span className="font-mono-num text-[10px] font-semibold uppercase">{m.badge}</span>
                           </div>
-                          <div className="mt-0.5 text-[10px] leading-tight text-[#A6A9C8]">
+                          <div className="mt-0.5 text-[10px] leading-tight text-[#7C80A3]">
                             {m.desc}
                           </div>
                         </div>
@@ -602,7 +618,7 @@ export function SettingsModal({
                 {/* Primary Pipeline Engines (balanced 2-column row) */}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#A6A9C8]">Translation</span>
+                    <span className="text-[11px] text-[#7C80A3]">Translation</span>
                     <PixelSelect
                       ariaLabel="Translation Engine"
                       value={translateModel}
@@ -611,9 +627,9 @@ export function SettingsModal({
                       menuMinWidth={240}
                       options={(
                         settings?.options.translate_models ?? [
-                          "mayura:v1",
-                          "sarvam-translate:v1",
-                          "sarvam-105b",
+ "mayura:v1",
+ "sarvam-translate:v1",
+ "sarvam-105b",
                         ]
                       ).map((m) => ({
                         value: m,
@@ -628,7 +644,7 @@ export function SettingsModal({
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#A6A9C8]">Emotions</span>
+                    <span className="text-[11px] text-[#7C80A3]">Emotions</span>
                     <PixelSelect
                       ariaLabel="Emotion Classifier"
                       value={emotionEngine}
@@ -654,12 +670,12 @@ export function SettingsModal({
               </section>
 
               {/* 3. Workspace Layout (Horizontal vs Vertical Tabs) */}
-              <section className="space-y-2.5 rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26] p-4">
+              <section className="space-y-2.5 rounded-lg border border-white/[0.09] bg-[#101223] p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-pixel text-[10px] uppercase text-[#6FD39C]">
+                  <span className="font-mono-num text-[10px] uppercase text-[#6FD39C]">
                     {t("settings.tabLayout")}
                   </span>
-                  <span className="text-[10px] text-[#A6A9C8]">
+                  <span className="text-[10px] text-[#7C80A3]">
                     {t("tabs.renameHint")}
                   </span>
                 </div>
@@ -688,20 +704,20 @@ export function SettingsModal({
                         type="button"
                         onClick={() => onTabLayoutChange(opt.id)}
                         aria-pressed={active}
-                        className={`flex items-center gap-3 rounded-[4px] border-2 px-3 py-2.5 text-left transition ${
+                        className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition ${
                           active
-                            ? "border-[#E96C2F] bg-[#211B3F] text-[#F1F1F7] shadow-[2px_2px_0_#E96C2F]"
-                            : "border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] hover:border-[#F1F1F7]/60 hover:text-[#F1F1F7]"
+                            ? "border-[#E96C2F] bg-[#1C1F38] text-[#E4E6F2]"
+                            : "border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] hover:border-white/[0.14] hover:text-[#E4E6F2]"
                         }`}
                       >
                         <Icon
                           className={`h-4 w-4 shrink-0 ${
-                            active ? "text-[#FFB053]" : "text-[#A6A9C8]"
+                            active ? "text-[#FFB053]" : "text-[#7C80A3]"
                           }`}
                         />
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#F1F1F7]">{opt.title}</div>
-                          <div className="text-[10px] text-[#A6A9C8]">{opt.desc}</div>
+                          <div className="text-xs font-bold text-[#E4E6F2]">{opt.title}</div>
+                          <div className="text-[10px] text-[#7C80A3]">{opt.desc}</div>
                         </div>
                       </button>
                     );
@@ -709,25 +725,93 @@ export function SettingsModal({
                 </div>
               </section>
 
+              {/* 3b. Local Audio Processing (AI Stem Separation Compute) */}
+              <section className="space-y-2.5 rounded-lg border border-white/[0.09] bg-[#101223] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono-num text-[10px] font-semibold uppercase tracking-[0.06em] text-[#8196F8]">
+                    Audio / Local Processing
+                  </span>
+                  <span className="font-mono-num text-[11px] text-[#7C80A3]">
+                    {settings?.available_gpu_provider
+                      ? `${settings.available_gpu_provider} GPU detected`
+                      : "CPU only — GPU toggle falls back to CPU"}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#E4E6F2]">
+                      Stem Separation Compute
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#7C80A3]">
+                      UVR-MDX-NET-Inst_HQ_3.onnx · saves immediately (no restart)
+                    </p>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Stem Separation Compute"
+                    className="inline-flex shrink-0 rounded-lg bg-[#16182D] p-0.5 ring-1 ring-white/[0.09]"
+                  >
+                    {(["gpu", "cpu"] as const).map((dev) => {
+                      const active = stemDevice === dev;
+                      return (
+                        <button
+                          key={dev}
+                          type="button"
+                          disabled={savingStemDevice}
+                          aria-pressed={active}
+                          onClick={() => void handleStemDeviceChange(dev)}
+                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium uppercase transition disabled:opacity-60 ${
+                            active
+                              ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                              : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              active
+                                ? dev === "gpu"
+                                  ? "bg-[#6FD39C]"
+                                  : "bg-[#8196F8]"
+                                : "bg-transparent"
+                            }`}
+                          />
+                          <span className="font-mono-num">{dev}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {settings && settings.stem_separator_available === false && (
+                  <p className="rounded-lg border border-[#FFB053]/25 bg-[#FFB053]/10 px-3 py-1.5 text-[11px] text-[#FFE0B5]">
+                    <span className="font-mono-num">audio-separator</span> /{" "}
+                    <span className="font-mono-num">onnxruntime</span> not installed yet in{" "}
+                    <span className="font-mono-num">.venv</span> — falls back to Mid/Side STFT bed.
+                  </p>
+                )}
+              </section>
+
               {/* 4. Collapsible Advanced Drawer (STT, LLM, Baseline, Streaming, Timeouts, Limits, Storage) */}
-              <section className="rounded-[6px] border-2 border-[#2A2D55] bg-[#0E0F26]">
+              <section className="rounded-lg border border-white/[0.09] bg-[#101223]">
                 <button
                   type="button"
                   onClick={() => setShowAdvanced((v) => !v)}
                   aria-expanded={showAdvanced}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#181A3A]/60"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#1C1F38]/60"
                 >
                   <div className="min-w-0">
-                    <div className="font-pixel text-[10px] uppercase text-[#FFB053]">
+                    <div className="font-mono-num text-[10px] uppercase text-[#FFB053]">
                       {t("settings.advanced")}
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[10px] text-[#A6A9C8]">
+                    <div className="mt-0.5 truncate font-mono text-[10px] text-[#7C80A3]">
                       {sttModel} · {llmModel} · base {baselineModel.replace("bulbul:", "")} ·{" "}
                       {enableStreaming ? "stream" : "REST"} · {ttsTimeout}s
                     </div>
                   </div>
                   <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-[#A6A9C8] transition-transform duration-200 ${
+                    className={`h-4 w-4 shrink-0 text-[#7C80A3] transition-transform duration-200 ${
                       showAdvanced ? "rotate-180 text-[#FFB053]" : ""
                     }`}
                   />
@@ -735,11 +819,11 @@ export function SettingsModal({
 
                 <div className="accordion-grid" data-open={showAdvanced ? "true" : "false"}>
                   <div className="accordion-inner">
-                    <div className="space-y-4 border-t border-[#2A2D55] p-4">
+                    <div className="space-y-4 border-t border-white/[0.09] p-4">
                       {/* Model Overrides */}
                       <div className="grid gap-3 sm:grid-cols-3">
                         <div className="flex flex-col gap-1">
-                          <span className="text-[11px] text-[#A6A9C8]">STT Model</span>
+                          <span className="text-[11px] text-[#7C80A3]">STT Model</span>
                           <PixelSelect
                             ariaLabel="STT Model"
                             value={sttModel}
@@ -751,7 +835,7 @@ export function SettingsModal({
                           />
                         </div>
                         <div className="flex flex-col gap-1">
-                          <span className="text-[11px] text-[#A6A9C8]">LLM Model</span>
+                          <span className="text-[11px] text-[#7C80A3]">LLM Model</span>
                           <PixelSelect
                             ariaLabel="LLM Model"
                             value={llmModel}
@@ -760,8 +844,8 @@ export function SettingsModal({
                             menuMinWidth={220}
                             options={(
                               settings?.options.llm_models ?? [
-                                "sarvam-105b",
-                                "sarvam-105b-conversations",
+ "sarvam-105b",
+ "sarvam-105b-conversations",
                               ]
                             ).map((m) => ({
                               value: m,
@@ -774,7 +858,7 @@ export function SettingsModal({
                           />
                         </div>
                         <div className="flex flex-col gap-1">
-                          <span className="text-[11px] text-[#A6A9C8]">A/B Baseline</span>
+                          <span className="text-[11px] text-[#7C80A3]">A/B Baseline</span>
                           <PixelSelect
                             ariaLabel="Baseline TTS Model"
                             value={baselineModel}
@@ -783,8 +867,8 @@ export function SettingsModal({
                             align="right"
                             options={(
                               settings?.options.tts_baseline_models ?? [
-                                "bulbul:v4-flash",
-                                "bulbul:v3",
+ "bulbul:v4-flash",
+ "bulbul:v3",
                               ]
                             ).map((m) => ({ value: m, label: m }))}
                           />
@@ -792,12 +876,12 @@ export function SettingsModal({
                       </div>
 
                       {/* Streaming Toggle */}
-                      <label className="flex cursor-pointer items-center justify-between rounded-[6px] border border-[#2A2D55] bg-[#181A3A] px-3 py-2 text-xs">
+                      <label className="flex cursor-pointer items-center justify-between rounded-lg border border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-xs">
                         <div>
-                          <div className="font-semibold text-[#F1F1F7]">
+                          <div className="font-semibold text-[#E4E6F2]">
                             HTTP Streaming (<code className="text-[#E96C2F]">v4-pro</code>)
                           </div>
-                          <div className="text-[10px] text-[#A6A9C8]">
+                          <div className="text-[10px] text-[#7C80A3]">
                             Uses <code>/text-to-speech/stream</code> if enabled on your account
                           </div>
                         </div>
@@ -805,17 +889,17 @@ export function SettingsModal({
                           type="button"
                           onClick={() => setEnableStreaming((v) => !v)}
                           aria-pressed={enableStreaming}
-                          className={`flex h-5 w-9 shrink-0 items-center rounded-full border border-[#131313] p-0.5 transition ${
-                            enableStreaming ? "justify-end bg-[#E96C2F]" : "justify-start bg-[#2A2D55]"
+                          className={`flex h-5 w-9 shrink-0 items-center rounded-full border border-white/[0.10] p-0.5 transition ${
+                            enableStreaming ? "justify-end bg-[#E96C2F]" : "justify-start bg-white/[0.08]"
                           }`}
                         >
-                          <span className="h-3.5 w-3.5 rounded-full bg-[#F1F1F7]" />
+                          <span className="h-3.5 w-3.5 rounded-full bg-[#E4E6F2]" />
                         </button>
                       </label>
 
                       {/* Timeouts & Concurrency */}
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                        <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                           TTS Timeout (s)
                           <input
                             type="number"
@@ -823,10 +907,10 @@ export function SettingsModal({
                             max={300}
                             value={ttsTimeout}
                             onChange={(e) => setTtsTimeout(Number(e.target.value))}
-                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2]"
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                        <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                           STT Timeout (s)
                           <input
                             type="number"
@@ -834,10 +918,10 @@ export function SettingsModal({
                             max={300}
                             value={sttTimeout}
                             onChange={(e) => setSttTimeout(Number(e.target.value))}
-                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2]"
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                        <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                           LLM Timeout (s)
                           <input
                             type="number"
@@ -845,10 +929,10 @@ export function SettingsModal({
                             max={300}
                             value={llmTimeout}
                             onChange={(e) => setLlmTimeout(Number(e.target.value))}
-                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2]"
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                        <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                           TTS Parallelism
                           <input
                             type="number"
@@ -856,25 +940,25 @@ export function SettingsModal({
                             max={8}
                             value={concurrency}
                             onChange={(e) => setConcurrency(Number(e.target.value))}
-                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7]"
+                            className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2]"
                           />
                         </label>
                       </div>
 
                       {/* Upload & Cleanup Limits */}
-                      <div className="space-y-2 border-t border-[#2A2D55] pt-3">
+                      <div className="space-y-2 border-t border-white/[0.09] pt-3">
                         <div className="flex items-center justify-between gap-2 text-[10px]">
-                          <span className="font-pixel uppercase text-[#6FD39C]">
+                          <span className="font-mono-num uppercase text-[#6FD39C]">
                             Upload &amp; Cleanup Limits
                           </span>
-                          <span className="text-[#A6A9C8]">
+                          <span className="text-[#7C80A3]">
                             {settings?.public_demo_mode
                               ? "Enforced on hosted Railway demo"
                               : "0 = Unlimited (local default)"}
                           </span>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-3">
-                          <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                             Max Upload (MB)
                             <input
                               type="number"
@@ -883,10 +967,10 @@ export function SettingsModal({
                               disabled={Boolean(settings?.public_demo_mode)}
                               value={maxUploadMb}
                               onChange={(e) => setMaxUploadMb(Number(e.target.value))}
-                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2] disabled:opacity-60"
                             />
                           </label>
-                          <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                             Max Duration (s)
                             <input
                               type="number"
@@ -895,10 +979,10 @@ export function SettingsModal({
                               disabled={Boolean(settings?.public_demo_mode)}
                               value={maxDurationSec}
                               onChange={(e) => setMaxDurationSec(Number(e.target.value))}
-                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                              className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2] disabled:opacity-60"
                             />
                           </label>
-                          <label className="flex flex-col gap-1 text-[11px] text-[#A6A9C8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-[#7C80A3]">
                             {settings?.public_demo_mode ? "Session Cleanup" : "Auto-Clean TTL (h)"}
                             {settings?.public_demo_mode ? (
                               <input
@@ -914,7 +998,7 @@ export function SettingsModal({
                                 max={8760}
                                 value={sessionTtlHours}
                                 onChange={(e) => setSessionTtlHours(Number(e.target.value))}
-                                className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#F1F1F7] disabled:opacity-60"
+                                className="pixel-select px-2.5 py-1.5 font-mono text-xs text-[#E4E6F2] disabled:opacity-60"
                               />
                             )}
                           </label>
@@ -923,9 +1007,9 @@ export function SettingsModal({
 
                       {/* Local Storage Breakdown (local mode only) */}
                       {settings?.storage && !settings.public_demo_mode && (
-                        <div className="rounded-[6px] border border-[#2A2D55] bg-[#181A3A] p-3">
+                        <div className="rounded-lg border border-white/[0.09] bg-[#1C1F38] p-3">
                           <div className="mb-2 flex items-center justify-between text-xs">
-                            <span className="flex items-center gap-1.5 font-semibold text-[#F1F1F7]">
+                            <span className="flex items-center gap-1.5 font-semibold text-[#E4E6F2]">
                               <HardDrive className="h-3.5 w-3.5 text-[#6FD39C]" />
                               Local Data Usage
                             </span>
@@ -934,27 +1018,27 @@ export function SettingsModal({
                             </span>
                           </div>
                           <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
-                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                              <div className="text-[#A6A9C8]">Uploads</div>
-                              <div className="font-mono text-[#F1F1F7]">
+                            <div className="rounded-lg bg-[#101223] px-2.5 py-1.5">
+                              <div className="text-[#7C80A3]">Uploads</div>
+                              <div className="font-mono text-[#E4E6F2]">
                                 {fmtBytes(settings.storage.uploads_bytes)}
                               </div>
                             </div>
-                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                              <div className="text-[#A6A9C8]">Audio Cache</div>
-                              <div className="font-mono text-[#F1F1F7]">
+                            <div className="rounded-lg bg-[#101223] px-2.5 py-1.5">
+                              <div className="text-[#7C80A3]">Audio Cache</div>
+                              <div className="font-mono text-[#E4E6F2]">
                                 {fmtBytes(settings.storage.audio_cache_bytes)}
                               </div>
                             </div>
-                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                              <div className="text-[#A6A9C8]">Exports</div>
-                              <div className="font-mono text-[#F1F1F7]">
+                            <div className="rounded-lg bg-[#101223] px-2.5 py-1.5">
+                              <div className="text-[#7C80A3]">Exports</div>
+                              <div className="font-mono text-[#E4E6F2]">
                                 {fmtBytes(settings.storage.exports_bytes)}
                               </div>
                             </div>
-                            <div className="rounded-[4px] bg-[#0E0F26] px-2.5 py-1.5">
-                              <div className="text-[#A6A9C8]">SQLite DB</div>
-                              <div className="font-mono text-[#F1F1F7]">
+                            <div className="rounded-lg bg-[#101223] px-2.5 py-1.5">
+                              <div className="text-[#7C80A3]">SQLite DB</div>
+                              <div className="font-mono text-[#E4E6F2]">
                                 {fmtBytes(settings.storage.db_bytes)}
                               </div>
                             </div>
@@ -970,18 +1054,18 @@ export function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2.5 border-t-2 border-[#2A2D55] bg-[#1B1C4B] px-6 py-3.5">
+        <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.09] bg-[#121428] px-6 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="pixel-btn-sec px-4 py-1.5 text-xs"
+            className="studio-btn studio-btn-ghost px-4 py-1.5 text-xs"
           >
             {t("settings.close")}
           </button>
           <button
             type="submit"
             disabled={loading || saving || !settings}
-            className="pixel-btn-pri flex items-center gap-1.5 px-5 py-1.5 text-xs disabled:opacity-50"
+            className="studio-btn studio-btn-primary flex items-center gap-1.5 px-5 py-1.5 text-xs disabled:opacity-50"
           >
             {saving ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

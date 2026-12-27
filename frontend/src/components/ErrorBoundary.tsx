@@ -38,29 +38,29 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return this.props.children;
     }
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0E0F26] p-6 text-[#F1F1F7]">
-        <div className="pixel-card max-w-md space-y-4 p-6">
-          <div className="font-pixel text-[10px] uppercase text-[#FF8A80]">
+      <div className="flex min-h-screen items-center justify-center bg-[#101223] p-6 text-[#E4E6F2]">
+        <div className="studio-card max-w-md space-y-4 p-6">
+          <div className="font-mono-num text-[10px] uppercase text-[#FF8A80]">
             UI ERROR RECOVERY
           </div>
-          <h1 className="text-base font-bold text-[#FBFAFA]">
+          <h1 className="text-base font-bold text-[#E4E6F2]">
             Something went wrong while rendering DubSync Studio.
           </h1>
-          <p className="rounded-[4px] border border-[#FF8A80]/60 bg-[#2D1622] px-3 py-2 font-mono text-xs text-[#FF8A80]">
+          <p className="rounded-lg border border-[#FF8A80]/60 bg-[#FF8A80]/10 px-3 py-2 font-mono text-xs text-[#FF8A80]">
             {this.state.message}
           </p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="pixel-btn-pri px-4 py-1.5 text-xs"
+              className="studio-btn studio-btn-primary px-4 py-1.5 text-xs"
             >
               Reload Page
             </button>
             <button
               type="button"
               onClick={this.handleResetTabs}
-              className="pixel-btn-sec px-4 py-1.5 text-xs"
+              className="studio-btn studio-btn-ghost px-4 py-1.5 text-xs"
             >
               Reset Saved Tabs
             </button>

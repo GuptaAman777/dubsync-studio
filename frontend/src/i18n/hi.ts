@@ -91,7 +91,7 @@ export const hi: TranslationDict = {
   "drop.step3Desc": "Pro और Flash सुनकर कंपेयर करो, बैकग्राउंड वॉल्यूम सेट करो, और MP4, WAV व SRT डाउनलोड करो।",
   "drop.heroTagline":
     "किसी भी क्रिएटर वीडियो को नेचुरल भारतीय आवाज़ों में डब करो — हर लाइन, इमोशन और वॉइस पर पूरा कंट्रोल रख के।",
-  "drop.heroBadge": "चेकपॉइंट 2",
+  "drop.heroBadge": "चेकपॉइंट 3",
   "drop.heroTitle": "क्रिएटर वीडियो को नेचुरल भारतीय आवाज़ में डब करो",
   "drop.chipFlat": "फ्लैट आवाज़ →",
   "drop.chipRedo": "पूरा वीडियो दोबारा →",

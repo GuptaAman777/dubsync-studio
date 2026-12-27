@@ -1,0 +1,228 @@
+"""Unit tests for local AI stem separation, GPU/CPU fallback, and stem remixing."""
+
+from __future__ import annotations
+
+import math
+import wave
+from pathlib import Path
+from typing import List
+
+import numpy as np
+import pytest
+
+from backend.core import stem_separator
+from backend.core.audio_master import mix_dub_with_background_stem
+from backend.core.media_engine import build_master_dubbed_wav
+from backend.core.stem_separator import (
+    read_wav_float32_any,
+    separate_voice_and_bed,
+    write_wav_float32,
+)
+
+
+def _write_pcm16_mono(path: Path, samples: np.ndarray, sr: int = 44100) -> Path:
+    pcm = np.clip(samples * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+    return path
+
+
+def _sine(freq_hz: float, dur_sec: float, sr: int = 44100, amp: float = 0.25) -> np.ndarray:
+    t = np.arange(int(round(dur_sec * sr)), dtype=np.float32) / sr
+    return (amp * np.sin(2.0 * math.pi * freq_hz * t)).astype(np.float32)
+
+
+def test_float32_wav_roundtrip(tmp_path: Path) -> None:
+    sr = 44100
+    stereo = np.stack([_sine(440.0, 0.25, sr, 0.3), _sine(660.0, 0.25, sr, 0.2)], axis=1)
+    p = tmp_path / "stem.wav"
+    write_wav_float32(p, stereo, sr)
+    loaded, out_sr = read_wav_float32_any(p)
+    assert out_sr == sr
+    assert loaded.shape == stereo.shape
+    assert np.allclose(loaded, stereo, atol=1e-6)
+
+
+def test_separate_voice_and_bed_uses_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stems_dir = tmp_path / "proj_stems"
+    vocals = stems_dir / "vocals.wav"
+    bg = stems_dir / "background.wav"
+    sig = _sine(220.0, 0.1, 44100, 0.1)
+    write_wav_float32(vocals, np.stack([sig, sig], axis=1), 44100)
+    write_wav_float32(bg, np.stack([sig * 0.5, sig * 0.5], axis=1), 44100)
+    orig = tmp_path / "orig.wav"
+    write_wav_float32(orig, np.stack([sig, sig], axis=1), 44100)
+
+    calls: List[List[str]] = []
+
+    def _boom(*args, **kwargs):
+        calls.append(["unexpected"])
+        raise AssertionError("Inference must NOT run when cached stems already exist.")
+
+    monkeypatch.setattr(stem_separator, "_run_separation_once", _boom)
+
+    out_v, out_b = separate_voice_and_bed(orig, stems_dir, device="gpu")
+    assert out_v == vocals
+    assert out_b == bg
+    assert calls == []
+
+
+def test_separate_device_cpu_and_gpu_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    orig = tmp_path / "orig.wav"
+    sig = _sine(300.0, 0.2, 44100, 0.2)
+    write_wav_float32(orig, np.stack([sig, sig], axis=1), 44100)
+
+    monkeypatch.setattr(stem_separator, "detect_gpu_execution_provider", lambda: "ROCMExecutionProvider")
+
+    # 1. device="cpu" forces CPUExecutionProvider even when ROCm GPU is detected
+    seen_providers: List[List[str]] = []
+    releases = 0
+
+    def _fake_release() -> None:
+        nonlocal releases
+        releases += 1
+
+    def _fake_run(orig_wav, out_dir, v_dst, b_dst, providers):
+        seen_providers.append(list(providers))
+        write_wav_float32(v_dst, np.stack([sig, sig], axis=1), 44100)
+        write_wav_float32(b_dst, np.stack([sig * 0.2, sig * 0.2], axis=1), 44100)
+        return v_dst, b_dst
+
+    monkeypatch.setattr(stem_separator, "release_separator", _fake_release)
+    monkeypatch.setattr(stem_separator, "_run_separation_once", _fake_run)
+
+    cpu_dir = tmp_path / "cpu_stems"
+    separate_voice_and_bed(orig, cpu_dir, device="cpu")
+    assert seen_providers == [["CPUExecutionProvider"]]
+    assert releases >= 1
+
+    # 2. device="gpu" tries ROCm first, catches error, falls back cleanly to CPU, and frees session
+    seen_providers.clear()
+    releases = 0
+
+    def _gpu_fails_then_cpu(orig_wav, out_dir, v_dst, b_dst, providers):
+        seen_providers.append(list(providers))
+        if providers[0] == "ROCMExecutionProvider":
+            raise RuntimeError("Simulated ROCm OOM")
+        write_wav_float32(v_dst, np.stack([sig, sig], axis=1), 44100)
+        write_wav_float32(b_dst, np.stack([sig * 0.3, sig * 0.3], axis=1), 44100)
+        return v_dst, b_dst
+
+    monkeypatch.setattr(stem_separator, "_run_separation_once", _gpu_fails_then_cpu)
+    gpu_dir = tmp_path / "gpu_stems"
+    out_v, out_b = separate_voice_and_bed(orig, gpu_dir, device="gpu")
+    assert out_v.is_file() and out_b.is_file()
+    assert seen_providers == [
+        ["ROCMExecutionProvider", "CPUExecutionProvider"],
+        ["CPUExecutionProvider"],
+    ]
+    assert releases >= 2  # released after GPU failure and again in finally
+
+
+def test_mix_dub_with_background_stem_alignment_duck_and_ceiling() -> None:
+    sr = 44100
+    ceiling = 10.0 ** (-1.0 / 20.0)
+
+    # 1s dub with 0.5s silence then 0.5s speech
+    dub_mono = np.concatenate([
+        np.zeros(int(sr * 0.5), dtype=np.float32),
+        _sine(500.0, 0.5, sr, amp=0.85),
+    ])
+
+    # Shorter background stem (0.7s, loud 0.75) -> must pad to len(dub_mono) and stay <= -1.0 dBFS
+    short_bg = np.stack([_sine(180.0, 0.7, sr, 0.75), _sine(240.0, 0.7, sr, 0.75)], axis=1)
+    mixed_short = mix_dub_with_background_stem(
+        dub_mono, short_bg, sr, bg_gain=1.0, duck_db=-4.5, ceiling_db=-1.0
+    )
+    assert mixed_short.shape == (dub_mono.size, 2)
+    assert float(np.max(np.abs(mixed_short))) <= ceiling + 1e-4
+
+    # Longer background stem (1.5s) -> must slice cleanly to len(dub_mono) and stay <= -1.0 dBFS
+    long_bg = np.stack([_sine(180.0, 1.5, sr, 0.75), _sine(240.0, 1.5, sr, 0.75)], axis=1)
+    mixed_long = mix_dub_with_background_stem(
+        dub_mono, long_bg, sr, bg_gain=1.0, duck_db=-4.5, ceiling_db=-1.0
+    )
+    assert mixed_long.shape == (dub_mono.size, 2)
+    assert float(np.max(np.abs(mixed_long))) <= ceiling + 1e-4
+
+    # Verify -4.5 dB ducking attenuation during active dub speech (using low-level signals so limiter stays unity)
+    dub_quiet_then_active = np.concatenate([
+        np.zeros(int(sr * 0.6), dtype=np.float32),
+        _sine(440.0, 0.6, sr, amp=0.18),
+    ])
+    const_bg = np.full((dub_quiet_then_active.size, 2), 0.1, dtype=np.float32)
+    mixed_duck = mix_dub_with_background_stem(
+        dub_quiet_then_active, const_bg, sr, bg_gain=1.0, duck_db=-4.5, ceiling_db=-1.0
+    )
+    # Idle region (0.10..0.30s) has untouched background = 0.1
+    idle_mean = float(np.mean(mixed_duck[int(sr * 0.1) : int(sr * 0.3), 0]))
+    # Active region (0.85..1.10s): remove centered dub sine to isolate ducked background
+    active_bg = mixed_duck[int(sr * 0.85) : int(sr * 1.1), 0] - dub_quiet_then_active[int(sr * 0.85) : int(sr * 1.1)]
+    expected_duck = 0.1 * (10.0 ** (-4.5 / 20.0))
+    assert abs(idle_mean - 0.1) < 1e-3
+    assert abs(float(np.mean(active_bg)) - expected_duck) < 5e-3
+
+
+@pytest.mark.asyncio
+async def test_exact_clean_voice_is_bit_exact_and_stems_remix_capped(tmp_path: Path) -> None:
+    sr = 44100
+    seg_wav = tmp_path / "seg1.wav"
+    raw_voice = _sine(330.0, 0.8, sr, amp=0.6)
+    _write_pcm16_mono(seg_wav, raw_voice, sr)
+
+    bg_wav = tmp_path / "background.wav"
+    bg_stereo = np.stack([_sine(110.0, 1.0, sr, 0.6), _sine(165.0, 1.0, sr, 0.6)], axis=1)
+    write_wav_float32(bg_wav, bg_stereo, sr)
+
+    segments = [{"id": "s1", "start_ms": 0, "end_ms": 800, "audio_path": str(seg_wav)}]
+
+    # 1. Exact Clean Voice (disabled): output must be bit-exact untouched Bulbul PCM
+    clean_out = tmp_path / "clean.wav"
+    clean_dub_only = tmp_path / "clean_dub_only.wav"
+    _, _, qa_clean = await build_master_dubbed_wav(
+        segments=segments,
+        video_duration_ms=1000,
+        out_wav_path=clean_out,
+        master_sample_rate=sr,
+        dub_only_wav_path=clean_dub_only,
+        advanced_filters=False,
+        preserve_background_stems=False,
+        background_stem_path=bg_wav,
+    )
+    assert qa_clean["bed_source"] == "none"
+    assert qa_clean["preserve_background_stems"] is False
+    expected_int16 = np.clip(raw_voice * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    with wave.open(str(clean_out), "rb") as wf:
+        actual = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).reshape(-1, 2)
+    assert np.array_equal(actual[: expected_int16.size, 0], expected_int16)
+    assert np.array_equal(actual[: expected_int16.size, 1], expected_int16)
+    assert np.all(actual[expected_int16.size :] == 0)
+
+    # 2. Preserve Original Background (AI Stems): dub_only stays untouched, master has stem & peak <= -1.0 dBFS
+    stem_out = tmp_path / "stem_mix.wav"
+    stem_dub_only = tmp_path / "stem_dub_only.wav"
+    _, _, qa_stem = await build_master_dubbed_wav(
+        segments=segments,
+        video_duration_ms=1000,
+        out_wav_path=stem_out,
+        master_sample_rate=sr,
+        dub_only_wav_path=stem_dub_only,
+        advanced_filters=False,
+        preserve_background_stems=True,
+        background_stem_path=bg_wav,
+        stem_device="cpu",
+    )
+    assert qa_stem["bed_source"] == "ai_stems"
+    assert qa_stem["stem_device_used"] == "cpu"
+    assert qa_stem["master_peak_dbfs"] <= -0.99  # allow tiny int16 rounding (< 0.01 dB)
+
+    mixed_arr, _ = read_wav_float32_any(stem_out)
+    # Tail (0.85..0.95s) is silent in dub, so background stem must be audible there!
+    assert float(np.max(np.abs(mixed_arr[int(sr * 0.85) : int(sr * 0.95)]))) > 0.1
+    # Pure dub-only stem remains bit-exact untouched (zero background bleed!)
+    with wave.open(str(stem_dub_only), "rb") as wf:
+        dub_only_arr = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).reshape(-1, 2)
+    assert np.all(dub_only_arr[expected_int16.size :] == 0)

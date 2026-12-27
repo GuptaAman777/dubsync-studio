@@ -75,7 +75,7 @@ export const bn: TranslationDict = {
   "drop.step3Title": "তুলনা ও এক্সপোর্ট করুন",
   "drop.step3Desc": "PRO বনাম FLASH বেসলাইন টেস্ট করুন, ব্যাকগ্রাউন্ড ডাকিং % টিউন করুন, আর MP4, WAV ও SRT ডাউনলোড করুন।",
   "drop.heroTagline": "প্রতিটি লাইন, ইমোশন আর ভয়েসের ওপর পুরো কন্ট্রোল রেখে যেকোনো ক্রিয়েটর ভিডিওকে স্বাভাবিক ভারতীয় ভাষায় ডাব করুন।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ক্রিয়েটর ভিডিওগুলো স্বাভাবিক ভারতীয় ভয়েসে ডাব করুন",
   "drop.chipFlat": "ফ্ল্যাট ভয়েস →",
   "drop.chipRedo": "পুরো ক্লিপ আবার করুন →",

@@ -75,7 +75,7 @@ export const sd: TranslationDict = {
   "drop.step3Title": "ڀيٽيو ۽ ايڪسپورٽ ڪريو",
   "drop.step3Desc": "PRO بمقابله FLASH بيس لائين ٽيسٽ ڪريو، بيڪ گرائونڊ ڊڪنگ % سيٽ ڪريو، ۽ MP4، WAV ۽ SRT ڊائونلوڊ ڪريو.",
   "drop.heroTagline": "هر لائين، ايموشن ۽ آواز تي مڪمل ڪنٽرول رکندي ڪا به ڪريئيٽر وڊيو قدرتي هندستاني ٻولين ۾ ڊب ڪريو.",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ڪريئيٽر وڊيوز کي قدرتي هندستاني آوازن ۾ ڊب ڪريو",
   "drop.chipFlat": "فليٽ آواز →",
   "drop.chipRedo": "سڄي ڪلپ ٻيهر ڪريو →",

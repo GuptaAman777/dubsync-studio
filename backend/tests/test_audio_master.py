@@ -122,6 +122,11 @@ def test_spectral_match_eq_dramatically_reduces_rmse() -> None:
     phone_orig = _make_speech_like_signal(sr, 4.0, tilt="phone")
     studio_dub = _make_speech_like_signal(sr, 4.0, tilt="studio")
 
+    # strength=0.0 must be strictly untouched (bit-exact passthrough)
+    untouched, empty_eq = match_spectral_eq(studio_dub, phone_orig, sr, strength=0.0)
+    assert empty_eq == {}
+    np.testing.assert_array_equal(untouched, studio_dub)
+
     keys = [bn for bn, _, _ in SPECTRAL_BANDS if bn != "sub<80"]
     p_orig = compute_spectral_profile_db(phone_orig, sr)
     p_before = compute_spectral_profile_db(studio_dub, sr)
@@ -132,7 +137,10 @@ def test_spectral_match_eq_dramatically_reduces_rmse() -> None:
     rmse_after = math.sqrt(sum((p_after[k] - p_orig[k]) ** 2 for k in keys) / len(keys))
 
     assert eq_bands
-    assert rmse_after < rmse_before * 0.55, f"Expected major RMSE drop: {rmse_before:.2f} -> {rmse_after:.2f}"
+    # Gentle 1-pass EQ improves match while refusing destructive -18 dB phone-muffling cuts
+    assert rmse_after < rmse_before, f"Expected RMSE improvement: {rmse_before:.2f} -> {rmse_after:.2f}"
+    assert min(eq_bands.values()) >= -10.05
+    assert max(eq_bands.values()) <= 5.05
 
 
 def test_vocal_suppress_bed_and_dynamic_duck_envelope() -> None:

@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     sarvam_llm_timeout_sec REAL,
     tts_max_concurrency INTEGER,
     enable_pro_streaming INTEGER NOT NULL DEFAULT 0,
+    stem_device TEXT,
     cap_unlocked INTEGER NOT NULL DEFAULT 0,
     last_seen_at TEXT,
     ended_at TEXT,
@@ -59,7 +60,9 @@ CREATE TABLE IF NOT EXISTS projects (
     localization_style TEXT NOT NULL DEFAULT 'hinglish_creator',
     default_speaker_id TEXT NOT NULL DEFAULT 'rehan_hi_social',
     default_tts_model TEXT NOT NULL DEFAULT 'bulbul:v4-pro',
-    original_duck_volume REAL NOT NULL DEFAULT 0.08,
+    num_speakers INTEGER NOT NULL DEFAULT 1,
+    speaker_map_json TEXT NOT NULL DEFAULT '{}',
+    original_duck_volume REAL NOT NULL DEFAULT 0.5,
     status TEXT NOT NULL DEFAULT 'uploaded',
     progress_step TEXT NOT NULL DEFAULT 'uploaded',
     progress_pct INTEGER NOT NULL DEFAULT 0,
@@ -91,6 +94,7 @@ CREATE TABLE IF NOT EXISTS segments (
     translated_draft_text TEXT NOT NULL DEFAULT '',
     translate_model TEXT NOT NULL DEFAULT '',
     speaker_id TEXT NOT NULL DEFAULT 'rehan_hi_social',
+    source_speaker_label TEXT,
     tts_model TEXT NOT NULL DEFAULT 'bulbul:v4-pro',
     pro_params_json TEXT NOT NULL DEFAULT '{}',
     beta_cache_key TEXT,
@@ -99,6 +103,8 @@ CREATE TABLE IF NOT EXISTS segments (
     baseline_qa_metrics_json TEXT NOT NULL DEFAULT '{}',
     speed_factor_applied REAL NOT NULL DEFAULT 1.0,
     timing_overflow_warning INTEGER NOT NULL DEFAULT 0,
+    scheduled_start_ms INTEGER,
+    scheduled_end_ms INTEGER,
     FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 );
 
@@ -172,15 +178,21 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         await _ensure_column(db, "user_sessions", "enabled_tts_models", "TEXT")
         await _ensure_column(db, "user_sessions", "sarvam_translate_model", "TEXT")
         await _ensure_column(db, "user_sessions", "sarvam_emotion_engine", "TEXT")
+        await _ensure_column(db, "user_sessions", "stem_device", "TEXT")
         await _ensure_column(db, "user_sessions", "cap_unlocked", "INTEGER NOT NULL DEFAULT 0")
         await _ensure_column(db, "user_sessions", "last_seen_at", "TEXT")
         await _ensure_column(db, "user_sessions", "ended_at", "TEXT")
         await _ensure_column(db, "projects", "default_tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
+        await _ensure_column(db, "projects", "num_speakers", "INTEGER NOT NULL DEFAULT 1")
+        await _ensure_column(db, "projects", "speaker_map_json", "TEXT NOT NULL DEFAULT '{}'")
         await _ensure_column(db, "segments", "tts_model", "TEXT NOT NULL DEFAULT 'bulbul:v4-pro'")
+        await _ensure_column(db, "segments", "source_speaker_label", "TEXT")
         await _ensure_column(db, "segments", "emotion_confidence", "REAL")
         await _ensure_column(db, "segments", "prism_scores_json", "TEXT NOT NULL DEFAULT '{}'")
         await _ensure_column(db, "segments", "translated_draft_text", "TEXT NOT NULL DEFAULT ''")
         await _ensure_column(db, "segments", "translate_model", "TEXT NOT NULL DEFAULT ''")
+        await _ensure_column(db, "segments", "scheduled_start_ms", "INTEGER")
+        await _ensure_column(db, "segments", "scheduled_end_ms", "INTEGER")
         await _ensure_column(db, "projects", "cs_job_id", "TEXT")
         await _ensure_column(db, "projects", "cs_status", "TEXT NOT NULL DEFAULT ''")
         await _ensure_column(db, "projects", "cs_mode", "TEXT NOT NULL DEFAULT 'audio'")

@@ -122,6 +122,7 @@ export interface Segment {
   translated_draft_text?: string;
   translate_model?: string;
   speaker_id: string;
+  source_speaker_label?: string | null;
   tts_model?: string;
   pro_params: ProParams;
   beta_cache_key: string | null;
@@ -135,12 +136,26 @@ export interface Segment {
   char_count: number;
 }
 
+export interface DetectedSpeaker {
+  label: string;
+  display_name: string;
+  segment_count: number;
+  total_duration_ms: number;
+  sample_text: string;
+  preview_url: string | null;
+}
+
+export interface SpeakerAssignment {
+  speaker_id: string;
+  tts_model: string;
+}
+
 export interface ProjectSummary {
   id: string;
   title: string;
   target_language: string;
   localization_style: string;
-  status: "uploaded" | "processing" | "completed" | "error";
+  status: "uploaded" | "processing" | "awaiting_voices" | "completed" | "error";
   progress_pct: number;
   duration_ms: number;
   created_at: string;
@@ -174,15 +189,32 @@ export interface DubbingCostEstimate {
 }
 
 export interface MixQA {
+  revision?: string;
+  fit_state?: "unknown" | "not_run" | "running" | "completed" | "budget_exhausted" | "failed" | "no_improvement";
   advanced_filters?: boolean;
   sample_rate?: number;
+  render_sample_rate?: number;
   overlap_count?: number;
   max_overlap_ms?: number;
+  gap_violations?: number;
   total_trimmed_ms?: number;
+  total_edge_trimmed_ms?: number;
   total_pause_compressed_ms?: number;
   total_hard_faded_ms?: number;
+  total_lost_frames?: number;
   overflow_segments?: number;
+  overflow_segment_ids?: string[];
+  truncated_segments?: Array<{
+    id: string;
+    order_index: number;
+    speaker: string;
+    lost_ms: number;
+  }>;
+  missing_audio_ids?: string[];
+  dropped_ids?: string[];
+  pace_limited_lines?: number;
   max_shift_ms?: number;
+  max_abs_shift_ms?: number;
   shifted_segments?: number;
   master_rms_dbfs?: number;
   master_peak_dbfs?: number;
@@ -192,6 +224,11 @@ export interface MixQA {
   eq_match_strength?: number;
   vocal_suppress_bed?: boolean;
   dynamic_ducking?: boolean;
+  preserve_background_stems?: boolean;
+  export_stale?: boolean;
+  bed_source?: "none" | "ai_stems" | "stft_mid_side" | "raw_bed" | string;
+  stem_device_used?: "gpu" | "cpu" | null;
+  stem_warning?: string | null;
 }
 
 export interface Project {
@@ -207,8 +244,11 @@ export interface Project {
   localization_style: string;
   default_speaker_id: string;
   default_tts_model?: string;
+  num_speakers?: number;
+  detected_speakers?: DetectedSpeaker[];
+  speaker_map?: Record<string, SpeakerAssignment>;
   original_duck_volume: number;
-  status: "uploaded" | "processing" | "completed" | "error";
+  status: "uploaded" | "processing" | "awaiting_voices" | "completed" | "error";
   progress_step: string;
   progress_pct: number;
   error_message: string | null;
@@ -219,7 +259,9 @@ export interface Project {
   dub_only_audio_url?: string | null;
   exported_mp4_url: string | null;
   exported_srt_url: string | null;
+  last_srt_mode?: "dub" | "bilingual";
   mix_qa?: MixQA;
+  has_stems?: boolean;
   cs_job_id?: string | null;
   cs_status?: "" | "processing" | "completed" | "error";
   cs_mode?: "audio" | "video";
@@ -267,6 +309,10 @@ export interface HealthInfo {
     tts_baseline: string;
   };
   has_api_key: boolean;
+  stem_device?: "gpu" | "cpu";
+  available_gpu_provider?: string | null;
+  active_stem_device?: "gpu" | "cpu";
+  stem_separator_available?: boolean;
   limits?: {
     max_upload_mb: number;
     max_video_duration_sec: number;
@@ -328,6 +374,10 @@ export interface AppSettings {
   sarvam_llm_timeout_sec: number;
   tts_max_concurrency: number;
   enable_pro_streaming: boolean;
+  stem_device?: "gpu" | "cpu";
+  available_gpu_provider?: string | null;
+  active_stem_device?: "gpu" | "cpu";
+  stem_separator_available?: boolean;
   max_upload_mb?: number;
   max_video_duration_sec?: number;
   session_ttl_hours?: number;
@@ -366,6 +416,7 @@ export interface SettingsUpdatePayload {
   sarvam_llm_timeout_sec?: number;
   tts_max_concurrency?: number;
   enable_pro_streaming?: boolean;
+  stem_device?: "gpu" | "cpu";
   max_upload_mb?: number;
   max_video_duration_sec?: number;
   session_ttl_hours?: number;

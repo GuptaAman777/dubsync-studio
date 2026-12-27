@@ -75,7 +75,7 @@ export const ml: TranslationDict = {
   "drop.step3Title": "കമ്പെയർ & എക്സ്പോർട്ട്",
   "drop.step3Desc": "PRO vs FLASH ബേസ്‌ലൈൻ ടെസ്റ്റ് ചെയ്യുക, ബാക്ക്ഗ്രൗണ്ട് ഡക്കിംഗ് % സെറ്റ് ചെയ്യുക, MP4, WAV, SRT ഡൗൺലോഡ് ചെയ്യുക.",
   "drop.heroTagline": "ഓരോ ലൈനിലും ഇമോഷനിലും വോയ്സിലും പൂർണ്ണ കൺട്രോളോടെ ഏത് ക്രിയേറ്റർ വീഡിയോയും സ്വാഭാവിക ഇന്ത്യൻ ഭാഷകളിലേക്ക് ഡബ് ചെയ്യുക.",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ക്രിയേറ്റർ വീഡിയോകൾ സ്വാഭാവിക ഇന്ത്യൻ ശബ്ദങ്ങളിൽ ഡബ് ചെയ്യുക",
   "drop.chipFlat": "ഫ്ലാറ്റ് വോയ്സ് →",
   "drop.chipRedo": "മുഴുവൻ ക്ലിപ്പും വീണ്ടും ചെയ്യുക →",

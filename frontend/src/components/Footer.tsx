@@ -19,10 +19,10 @@ export function Footer({ models }: FooterProps) {
   const prism = models?.emotion === "sarvam-prism" ? models?.prism || "sarvam-prism" : null;
   const llm = models?.llm || "sarvam-105b";
   return (
-    <footer className="border-t-2 border-[#2A2D55] bg-[#131438] text-[#A6A9C8]">
+    <footer className="border-t border-white/[0.08] bg-[#121428] text-[#7C80A3]">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-5 py-6 text-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <p className="text-[#F1F1F7]">
+          <p className="text-[#E4E6F2]">
             <strong>DubSync Studio</strong> — {t("footer.poweredBy")}{" "}
             <span className="font-semibold text-[#FFB053]">Sarvam AI</span> (
             <code>{stt}</code>
@@ -47,7 +47,7 @@ export function Footer({ models }: FooterProps) {
               href="https://www.sarvam.ai/year-end-hackathon#tracks"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-[#FBFAFA] underline decoration-[#E96C2F] underline-offset-4 hover:text-[#FFB053]"
+              className="font-semibold text-[#E4E6F2] underline decoration-[#E96C2F] underline-offset-4 hover:text-[#FFB053]"
             >
               Sarvam Year-End Hackathon
             </a>
@@ -60,7 +60,7 @@ export function Footer({ models }: FooterProps) {
             href="https://github.com/GuptaAman777/dubsync-studio"
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-full border border-[#2A2D55] px-3 py-1 font-semibold text-[#FBFAFA] transition hover:border-[#F1F1F7]"
+            className="rounded-full border border-white/[0.09] px-3 py-1 font-semibold text-[#E4E6F2] transition hover:border-white/[0.10]"
           >
             GitHub
           </a>

@@ -50,11 +50,52 @@ MOCK_LOCALIZATIONS: Dict[str, List[str]] = {
         "With one click, emotion-matched dubbing is ready to preview.",
         "Let's jump straight into the live demo and check the results!",
     ],
+    "gu-IN": [
+        "નમસ્તે મિત્રો! આજે આપણે એક અદ્ભુત પ્રોજેક્ટ બનાવવા જઈ રહ્યા છીએ.",
+        "વિચારો, જો તમારો વિડિયો દરેક ભાષામાં એ જ energy સાથે બોલે તો!",
+        "બસ એક click કરો અને real emotion સાથે dubbing તૈયાર થઈ જશે.",
+        "ચાલો હવે આનો live demo જોઈએ અને results check કરીએ!",
+    ],
+    "kn-IN": [
+        "ನಮಸ್ಕಾರ ಸ್ನೇಹಿತರೆ! ಇಂದು ನಾವು ಒಂದು ಅದ್ಭುತವಾದ ವಿಷಯ ಮಾಡಲಿದ್ದೇವೆ.",
+        "ನಿಮ್ಮ ವಿಡಿಯೋ ಪ್ರತಿಯೊಂದು ಭಾಷೆಯಲ್ಲೂ ಅದೇ energy ಯಲ್ಲಿ ಮಾತನಾಡಿದರೆ ಹೇಗಿರುತ್ತದೆ?",
+        "ಒಂದೇ ಒಂದು click ನಲ್ಲಿ real emotion ಇರುವ dubbing ಸಿದ್ಧವಾಗುತ್ತದೆ.",
+        "ಬನ್ನಿ ಈಗ ಇದರ live demo ನೋಡೋಣ ಮತ್ತು results check ಮಾಡೋಣ!",
+    ],
+    "ml-IN": [
+        "നമസ്കാരം കൂട്ടുകാരെ! ഇന്ന് നമ്മൾ ഒരു അടിപൊളി കാര്യമാണ് ചെയ്യാൻ പോകുന്നത്.",
+        "നിങ്ങളുടെ വീഡിയോ എല്ലാ ഭാഷയിലും അതേ energy യോടെ സംസാരിച്ചാൽ എങ്ങനെയുണ്ടാകും?",
+        "ഒരു click ചെയ്താൽ real emotion ഉള്ള dubbing ഉടൻ തയ്യാറാകും.",
+        "വരൂ, നമുക്ക് ഇപ്പോൾ ഇതിന്റെ live demo കണ്ട് results check ചെയ്യാം!",
+    ],
+    "pa-IN": [
+        "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ ਦੋਸਤੋ! ਅੱਜ ਅਸੀਂ ਇੱਕ ਕਮਾਲ ਦੀ ਚੀਜ਼ ਬਣਾਉਣ ਜਾ ਰਹੇ ਹਾਂ।",
+        "ਜ਼ਰਾ ਸੋਚੋ, ਜੇ ਤੁਹਾਡਾ ਵੀਡੀਓ ਹਰ ਭਾਸ਼ਾ ਵਿੱਚ ਉਸੇ energy ਨਾਲ ਬੋਲੇ!",
+        "ਬੱਸ ਇੱਕ click ਕਰੋ ਤੇ real emotion ਨਾਲ dubbing ਤਿਆਰ ਹੋ ਜਾਵੇਗੀ।",
+        "ਚਲੋ ਹੁਣ ਇਸ ਦਾ live demo ਦੇਖੀਏ ਤੇ results check ਕਰੀਏ!",
+    ],
+    "od-IN": [
+        "ନମସ୍କାର ବନ୍ଧୁମାନେ! ଆଜି ଆମେ ଏକ ବଢ଼ିଆ ଜିନିଷ ତିଆରି କରିବାକୁ ଯାଉଛୁ।",
+        "ଭାବନ୍ତୁ ତ, ଆପଣଙ୍କ ଭିଡିଓ ପ୍ରତ୍ୟେକ ଭାଷାରେ ସମାନ energy ରେ କହିଲେ କେମିତି ହେବ?",
+        "ମାତ୍ର ଗୋଟିଏ click ରେ real emotion ସହିତ dubbing ପ୍ରସ୍ତୁତ ହୋଇଯିବ।",
+        "ଚାଲନ୍ତୁ ଏବେ ଏହାର live demo ଦେଖିବା ଓ results check କରିବା!",
+    ],
 }
 
 
-def mock_transcribe_words(duration_ms: int, language_code: str = "en-IN") -> Dict[str, Any]:
-    """Generate realistic timestamped mock transcript for any video duration."""
+def mock_transcribe_words(
+    duration_ms: int,
+    language_code: str = "en-IN",
+    *,
+    with_diarization: bool = False,
+    num_speakers: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Generate realistic timestamped mock transcript for any video duration.
+
+    When `with_diarization=True` and `num_speakers > 1`, emits deterministic alternating
+    `speaker_0`..`speaker_{N-1}` entries inside `diarized_transcript.entries` plus
+    per-word `source_speaker_label` so multi-speaker flows can be tested at 0 credits.
+    """
     sentences = [
         "Hey everyone, welcome back to the studio today!",
         "Imagine your video speaking every Indian language with real emotion.",
@@ -62,32 +103,53 @@ def mock_transcribe_words(duration_ms: int, language_code: str = "en-IN") -> Dic
         "Let us run the demo right now and hear the difference!",
     ]
     total_ms = max(2000, duration_ms)
-    n_segs = max(1, min(len(sentences), max(2, round(total_ms / 4000))))
+    requested_speakers = max(1, min(4, int(num_speakers or 1)))
+    if with_diarization and requested_speakers > 1:
+        n_segs = max(requested_speakers, min(len(sentences), max(2, round(total_ms / 4000))))
+    else:
+        n_segs = max(1, min(len(sentences), max(2, round(total_ms / 4000))))
     chosen = sentences[:n_segs]
     slot_ms = total_ms / n_segs
 
     words: List[Dict[str, Any]] = []
     full_text_parts: List[str] = []
+    diarized_entries: List[Dict[str, Any]] = []
     for i, sent in enumerate(chosen):
         seg_start = (i * slot_ms + 150) / 1000.0
         seg_end = ((i + 1) * slot_ms - 350) / 1000.0
         if seg_end <= seg_start + 0.3:
             seg_end = seg_start + 0.6
+        spk_label = f"speaker_{i % requested_speakers}" if (with_diarization and requested_speakers > 1) else None
         tokens = sent.split()
         w_step = (seg_end - seg_start) / max(1, len(tokens))
         for j, tok in enumerate(tokens):
             ws = seg_start + j * w_step
             we = ws + w_step * 0.9
-            words.append({"text": tok, "start": round(ws, 3), "end": round(we, 3)})
+            w_obj: Dict[str, Any] = {"text": tok, "start": round(ws, 3), "end": round(we, 3)}
+            if spk_label:
+                w_obj["source_speaker_label"] = spk_label
+            words.append(w_obj)
+        if spk_label:
+            diarized_entries.append(
+                {
+                    "transcript": sent,
+                    "start_time_seconds": round(seg_start, 3),
+                    "end_time_seconds": round(seg_end, 3),
+                    "speaker_id": spk_label,
+                }
+            )
         full_text_parts.append(sent)
 
-    return {
-        "request_id": f"mock-stt-{hashlib.md5(str(total_ms).encode()).hexdigest()[:8]}",
+    out: Dict[str, Any] = {
+        "request_id": f"mock-stt-{hashlib.md5(f'{total_ms}:{requested_speakers}:{with_diarization}'.encode()).hexdigest()[:8]}",
         "transcript": " ".join(full_text_parts),
         "language_code": language_code if language_code != "unknown" else "en-IN",
         "language_probability": 0.98,
         "words": words,
     }
+    if diarized_entries:
+        out["diarized_transcript"] = {"entries": diarized_entries}
+    return out
 
 
 def mock_localize_segments(
@@ -118,12 +180,13 @@ def mock_localize_segments(
         if localization_style == "formal_explainer":
             dub_text = dub_text.replace("!", ".")
 
+        seg_spk = str(seg.get("speaker_id") or speaker)
         localized.append(
             {
                 "id": seg["id"],
                 "dub_text": dub_text,
                 "emotion_label": suggested_emotion or "neutral",
-                "speaker_id": speaker,
+                "speaker_id": seg_spk,
                 "pro_params": {
                     "emotion_tag": suggested_emotion,
                     "sound_tags": sound_tags,

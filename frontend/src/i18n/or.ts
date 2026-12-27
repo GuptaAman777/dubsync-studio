@@ -75,7 +75,7 @@ export const or: TranslationDict = {
   "drop.step3Title": "ତୁଳନା ଏବଂ ଏକ୍ସପୋର୍ଟ କରନ୍ତୁ",
   "drop.step3Desc": "PRO ବନାମ FLASH ବେସଲାଇନ୍ ଟେଷ୍ଟ କରନ୍ତୁ, ବ୍ୟାକଗ୍ରାଉଣ୍ଡ ଡକିଂ % ସେଟ୍ କରନ୍ତୁ, ଏବଂ MP4, WAV ଓ SRT ଡାଉନଲୋଡ୍ କରନ୍ତୁ।",
   "drop.heroTagline": "ପ୍ରତିଟି ଲାଇନ୍, ଇମୋସନ୍ ଏବଂ ଭଏସ୍ ଉପରେ ସମ୍ପୂର୍ଣ୍ଣ କଣ୍ଟ୍ରୋଲ୍ ରଖି ଯେକୌଣସି କ୍ରିଏଟର୍ ଭିଡିଓକୁ ସ୍ୱାଭାବିକ ଭାରତୀୟ ଭାଷାରେ ଡବ୍ କରନ୍ତୁ।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "କ୍ରିଏଟର୍ ଭିଡିଓଗୁଡ଼ିକୁ ସ୍ୱାଭାବିକ ଭାରତୀୟ ସ୍ୱରରେ ଡବ୍ କରନ୍ତୁ",
   "drop.chipFlat": "ଫ୍ଲାଟ୍ ଭଏସ୍ →",
   "drop.chipRedo": "ପୂରା କ୍ଲିପ୍ ପୁଣି କରନ୍ତୁ →",

@@ -163,6 +163,17 @@ class AutoDubRequest(BaseModel):
     default_speaker_id: Optional[str] = None
     default_tts_model: Optional[str] = None
     source_language: Optional[str] = None
+    num_speakers: int = Field(default=1, ge=1, le=4)
+    preserve_background_stems: Optional[bool] = None
+
+
+class SpeakerVoiceAssignment(BaseModel):
+    speaker_id: str = Field(..., min_length=1, max_length=128)
+    tts_model: str = Field(..., min_length=1, max_length=64)
+
+
+class AssignSpeakersRequest(BaseModel):
+    speaker_map: Dict[str, SpeakerVoiceAssignment]
 
 
 class FromUrlRequest(BaseModel):
@@ -194,11 +205,12 @@ class RedubRequest(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    original_duck_volume: float = Field(default=0.0, ge=0.0, le=0.5)
+    original_duck_volume: Optional[float] = Field(default=None, ge=0.0, le=0.5)
     srt_mode: Literal["dub", "bilingual"] = "dub"
     eq_match_strength: float = Field(default=0.0, ge=0.0, le=1.0)
     vocal_suppress_bed: bool = False
     dynamic_ducking: bool = False
+    preserve_background_stems: Optional[bool] = None
     advanced_filters: bool = False
     skip_video_mux: bool = False
 

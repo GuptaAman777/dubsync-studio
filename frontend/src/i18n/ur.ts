@@ -75,7 +75,7 @@ export const ur: TranslationDict = {
   "drop.step3Title": "کمپیئر اور ایکسپورٹ کریں",
   "drop.step3Desc": "PRO بمقابلہ FLASH بیس لائن ٹیسٹ کریں، بیک گراؤنڈ ڈکنگ % سیٹ کریں، اور MP4، WAV اور SRT ڈاؤنلوڈ کریں۔",
   "drop.heroTagline": "ہر لائن، ایموشن اور آواز پر پورے کنٹرول کے ساتھ کسی بھی کریئیٹر ویڈیو کو قدرتی ہندوستانی زبانوں میں ڈب کریں۔",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "کریئیٹر ویڈیوز کو قدرتی ہندوستانی آوازوں میں ڈب کریں",
   "drop.chipFlat": "فلیٹ آواز →",
   "drop.chipRedo": "پورا کلپ دوبارہ کریں →",

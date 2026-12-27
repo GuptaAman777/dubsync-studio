@@ -7,7 +7,9 @@ import ipaddress
 import logging
 import re
 import socket
+import threading
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 from urllib.parse import urlsplit
@@ -77,7 +79,7 @@ def validate_public_http_url(raw_url: str, *, resolve_dns: bool = True) -> str:
         literal_ip = None
 
     if literal_ip is not None:
-        if not _is_public_ip(literal_ip):
+        if not _approved_unicast(literal_ip):
             raise UrlImportError("Private, loopback, or reserved IP addresses are blocked.")
         return url
 
@@ -98,7 +100,7 @@ def validate_public_http_url(raw_url: str, *, resolve_dns: bool = True) -> str:
                 resolved_ip = ipaddress.ip_address(ip_str)
             except ValueError as exc:
                 raise UrlImportError(f"Invalid resolved address for '{hostname}'.") from exc
-            if not _is_public_ip(resolved_ip):
+            if not _approved_unicast(resolved_ip):
                 raise UrlImportError(
                     "URL resolves to a private, loopback, or reserved IP address and was blocked."
                 )
@@ -132,9 +134,10 @@ def _find_downloaded_file(output_dir: Path, file_stem: str) -> Optional[Path]:
 
 
 def _extract_stream_urls(info: Dict[str, Any]) -> Iterable[str]:
-    direct = info.get("url")
-    if isinstance(direct, str) and direct.startswith(("http://", "https://")):
-        yield direct
+    for top_key in ("url", "manifest_url"):
+        direct = info.get(top_key)
+        if isinstance(direct, str) and direct.startswith(("http://", "https://")):
+            yield direct
     for key in ("requested_formats", "formats"):
         entries = info.get(key)
         if not isinstance(entries, list):
@@ -145,11 +148,263 @@ def _extract_stream_urls(info: Dict[str, Any]) -> Iterable[str]:
         for item in entries:
             if not isinstance(item, dict):
                 continue
-            u = item.get("url")
-            if isinstance(u, str) and u.startswith(("http://", "https://")):
-                yield u
+            for field in ("url", "manifest_url", "fragment_base_url"):
+                u = item.get(field)
+                if isinstance(u, str) and u.startswith(("http://", "https://")):
+                    yield u
+            frags = item.get("fragments")
+            if isinstance(frags, list):
+                for frag in frags:
+                    if isinstance(frag, dict):
+                        fu = frag.get("url")
+                        if isinstance(fu, str) and fu.startswith(("http://", "https://")):
+                            yield fu
         if key == "requested_formats" and entries:
             break
+
+
+def _approved_unicast(ip: Any) -> bool:
+    """Additional restrictions on top of _is_public_ip (blocks NAT64, 6to4, Teredo, scoped/mapped)."""
+    if (
+        not _is_public_ip(ip)
+        or not ip.is_global
+        or ip.is_multicast
+        or ip.is_unspecified
+        or ip.is_link_local
+        or ip.is_loopback
+        or ip.is_reserved
+        or ip.is_private
+    ):
+        return False
+    if ip.version == 6:
+        if ip.scope_id or ip.ipv4_mapped or ip.is_site_local:
+            return False
+        if any(
+            ip in ipaddress.ip_network(prefix)
+            for prefix in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32")
+        ):
+            return False
+    return True
+
+
+def _direct_metadata_options() -> Dict[str, Any]:
+    """Use only with extract_info(..., download=False) on a dedicated instance."""
+    return {
+        "proxy": "",
+        "nocheckcertificate": False,
+        "enable_file_urls": False,
+        "noplaylist": True,
+        "socket_timeout": 10,
+        "retries": 1,
+        "extractor_retries": 1,
+        "skip_download": True,
+        "postprocessors": [],
+        "fixup": "never",
+        "external_downloader": {
+            "default": "native",
+            "http": "native",
+            "dash": "native",
+            "m3u8": "native",
+        },
+        "format": "best[protocol=https][vcodec!=none][acodec!=none]",
+    }
+
+
+def _require_direct_media(info: Dict[str, Any]) -> str:
+    """Return one validated direct HTTPS URL only (rejects playlists, manifests, fragments, live/DRM)."""
+    if (
+        info.get("_type", "video") != "video"
+        or info.get("protocol") != "https"
+        or info.get("is_live")
+        or info.get("has_drm")
+        or info.get("acodec") in (None, "none")
+        or info.get("vcodec") in (None, "none")
+        or any(
+            info.get(k)
+            for k in ("entries", "manifest_url", "fragments", "fragment_base_url", "requested_formats")
+        )
+    ):
+        raise UrlImportError("Only single, direct HTTPS media is supported.")
+    url = info.get("url")
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise UrlImportError("Missing direct HTTPS media.")
+    validate_public_http_url(url, resolve_dns=True)
+    return url
+
+
+def _install_safe_ydl_handlers(ydl: Any, cancel_event: Optional[threading.Event] = None) -> None:
+    """
+    Replace yt-dlp's request handlers with DNS-pinned, redirect-validated HTTP(S)
+    handlers so DNS rebinding and 3xx redirects to private/loopback/metadata IPs
+    are blocked at connect time (and drop Websockets/FTP/File/SOCKS bypasses).
+    """
+    import http.client as _http_client
+    from yt_dlp.networking._urllib import (  # type: ignore[import-untyped]
+        HTTPDefaultErrorHandler,
+        HTTPErrorProcessor,
+        HTTPHandler as _YdlHTTPHandler,
+        HTTPCookieProcessor,
+        ProxyHandler,
+        RedirectHandler as _YdlRedirectHandler,
+        UnknownHandler,
+        UrllibRH,
+    )
+
+    def _safe_create_connection(
+        address: tuple[str, int],
+        timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,
+        source_address: Any = None,
+    ) -> socket.socket:
+        if cancel_event is not None and cancel_event.is_set():
+            raise UrlImportError("URL video import cancelled.", status_code=499)
+        host, port = address
+        if not isinstance(host, str) or host != host.strip() or "%" in host or host.endswith(".."):
+            raise UrlImportError("Invalid or scoped hostname.")
+        clean_host = host.lower().removesuffix(".")
+        try:
+            clean_host = clean_host.encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise UrlImportError("Invalid hostname.") from exc
+        if (
+            not clean_host
+            or clean_host.endswith(".")
+            or int(port) not in (80, 443)
+            or (":" not in clean_host and "." not in clean_host)
+        ):
+            raise UrlImportError("Unsupported hostname or port.")
+        if (
+            clean_host in _BLOCKED_HOSTNAMES
+            or clean_host.endswith(".localhost")
+            or clean_host.endswith(".local")
+            or clean_host.endswith(".internal")
+        ):
+            raise UrlImportError("Local or internal URLs are blocked for security.")
+        ip_addrs = socket.getaddrinfo(clean_host, port, 0, socket.SOCK_STREAM)
+        if not ip_addrs:
+            raise OSError("getaddrinfo returns an empty list")
+        # Validate EVERY resolved address BEFORE attempting any TCP connect (zero TOCTOU)
+        for info in ip_addrs:
+            sockaddr = info[4]
+            if not sockaddr or "%" in sockaddr[0] or (len(sockaddr) > 3 and sockaddr[3]):
+                raise UrlImportError("Invalid or scoped address.")
+            resolved_ip = ipaddress.ip_address(sockaddr[0])
+            if not _approved_unicast(resolved_ip):
+                raise UrlImportError(
+                    "URL resolves to a private, loopback, or reserved IP address and was blocked."
+                )
+        if source_address is not None:
+            af = socket.AF_INET if ":" not in source_address[0] else socket.AF_INET6
+            ip_addrs = [addr for addr in ip_addrs if addr[0] == af]
+            if not ip_addrs:
+                raise OSError("No matching address family for source_address")
+        err: Optional[OSError] = None
+        for af, socktype, proto, _, sa in ip_addrs:
+            if cancel_event is not None and cancel_event.is_set():
+                raise UrlImportError("URL video import cancelled.", status_code=499)
+            sock: Optional[socket.socket] = None
+            try:
+                sock = socket.socket(af, socktype, proto)
+                if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(sa)
+                if cancel_event is not None and cancel_event.is_set():
+                    sock.close()
+                    raise UrlImportError("URL video import cancelled.", status_code=499)
+                return sock
+            except OSError as exc:
+                err = exc
+                if sock is not None:
+                    sock.close()
+        if err is not None:
+            raise err
+        raise OSError("Failed to connect to resolved public address")
+
+    class _SafeHTTPHandler(_YdlHTTPHandler):
+        def _create_conn(self, http_class: Any, *args: Any, **kwargs: Any) -> Any:
+            hc = http_class(*args, **kwargs)
+            hc._create_connection = _safe_create_connection
+            if self._source_address is not None:
+                hc.source_address = (self._source_address, 0)
+            return hc
+
+        def http_open(self, req: Any) -> Any:
+            req.headers.pop("Ytdl-socks-proxy", None)
+            return self.do_open(
+                lambda *a, **kw: self._create_conn(_http_client.HTTPConnection, *a, **kw),
+                req,
+            )
+
+        def https_open(self, req: Any) -> Any:
+            req.headers.pop("Ytdl-socks-proxy", None)
+            return self.do_open(
+                lambda *a, **kw: self._create_conn(_http_client.HTTPSConnection, *a, **kw),
+                req,
+                context=self._context,
+            )
+
+    class _SafeRedirectHandler(_YdlRedirectHandler):
+        def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+            if cancel_event is not None and cancel_event.is_set():
+                raise UrlImportError("URL video import cancelled.", status_code=499)
+            validate_public_http_url(newurl, resolve_dns=True)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    class _SafeUrllibRH(UrllibRH):
+        def _create_instance(self, proxies: Any, cookiejar: Any, legacy_ssl_support: Any = None) -> Any:
+            opener = urllib.request.OpenerDirector()
+            handlers = [
+                ProxyHandler({}),
+                _SafeHTTPHandler(
+                    debuglevel=int(bool(self.verbose)),
+                    context=self._make_sslcontext(legacy_ssl_support=legacy_ssl_support),
+                    source_address=self.source_address,
+                ),
+                HTTPCookieProcessor(cookiejar),
+                UnknownHandler(),
+                HTTPDefaultErrorHandler(),
+                HTTPErrorProcessor(),
+                _SafeRedirectHandler(),
+            ]
+            for handler in handlers:
+                opener.add_handler(handler)
+            opener.addheaders = []
+            return opener
+
+    director = getattr(ydl, "_request_director", None)
+    if director is None or not isinstance(getattr(director, "handlers", None), dict):
+        raise UrlImportError("Could not install SSRF protections on yt-dlp request director.", status_code=500)
+    orig = director.handlers.get("Urllib")
+    if orig is None:
+        raise UrlImportError("yt-dlp Urllib handler unavailable for SSRF pinning.", status_code=500)
+    if not orig.verify:
+        raise UrlImportError("TLS verification required.", status_code=500)
+    safe_rh = _SafeUrllibRH(
+        logger=orig._logger,
+        headers=orig.headers,
+        cookiejar=orig.cookiejar,
+        proxies={},
+        timeout=orig.timeout,
+        source_address=orig.source_address,
+        verbose=orig.verbose,
+        prefer_system_certs=orig.prefer_system_certs,
+        client_cert=orig._client_cert,
+        verify=orig.verify,
+        legacy_ssl_support=orig.legacy_ssl_support,
+        enable_file_urls=False,
+    )
+    # Fail closed if this dedicated instance contains any other transport (Requests, Websockets, etc.)
+    old_handlers = tuple(director.handlers.values())
+    director.handlers.clear()
+    director.handlers["Urllib"] = safe_rh
+    if tuple(director.handlers) != ("Urllib",) or director.handlers["Urllib"] is not safe_rh:
+        raise UrlImportError("Unexpected URL transport.", status_code=500)
+    for handler in old_handlers:
+        try:
+            handler.close()
+        except Exception:
+            pass
 
 
 def _clean_title(raw_title: Any, fallback: str = "Imported Video") -> str:
@@ -167,6 +422,8 @@ def _download_sync(
     max_upload_mb: int = 0,
     max_duration_sec: int = 0,
     on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
+    restrict_ffmpeg_protocols: Optional[bool] = None,
 ) -> Dict[str, Any]:
     try:
         import yt_dlp  # type: ignore[import-untyped]
@@ -205,6 +462,8 @@ def _download_sync(
         return (72.0, 88.0)
 
     def _size_guard_hook(status: Dict[str, Any]) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise UrlImportError("URL video import cancelled.", status_code=499)
         downloaded = int(status.get("downloaded_bytes") or 0)
         total = int(status.get("total_bytes") or status.get("total_bytes_estimate") or 0)
         if max_bytes > 0 and (downloaded > max_bytes or (total > 0 and total > int(max_bytes * 1.1))):
@@ -275,6 +534,8 @@ def _download_sync(
             )
 
     def _postproc_hook(status: Dict[str, Any]) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise UrlImportError("URL video import cancelled.", status_code=499)
         st = str(status.get("status") or "")
         pp = str(status.get("postprocessor") or "")
         if st == "started":
@@ -310,9 +571,23 @@ def _download_sync(
     if max_bytes > 0:
         ydl_opts["max_filesize"] = max_bytes
 
+    if restrict_ffmpeg_protocols is None:
+        from backend.config import get_settings
+
+        restrict_ffmpeg_protocols = bool(get_settings().public_demo_mode)
+
+    if restrict_ffmpeg_protocols:
+        # Keep HLS inside yt-dlp's SSRF-pinned Python handler and forbid FFmpeg from opening
+        # outbound network sockets (prevents nested m3u8/mpd sub-playlist SSRF bypass).
+        safe_ff_args = ["-protocol_whitelist", "file,pipe,crypto"]
+        ydl_opts["hls_prefer_native"] = True
+        ydl_opts["external_downloader_args"] = {"ffmpeg": safe_ff_args}
+        ydl_opts["postprocessor_args"] = {"ffmpeg": safe_ff_args}
+
     try:
         _emit({"phase": "metadata", "label": "Fetching video metadata...", "pct": 8})
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            _install_safe_ydl_handlers(ydl, cancel_event=cancel_event)
             info = ydl.extract_info(safe_url, download=False)
             if not isinstance(info, dict):
                 raise UrlImportError("Could not read video metadata from that URL.")
@@ -428,6 +703,8 @@ async def download_video_from_url(
     max_duration_sec: int = 0,
     timeout_sec: float = DEFAULT_URL_TIMEOUT_SEC,
     on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
+    restrict_ffmpeg_protocols: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Async wrapper around SSRF-validated yt-dlp download with a hard timeout."""
     if on_progress is not None:
@@ -446,10 +723,19 @@ async def download_video_from_url(
                 max_upload_mb=max_upload_mb,
                 max_duration_sec=max_duration_sec,
                 on_progress=on_progress,
+                cancel_event=cancel_event,
+                restrict_ffmpeg_protocols=restrict_ffmpeg_protocols,
             ),
             timeout=timeout_sec,
         )
+    except asyncio.CancelledError:
+        if cancel_event is not None:
+            cancel_event.set()
+        _cleanup_stem_files(output_dir, file_stem)
+        raise
     except asyncio.TimeoutError as exc:
+        if cancel_event is not None:
+            cancel_event.set()
         _cleanup_stem_files(output_dir, file_stem)
         raise UrlImportError(
             f"URL video download timed out after {int(timeout_sec)}s.",

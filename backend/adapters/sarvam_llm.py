@@ -18,10 +18,11 @@ from backend.config import (
     PRO_SOUND_TAGS,
     Settings,
     get_settings,
+    get_speaker_gender,
     sanitize_secret,
     supports_emotion_tags,
 )
-from backend.core.cache import RequestCache, compute_cache_key
+from backend.core.cache import LiveBudgetExceededError, RequestCache, compute_cache_key
 
 logger = logging.getLogger("dubsync.llm")
 
@@ -322,8 +323,19 @@ class SarvamLLMAdapter:
                 "source_text": s["source_text"],
                 "prosody_hint": s.get("prosody") or {},
             }
+            if s.get("source_speaker_label"):
+                row_obj["source_speaker_label"] = str(s["source_speaker_label"])
+            if s.get("speaker_id"):
+                row_obj["speaker_id"] = str(s["speaker_id"])
+            sp_gender = get_speaker_gender(str(s.get("speaker_id") or default_speaker_id))
+            if sp_gender:
+                row_obj["speaker_gender"] = sp_gender
             if src_wps >= 3.2:
                 row_obj["fast_narrator"] = True
+            # Prevent over-shortening long, continuously spoken lines into 2–3s of dead trailing air.
+            if dur_sec >= 2.5 and src_words >= max(3, int(round(max_words * 0.85))):
+                row_obj["min_words"] = max(2, int(round(max_words * 0.85)))
+                row_obj["min_chars"] = max(12, int(round(max_chars * 0.88)))
             orig_id = str(s.get("_orig_id") or s.get("id") or "")
             draft = (translated_drafts or {}).get(orig_id) or (translated_drafts or {}).get(f"seg_{idx:03d}")
             if draft:
@@ -343,7 +355,8 @@ class SarvamLLMAdapter:
                 f"1. MANDATORY TRANSLATION: TRANSLATE every segment's `source_text` into natural spoken {lang_name} ({target_language}). "
                 "NEVER leave full source sentences untranslated.\n"
                 f"2. SCRIPT RULE: Write {lang_name} words in {lang_name}'s NATIVE script (do NOT romanize {lang_name} words). "
-                "Keep only short tech/brand acronyms or numbers (e.g., RTX 5090, GPU, CPU, RAM) natural for spoken delivery.\n"
+                "Keep only short tech/brand acronyms or numbers (e.g., RTX 5090, GPU, CPU, RAM) natural for spoken delivery. "
+                "Write emails/URLs in spoken form (e.g., `at` / `dot` or native equivalents) instead of raw `user@domain.com`, so TTS never spells them letter-by-letter.\n"
             )
 
         use_tags = supports_emotion_tags(tts_model)
@@ -379,6 +392,18 @@ class SarvamLLMAdapter:
             else f"0. FULL-SCRIPT FLOW: Read `full_source_script` first so every segment reads accurately and flows naturally into the next line in spoken {lang_name}.\n"
         )
         full_source_script = " ".join(str(s.get("source_text") or "").strip() for s in segments).strip()
+        has_multi_speakers = len({str(s.get("source_speaker_label") or "") for s in segments if s.get("source_speaker_label")}) > 1
+        speaker_rule = (
+            "10. MULTI-SPEAKER DIALOGUE & GENDER: Each segment includes `source_speaker_label`, its assigned `speaker_id`, "
+            "and (when known) `speaker_gender` (`Male` / `Female`). ALWAYS match first-person Indic verb/adjective gender "
+            "(e.g., Hindi `बताऊँगा` for Male vs `बताऊँगी` for Female) to that segment's `speaker_gender`, even if `translated_draft` disagrees, "
+            "and echo back that segment's exact assigned `speaker_id`.\n"
+            if has_multi_speakers
+            else (
+                "10. Use speaker_id `{}` and match first-person Indic verb/adjective gender to `speaker_gender` "
+                "(when provided in the segment JSON, even if `translated_draft` disagrees).\n"
+            ).format(default_speaker_id)
+        )
         system_prompt = (
             f"You are DubSync Studio's translation, localization, and voice-direction engine for Sarvam {tts_model} TTS.\n"
             f"Source language: {src_name}.\n"
@@ -388,12 +413,13 @@ class SarvamLLMAdapter:
             f"{draft_rule}"
             f"{script_rules}"
             "3. STRICT TIMING BUDGET (CRITICAL): Every `dub_text` MUST fit inside `duration_ms` — stay at or BELOW `max_words` words AND `max_chars` characters (and ALWAYS < 450 characters). "
-            "Do NOT copy a verbose `translated_draft` word-for-word when it exceeds `max_chars`; condense filler phrases, redundant words, and wordy grammar while preserving the exact core facts, names, and numbers in natural spoken dubbing. "
-            "When `fast_narrator` is true, rewrite ruthlessly punchy and tight so the voice never lags behind the video.\n"
+            "Do NOT copy a verbose `translated_draft` word-for-word when it exceeds `max_chars`; condense filler phrases and wordy grammar while preserving the exact core facts, names, and numbers in natural spoken dubbing. "
+            "When `min_words` / `min_chars` are provided, stay AT OR ABOVE them too (aim near 90–100% of `max_chars`) — never over-shorten a line or drop clauses so badly that 2–3 seconds of dead silence are left at the end. "
+            "When `fast_narrator` is true, tighten ONLY enough to stay under `max_words`/`max_chars` without gutting natural spoken phrasing from `translated_draft`.\n"
             f"{tag_rules}"
             "8. Allowed numeric ranges in `pro_params`: `pace` [0.5, 2.0], `pitch` [-0.5, 0.5], `loudness` [0.1, 2.5].\n"
             "9. Never invent other tags (no SSML, no [YAWN], no (whispering)).\n"
-            f"10. Use speaker_id `{default_speaker_id}`.\n"
+            f"{speaker_rule}"
             "Return STRICT VALID RFC 8259 JSON ONLY (escape any double quote inside strings as \\\", never omit commas between fields/objects) with schema:\n"
             '{"segments": [{"id": "seg_000", "dub_text": "...", "emotion_label": "...", '
             f'"speaker_id": "{default_speaker_id}", '
@@ -441,9 +467,68 @@ class SarvamLLMAdapter:
         translated_drafts: Optional[Dict[str, str]] = None,
         skip_emotion_selection: bool = False,
     ) -> Dict[str, Any]:
-        """Single batched call to Sarvam-105B (/v2/chat/completions) for all video segments."""
+        """Chunked call to Sarvam-105B (/v2/chat/completions) for video segments (30 lines/chunk)."""
         if not segments:
             return {"segments": [], "cache_hit": True, "is_mock": self.settings.dry_run}
+
+        chunk_size = 30
+        if len(segments) > chunk_size:
+            merged_segs: List[Dict[str, Any]] = []
+            all_cache_hit = True
+            any_mock = False
+            last_meta: Dict[str, Any] = {}
+            for start in range(0, len(segments), chunk_size):
+                sub = segments[start : start + chunk_size]
+                sub_ids = {str(s["id"]) for s in sub}
+                sub_drafts = (
+                    {k: v for k, v in translated_drafts.items() if k in sub_ids}
+                    if translated_drafts
+                    else None
+                )
+                part = await self._localize_single_batch(
+                    sub,
+                    target_language=target_language,
+                    localization_style=localization_style,
+                    default_speaker_id=default_speaker_id,
+                    source_language=source_language,
+                    tts_model=tts_model,
+                    translated_drafts=sub_drafts,
+                    skip_emotion_selection=skip_emotion_selection,
+                )
+                merged_segs.extend(part.get("segments") or [])
+                all_cache_hit = all_cache_hit and bool(part.get("cache_hit"))
+                any_mock = any_mock or bool(part.get("is_mock"))
+                last_meta = {k: v for k, v in part.items() if k not in ("segments", "cache_hit", "is_mock")}
+            return {
+                **last_meta,
+                "segments": merged_segs,
+                "cache_hit": all_cache_hit,
+                "is_mock": any_mock,
+            }
+
+        return await self._localize_single_batch(
+            segments,
+            target_language=target_language,
+            localization_style=localization_style,
+            default_speaker_id=default_speaker_id,
+            source_language=source_language,
+            tts_model=tts_model,
+            translated_drafts=translated_drafts,
+            skip_emotion_selection=skip_emotion_selection,
+        )
+
+    async def _localize_single_batch(
+        self,
+        segments: List[Dict[str, Any]],
+        target_language: str,
+        localization_style: str,
+        default_speaker_id: str,
+        source_language: str = "unknown",
+        tts_model: str = "bulbul:v4-pro",
+        translated_drafts: Optional[Dict[str, str]] = None,
+        skip_emotion_selection: bool = False,
+    ) -> Dict[str, Any]:
+        """Single batched call to Sarvam-105B (/v2/chat/completions) for <= 30 segments."""
 
         endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}/v2/chat/completions"
         model = self.settings.sarvam_llm_model
@@ -625,7 +710,7 @@ class SarvamLLMAdapter:
                     "id": f"seg_{idx:03d}",
                     "dub_text": strip_pro_tags(str(draft)),
                     "emotion_label": "neutral",
-                    "speaker_id": default_speaker_id,
+                    "speaker_id": str(s.get("speaker_id") or default_speaker_id),
                     "pro_params": _sanitize_pro_params({}),
                 }
             )
@@ -647,6 +732,7 @@ class SarvamLLMAdapter:
         items: List[Dict[str, Any]],
         *,
         target_language: str,
+        source_language: str = "unknown",
         localization_style: str = "natural_hindi",
         tts_model: str = "bulbul:v4-pro",
     ) -> Dict[str, Any]:
@@ -660,12 +746,9 @@ class SarvamLLMAdapter:
         endpoint = f"{self.settings.sarvam_base_url.rstrip('/')}/v2/chat/completions"
 
         ord_items = []
-        ord_to_orig: Dict[str, tuple[str, str]] = {}
         for idx, it in enumerate(items):
             oid = f"seg_{idx:03d}"
-            orig_id = str(it["id"])
             cur_text = str(it["dub_text"] or "").strip()
-            ord_to_orig[oid] = (orig_id, cur_text)
             ord_items.append(
                 {
                     "id": oid,
@@ -681,6 +764,7 @@ class SarvamLLMAdapter:
                 }
             )
 
+        style_desc = LOCALIZATION_STYLES.get(localization_style, localization_style)
         script_rule = (
             "Write 100% in natural spoken English (Latin A-Z script ONLY, zero Indic characters)."
             if is_english_target
@@ -688,6 +772,7 @@ class SarvamLLMAdapter:
         )
         system_prompt = (
             f"You are DubSync Studio's dubbing-length editor for {lang_name} ({tts_model}).\n"
+            f"Localization style: {style_desc}.\n"
             "Every line below was ALREADY voiced by TTS and ran TOO LONG for its video slot (`measured_ms` > `target_slot_ms`).\n"
             "STRICT RULES:\n"
             f"1. {script_rule}\n"
@@ -710,27 +795,58 @@ class SarvamLLMAdapter:
             req_payload["reasoning_effort"] = "none"
         cache_key = compute_cache_key("llm_tighten", model, endpoint, req_payload)
 
+        import re
+        import unicodedata
+        from collections import Counter
+
+        ord_to_meta = {f"seg_{i:03d}": item for i, item in enumerate(items)}
+        if len({str(it["id"]) for it in items}) != len(items):
+            raise ValueError("duplicate source ids")
+
+        def anchors(text: str) -> tuple[Counter[str], Counter[str]]:
+            norm = unicodedata.normalize("NFC", text).casefold()
+            nums = Counter(re.findall(r"\d+(?:[.,:/-]\d+)*%?", norm))
+            negs = Counter(
+                w.strip(".,?!।॥")
+                for w in norm.split()
+                if w.strip(".,?!।॥") in {"no", "not", "never", "नहीं", "मत", "नही", "ना"}
+            )
+            return nums, negs
+
         def _extract_tightened(parsed_body: Dict[str, Any]) -> Dict[str, str]:
-            out_map: Dict[str, str] = {}
-            raw_list = parsed_body.get("segments") or []
-            if not isinstance(raw_list, list):
-                return out_map
-            for idx_r, row in enumerate(raw_list):
-                if not isinstance(row, dict):
+            rows = parsed_body.get("segments") if isinstance(parsed_body, dict) else None
+            if not isinstance(rows, list):
+                return {}
+            valid_rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)]
+            counts = Counter(r["id"] for r in valid_rows)
+            accepted: Dict[str, str] = {}
+            for row in valid_rows:
+                oid, raw = row["id"], row.get("dub_text")
+                if counts[oid] != 1 or oid not in ord_to_meta or not isinstance(raw, str):
                     continue
-                oid = str(row.get("id") or f"seg_{idx_r:03d}")
-                meta = ord_to_orig.get(oid)
-                if not meta:
+                meta = ord_to_meta[oid]
+                old = str(meta["dub_text"] or "").strip()
+                src = str(meta.get("source_text") or "")
+                cand = unicodedata.normalize("NFC", raw.strip())
+                if (
+                    strip_pro_tags(cand).strip() != cand
+                    or re.search(r"[<>\[\]\r\n]", cand)
+                    or not any(ch.isalpha() for ch in cand)
+                    or not max(2, int(0.25 * len(old))) <= len(cand) < len(old)
+                    or len(cand) > int(meta["target_max_chars"])
+                    or len(cand.split()) > int(meta["target_max_words"])
+                    or anchors(old) != anchors(cand)
+                    or _looks_untranslated(src, cand, source_language, target_language)
+                ):
                     continue
-                orig_id, orig_text = meta
-                cand = strip_pro_tags(str(row.get("dub_text") or "")).strip()
-                # Accept ONLY non-empty rewrites that are genuinely shorter than the overflowing line
-                if cand and len(cand) < len(orig_text):
-                    out_map[orig_id] = cand
-            return out_map
+                protected = meta.get("protected_terms") or ()
+                if not all(str(term).casefold() in cand.casefold() for term in protected):
+                    continue
+                accepted[str(meta["id"])] = cand
+            return accepted
 
         cached = await self.cache.get(cache_key)
-        if cached is not None:
+        if cached is not None and (self.settings.dry_run or not cached.is_mock):
             await self.cache.record_ledger(
                 product="llm", model=model, cache_hit=True, is_mock=cached.is_mock
             )
@@ -752,7 +868,7 @@ class SarvamLLMAdapter:
             mock_body = {"segments": mock_segs}
             await self.cache.put(
                 cache_key=cache_key,
-                product="llm",
+                product="llm_tighten",
                 model=model,
                 endpoint=endpoint,
                 request_json=req_payload,
@@ -774,16 +890,18 @@ class SarvamLLMAdapter:
 
         try:
             raw, parsed = await self._call_llm_json(endpoint, req_payload, model)
+        except LiveBudgetExceededError:
+            raise
         except (json.JSONDecodeError, ValueError, RuntimeError) as exc:
             logger.warning("AI overflow tighten pass failed cleanly (%s); keeping original text.", exc)
             return {"tightened_by_id": {}, "cache_hit": False, "is_mock": False}
 
         body = raw.json()
-        stored = {"segments": parsed.get("segments") or []}
+        stored = {"segments": (parsed.get("segments") or []) if isinstance(parsed, dict) else []}
         req_id = (raw.headers or {}).get("x-request-id") or body.get("id")
         await self.cache.put(
             cache_key=cache_key,
-            product="llm",
+            product="llm_tighten",
             model=model,
             endpoint=endpoint,
             request_json=req_payload,

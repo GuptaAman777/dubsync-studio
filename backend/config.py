@@ -465,6 +465,17 @@ class Settings(BaseSettings):
     sarvam_prism_timeout_sec: float = Field(default=30.0, alias="SARVAM_PRISM_TIMEOUT_SEC")
     tts_max_concurrency: int = Field(default=3, alias="TTS_MAX_CONCURRENCY")
     enable_pro_streaming: bool = Field(default=False, alias="ENABLE_PRO_STREAMING")
+    # Local AI stem separation compute preference ("gpu" | "cpu"; empty = auto-detect)
+    stem_device: str = Field(default="", alias="STEM_DEVICE")
+
+    @property
+    def effective_stem_device(self) -> str:
+        from backend.core.stem_separator import default_stem_device
+
+        raw = (self.stem_device or "").strip().lower()
+        if raw in ("gpu", "cpu"):
+            return raw
+        return default_stem_device()
 
     # Upload & ephemeral-disk safety caps (Railway PUBLIC_DEMO_MODE only by default; 0 = unlimited locally)
     max_upload_mb: int = Field(default=0, alias="MAX_UPLOAD_MB")

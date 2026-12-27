@@ -9,6 +9,8 @@ import mimetypes
 import os
 import re
 import shutil
+import tempfile
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -58,7 +60,7 @@ from backend.core.cleanup import (
 )
 from backend.core.job_runner import JobRunner, new_project_id
 from backend.core.media_engine import MediaEngineError, probe_video, trim_video_lossless
-from backend.core.url_import import UrlImportError, download_video_from_url
+from backend.core.url_import import UrlImportError, _cleanup_stem_files, download_video_from_url
 from backend.core.security import (
     attach_session_cookie,
     decrypt_secret,
@@ -71,8 +73,15 @@ from backend.core.security import (
     upsert_user_session,
     verify_admin_cap_password,
 )
+from backend.core.stem_separator import (
+    detect_gpu_provider,
+    is_stem_separator_available,
+    release_separator,
+    resolve_active_stem_device,
+)
 from backend.db.database import init_db, open_db
 from backend.db.models import (
+    AssignSpeakersRequest,
     AutoDubRequest,
     BugTicketRequest,
     ExportRequest,
@@ -163,7 +172,11 @@ _DEFAULT_CORS_ORIGINS = [
     "http://127.0.0.1:8000",
 ]
 _env_cors = os.environ.get("CORS_ALLOWED_ORIGINS", "").strip()
-_CORS_ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in _env_cors.split(",") if o.strip()] or _DEFAULT_CORS_ORIGINS
+_raw_cors = [o.strip().rstrip("/") for o in _env_cors.split(",") if o.strip()]
+if "*" in _raw_cors:
+    logger.warning("Ignoring wildcard '*' in CORS_ALLOWED_ORIGINS because allow_credentials=True.")
+    _raw_cors = [o for o in _raw_cors if o != "*"]
+_CORS_ALLOWED_ORIGINS = _raw_cors or _DEFAULT_CORS_ORIGINS
 
 app.add_middleware(
     CORSMiddleware,
@@ -171,6 +184,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
+    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "ETag"],
 )
 
 
@@ -224,23 +238,52 @@ async def _get_runner(owner_id: str = "legacy") -> JobRunner:
     return JobRunner(cache, eff)
 
 
-def _range_stream_file(path: Path, request: Request, media_type: Optional[str] = None) -> Response:
-    """Serve video/audio with strict RFC 9110 HTTP 206 / 416 Range support."""
+def _range_stream_file(
+    path: Path,
+    request: Request,
+    media_type: Optional[str] = None,
+    *,
+    immutable: bool = False,
+    cache_control: Optional[str] = None,
+) -> Response:
+    """Serve video/audio with strict RFC 9110 HTTP 206 / 416 Range, ETag, and If-Range support."""
+    from email.utils import formatdate
+
     if not path.exists():
         raise HTTPException(status_code=404, detail="Media file not found")
-    file_size = path.stat().st_size
+    st = path.stat()
+    file_size = st.st_size
+    etag = f'"{st.st_mtime_ns:x}-{file_size:x}"'
+    last_mod = formatdate(st.st_mtime, usegmt=True)
     content_type = media_type or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    if cache_control:
+        cache_headers = {"Cache-Control": cache_control}
+    elif immutable:
+        cache_headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+    else:
+        cache_headers = {"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"}
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "ETag": etag,
+        "Last-Modified": last_mod,
+        **cache_headers,
+    }
     range_header = request.headers.get("range")
+    if_range = request.headers.get("if-range")
+
+    # Never splice a stale byte range against an updated file — return fresh 200 instead.
+    if range_header and if_range and if_range.strip() not in (etag, last_mod):
+        range_header = None
 
     if not range_header or not range_header.strip().lower().startswith("bytes="):
-        return FileResponse(path, media_type=content_type, headers={"Accept-Ranges": "bytes"})
+        return FileResponse(path, media_type=content_type, headers=base_headers)
 
     if file_size == 0:
-        return Response(status_code=416, headers={"Content-Range": "bytes */0", "Accept-Ranges": "bytes"})
+        return Response(status_code=416, headers={**base_headers, "Content-Range": "bytes */0"})
 
     spec = range_header.strip()[6:].split(",")[0].strip()
     if "-" not in spec:
-        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"})
+        return Response(status_code=416, headers={**base_headers, "Content-Range": f"bytes */{file_size}"})
 
     start_str, _, end_str = spec.partition("-")
     start_str, end_str = start_str.strip(), end_str.strip()
@@ -261,10 +304,10 @@ def _range_stream_file(path: Path, request: Request, media_type: Optional[str] =
         else:
             raise ValueError("Empty range bounds")
     except ValueError:
-        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"})
+        return Response(status_code=416, headers={**base_headers, "Content-Range": f"bytes */{file_size}"})
 
     if start < 0 or start >= file_size or end < start:
-        return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"})
+        return Response(status_code=416, headers={**base_headers, "Content-Range": f"bytes */{file_size}"})
     end = min(end, file_size - 1)
     chunk_len = end - start + 1
 
@@ -273,15 +316,15 @@ def _range_stream_file(path: Path, request: Request, media_type: Optional[str] =
             f.seek(start)
             remaining = chunk_len
             while remaining > 0:
-                data = f.read(min(65536, remaining))
+                data = f.read(min(262144, remaining))
                 if not data:
                     break
                 remaining -= len(data)
                 yield data
 
     headers = {
+        **base_headers,
         "Content-Range": f"bytes {start}-{end}/{file_size}",
-        "Accept-Ranges": "bytes",
         "Content-Length": str(chunk_len),
     }
     return StreamingResponse(iter_bytes(), status_code=206, media_type=content_type, headers=headers)
@@ -340,6 +383,7 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
                 "translated_draft_text": s.get("translated_draft_text") or "",
                 "translate_model": s.get("translate_model") or "",
                 "speaker_id": s["speaker_id"],
+                "source_speaker_label": s.get("source_speaker_label"),
                 "tts_model": seg_model,
                 "pro_params": pro_params,
                 "beta_cache_key": s["beta_cache_key"],
@@ -367,7 +411,10 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
         "localization_style": proj["localization_style"],
         "default_speaker_id": proj["default_speaker_id"],
         "default_tts_model": proj.get("default_tts_model") or "bulbul:v4-pro",
-        "original_duck_volume": float(proj["original_duck_volume"] or 0.08),
+        "num_speakers": int(proj.get("num_speakers") or 1),
+        "detected_speakers": (json.loads(proj.get("speaker_map_json") or "{}") or {}).get("detected") or [],
+        "speaker_map": (json.loads(proj.get("speaker_map_json") or "{}") or {}).get("assignments") or {},
+        "original_duck_volume": 0.0 if proj.get("original_duck_volume") is None else float(proj["original_duck_volume"]),
         "status": proj["status"],
         "progress_step": proj["progress_step"],
         "progress_pct": proj["progress_pct"],
@@ -379,7 +426,9 @@ async def _serialize_project(project_id: str, owner_id: str = "legacy") -> Dict[
         "dub_only_audio_url": f"/api/projects/{project_id}/media/dub_only_audio" if proj.get("dubbed_wav_path") else None,
         "exported_mp4_url": f"/api/projects/{project_id}/export/mp4" if proj.get("exported_mp4_path") else None,
         "exported_srt_url": f"/api/projects/{project_id}/export/srt" if proj.get("exported_srt_path") else None,
+        "last_srt_mode": proj.get("last_srt_mode") or "dub",
         "mix_qa": json.loads(proj.get("mix_qa_json") or "{}"),
+        "has_stems": (base.uploads_dir / f"{project_id}_stems" / "background.wav").is_file(),
         "cs_job_id": proj.get("cs_job_id"),
         "cs_status": proj.get("cs_status") or "",
         "cs_mode": proj.get("cs_mode") or "audio",
@@ -420,6 +469,10 @@ async def health(request: Request) -> Dict[str, Any]:
         },
         "ffmpeg": bins,
         "has_api_key": bool(eff.sarvam_api_key and "your_sarvam" not in eff.sarvam_api_key),
+        "stem_device": eff.effective_stem_device,
+        "available_gpu_provider": detect_gpu_provider(),
+        "active_stem_device": resolve_active_stem_device(eff.effective_stem_device),
+        "stem_separator_available": is_stem_separator_available(),
         "limits": {
             "max_upload_mb": base.effective_max_upload_mb,
             "max_video_duration_sec": base.effective_max_duration_sec,
@@ -511,6 +564,77 @@ async def download_sample_video() -> FileResponse:
     )
 
 
+_DEMOS_DIR = Path(__file__).resolve().parent / "static" / "demos"
+_DEMO_STEP_IDS = frozenset({"step1", "step2", "step3"})
+_DEMO_LANG_RE = re.compile(r"^[a-z]{2,10}$")
+
+
+@app.get("/api/demos/manifest")
+async def get_demos_manifest() -> Dict[str, Any]:
+    manifest_path = _DEMOS_DIR / "manifest.json"
+    if not manifest_path.is_file():
+        raise HTTPException(status_code=404, detail="Demo manifest not generated yet.")
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+@app.get("/api/demos/{step_id}.mp4")
+async def stream_demo_video(step_id: str, request: Request) -> Response:
+    if step_id not in _DEMO_STEP_IDS:
+        raise HTTPException(status_code=404, detail="Unknown demo step.")
+    target = (_DEMOS_DIR / f"{step_id}.mp4").resolve()
+    if not target.is_relative_to(_DEMOS_DIR.resolve()) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Demo video not found.")
+    return _range_stream_file(
+        target,
+        request,
+        media_type="video/mp4",
+        cache_control="public, max-age=3600",
+    )
+
+
+@app.get("/api/demos/{step_id}_poster.jpg")
+async def get_demo_poster(step_id: str) -> Response:
+    if step_id not in _DEMO_STEP_IDS:
+        raise HTTPException(status_code=404, detail="Unknown demo poster.")
+    target = (_DEMOS_DIR / f"{step_id}_poster.jpg").resolve()
+    if not target.is_relative_to(_DEMOS_DIR.resolve()) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Demo poster not found.")
+    return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/demos/{step_id}/audio/{lang}.mp3")
+async def stream_demo_audio(step_id: str, lang: str, request: Request) -> Response:
+    if step_id not in _DEMO_STEP_IDS or not _DEMO_LANG_RE.match(lang):
+        raise HTTPException(status_code=404, detail="Unknown demo audio.")
+    audio_dir = (_DEMOS_DIR / "audio" / step_id).resolve()
+    candidate = (audio_dir / f"{lang}.mp3").resolve()
+    if not candidate.is_relative_to(audio_dir):
+        raise HTTPException(status_code=404, detail="Invalid audio path.")
+    if not candidate.is_file():
+        # Resolve fallback via manifest.json, defaulting to English
+        manifest_path = _DEMOS_DIR / "manifest.json"
+        fallback_lang = "en"
+        if manifest_path.is_file():
+            try:
+                fallbacks = json.loads(manifest_path.read_text(encoding="utf-8")).get("locale_fallbacks") or {}
+                fb = str(fallbacks.get(lang) or "en")
+                if _DEMO_LANG_RE.match(fb):
+                    fallback_lang = fb
+            except Exception:
+                fallback_lang = "en"
+        candidate = (audio_dir / f"{fallback_lang}.mp3").resolve()
+        if not candidate.is_relative_to(audio_dir) or not candidate.is_file():
+            candidate = (audio_dir / "en.mp3").resolve()
+    if not candidate.is_relative_to(audio_dir) or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Demo audio not found.")
+    return _range_stream_file(
+        candidate,
+        request,
+        media_type="audio/mpeg",
+        cache_control="public, max-age=3600",
+    )
+
+
 @app.post("/api/projects/use-sample")
 async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str, Any]:
     """Clone the bundled sample test video into the caller's isolated session."""
@@ -550,7 +674,7 @@ async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str
                 id, owner_id, title, original_video_path, duration_ms, width, height, fps,
                 audio_sample_rate, source_language, target_language, localization_style,
                 default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, ?, ?, 0.5, 'uploaded', 'Uploaded', 0, ?)
             """,
             (
                 project_id,
@@ -658,7 +782,7 @@ async def _save_imported_url_project(
                 id, owner_id, title, original_video_path, duration_ms, width, height, fps,
                 audio_sample_rate, source_language, target_language, localization_style,
                 default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.5, 'uploaded', 'Uploaded', 0, ?)
             """,
             (
                 project_id,
@@ -713,11 +837,19 @@ async def import_project_from_url_stream(body: FromUrlRequest, request: Request)
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[Dict[str, Any]] = asyncio.Queue()
         done_sentinel = object()
+        cancel_event = threading.Event()
+        saved_to_db = False
 
         def _push(ev: Dict[str, Any]) -> None:
-            loop.call_soon_threadsafe(queue.put_nowait, ev)
+            if cancel_event.is_set() or loop.is_closed():
+                return
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, ev)
+            except RuntimeError:
+                pass
 
         async def _worker() -> None:
+            nonlocal saved_to_db
             try:
                 dl = await download_video_from_url(
                     body.url,
@@ -726,6 +858,7 @@ async def import_project_from_url_stream(body: FromUrlRequest, request: Request)
                     max_upload_mb=max_mb,
                     max_duration_sec=max_dur_sec,
                     on_progress=_push,
+                    cancel_event=cancel_event,
                 )
                 _push({"phase": "probing", "label": "Checking video & audio streams...", "pct": 96})
                 proj = await _save_imported_url_project(
@@ -738,7 +871,13 @@ async def import_project_from_url_stream(body: FromUrlRequest, request: Request)
                     resolved_model=resolved_model,
                     max_dur_sec=max_dur_sec,
                 )
+                saved_to_db = True
                 _push({"phase": "done", "label": "Ready!", "pct": 100, "project": proj})
+            except asyncio.CancelledError:
+                cancel_event.set()
+                if not saved_to_db:
+                    _cleanup_stem_files(settings.uploads_dir, project_id)
+                raise
             except UrlImportError as exc:
                 _push({"phase": "error", "label": "Import failed", "pct": 0, "detail": str(exc), "status_code": exc.status_code})
             except HTTPException as exc:
@@ -746,7 +885,11 @@ async def import_project_from_url_stream(body: FromUrlRequest, request: Request)
             except Exception as exc:
                 _push({"phase": "error", "label": "Import failed", "pct": 0, "detail": str(exc)[:300], "status_code": 500})
             finally:
-                loop.call_soon_threadsafe(queue.put_nowait, {"__done__": done_sentinel})
+                if not loop.is_closed():
+                    try:
+                        loop.call_soon_threadsafe(queue.put_nowait, {"__done__": done_sentinel})
+                    except RuntimeError:
+                        pass
 
         task = asyncio.create_task(_worker())
         try:
@@ -756,8 +899,11 @@ async def import_project_from_url_stream(body: FromUrlRequest, request: Request)
                     break
                 yield _sse(ev)
         finally:
+            cancel_event.set()
             if not task.done():
                 task.cancel()
+            if not saved_to_db:
+                _cleanup_stem_files(settings.uploads_dir, project_id)
 
     return StreamingResponse(
         _event_gen(),
@@ -865,7 +1011,7 @@ async def upload_project(
                 id, owner_id, title, original_video_path, duration_ms, width, height, fps,
                 audio_sample_rate, source_language, target_language, localization_style,
                 default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.08, 'uploaded', 'Uploaded', 0, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.5, 'uploaded', 'Uploaded', 0, ?)
             """,
             (
                 project_id,
@@ -963,6 +1109,30 @@ async def trim_project_video(
     return await _serialize_project(project_id, owner_id)
 
 
+_ACTIVE_DUB_TASKS: Dict[str, asyncio.Task[Any]] = {}
+
+
+def _spawn_dub_task(project_id: str, coro: Any) -> asyncio.Task[Any]:
+    task = asyncio.create_task(coro)
+    _ACTIVE_DUB_TASKS[project_id] = task
+
+    def _cleanup(done: asyncio.Task[Any]) -> None:
+        if _ACTIVE_DUB_TASKS.get(project_id) is done:
+            _ACTIVE_DUB_TASKS.pop(project_id, None)
+
+    task.add_done_callback(_cleanup)
+    return task
+
+
+async def _run_tracked_dub(project_id: str, coro: Any) -> None:
+    """Wrap a dub coroutine in a cancellable Task tracked by project_id for FastAPI BackgroundTasks."""
+    task = _spawn_dub_task(project_id, coro)
+    try:
+        await task
+    except asyncio.CancelledError:
+        logger.info("Tracked dub task cancelled for project %s", project_id)
+
+
 @app.post("/api/projects/{project_id}/dub")
 async def start_auto_dub(
     project_id: str,
@@ -973,14 +1143,25 @@ async def start_auto_dub(
     owner_id = _owner_id(request)
     await _serialize_project(project_id, owner_id)  # Verify ownership
     runner = await _get_runner(owner_id)
+    claimed = await runner.claim_dub_slot(project_id)
+    if not claimed:
+        raise HTTPException(
+            status_code=409,
+            detail="Dubbing is already running for this video.",
+        )
     background_tasks.add_task(
-        runner.run_auto_dub,
+        _run_tracked_dub,
         project_id,
-        target_language=body.target_language,
-        localization_style=body.localization_style,
-        default_speaker_id=body.default_speaker_id,
-        default_tts_model=body.default_tts_model,
-        source_language=body.source_language,
+        runner.run_auto_dub(
+            project_id,
+            target_language=body.target_language,
+            localization_style=body.localization_style,
+            default_speaker_id=body.default_speaker_id,
+            default_tts_model=body.default_tts_model,
+            source_language=body.source_language,
+            num_speakers=body.num_speakers,
+            preserve_background_stems=body.preserve_background_stems,
+        ),
     )
     return {"project_id": project_id, "status": "processing"}
 
@@ -997,20 +1178,124 @@ async def run_auto_dub_sync(
     owner_id = _owner_id(request)
     await _serialize_project(project_id, owner_id)  # Verify ownership
     runner = await _get_runner(owner_id)
-    try:
-        await runner.run_auto_dub(
+    claimed = await runner.claim_dub_slot(project_id)
+    if not claimed:
+        raise HTTPException(
+            status_code=409,
+            detail="Dubbing is already running for this video.",
+        )
+    task = _spawn_dub_task(
+        project_id,
+        runner.run_auto_dub(
             project_id,
             target_language=body.target_language,
             localization_style=body.localization_style,
             default_speaker_id=body.default_speaker_id,
             default_tts_model=body.default_tts_model,
             source_language=body.source_language,
-        )
+            num_speakers=body.num_speakers,
+            preserve_background_stems=body.preserve_background_stems,
+        ),
+    )
+    try:
+        await task
+    except asyncio.CancelledError:
+        raise HTTPException(status_code=409, detail="Dubbing task was cancelled.")
     except LiveBudgetExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc).strip() or type(exc).__name__)
     return await _serialize_project(project_id, owner_id)
+
+
+@app.get("/api/projects/{project_id}/speakers/{speaker_label}/preview")
+async def stream_speaker_preview(
+    project_id: str, speaker_label: str, request: Request
+) -> Response:
+    """Stream the 3-5s preview WAV clip for a detected source speaker (speaker_0..speaker_3)."""
+    if not re.fullmatch(r"speaker_[0-3]", speaker_label):
+        raise HTTPException(status_code=400, detail="Invalid speaker label.")
+    owner_id = _owner_id(request)
+    await _serialize_project(project_id, owner_id)  # verify ownership
+    settings = get_settings()
+    preview_path = settings.uploads_dir / f"{project_id}_spk_{speaker_label}.wav"
+    if not preview_path.is_file():
+        raise HTTPException(status_code=404, detail="Speaker preview clip not found.")
+    return _range_stream_file(preview_path, request, media_type="audio/wav")
+
+
+@app.post("/api/projects/{project_id}/dub/assign-speakers")
+async def assign_speakers_and_dub(
+    project_id: str,
+    body: AssignSpeakersRequest,
+    background_tasks: BackgroundTasks,
+    request: Request,
+) -> Dict[str, Any]:
+    """Save per-speaker voice assignments and launch Phase B (allowed from awaiting_voices & completed)."""
+    owner_id = _owner_id(request)
+    proj = await _serialize_project(project_id, owner_id)
+    if proj["status"] == "processing":
+        raise HTTPException(status_code=409, detail="Dubbing is already running for this video.")
+    if proj["status"] not in ("awaiting_voices", "completed"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot assign voices while project status is '{proj['status']}'. Run speaker detection first.",
+        )
+
+    detected = proj.get("detected_speakers") or []
+    required_labels = [str(d.get("label")) for d in detected if d.get("label")]
+    if not required_labels:
+        raise HTTPException(status_code=400, detail="No detected speakers found on this project.")
+    missing = [lbl for lbl in required_labels if lbl not in body.speaker_map]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Missing voice assignment for speaker(s): {', '.join(missing)}.",
+        )
+
+    runner = await _get_runner(owner_id)
+    validated_assignments: Dict[str, Dict[str, str]] = {}
+    for lbl in required_labels:
+        entry = body.speaker_map[lbl]
+        try:
+            resolved_model = resolve_tts_model_for_speaker(
+                entry.speaker_id,
+                target="beta",
+                model_override=entry.tts_model,
+                beta_model=runner.settings.sarvam_tts_beta_model,
+                baseline_model=runner.settings.sarvam_tts_baseline_model,
+                enabled_models=runner.settings.enabled_tts_models_list,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"{lbl}: {exc}")
+        validated_assignments[lbl] = {
+            "speaker_id": entry.speaker_id,
+            "tts_model": resolved_model,
+        }
+
+    speaker_meta = {"detected": detected, "assignments": validated_assignments}
+    settings = get_settings()
+    async with open_db(settings.db_path) as db:
+        cur = await db.execute(
+            """
+            UPDATE projects
+            SET speaker_map_json=?, status='processing', progress_step='Translating',
+                progress_pct=50, error_message=NULL
+            WHERE id=? AND owner_id=? AND COALESCE(status, '') != 'processing'
+            """,
+            (json.dumps(speaker_meta, ensure_ascii=False), project_id, owner_id),
+        )
+        if int(cur.rowcount or 0) != 1:
+            raise HTTPException(status_code=409, detail="Dubbing is already running for this video.")
+        for lbl, cfg in validated_assignments.items():
+            await db.execute(
+                "UPDATE segments SET speaker_id=?, tts_model=? WHERE project_id=? AND source_speaker_label=?",
+                (cfg["speaker_id"], cfg["tts_model"], project_id, lbl),
+            )
+        await db.commit()
+
+    background_tasks.add_task(_run_tracked_dub, project_id, runner.run_phase_b_dub(project_id))
+    return {"project_id": project_id, "status": "processing", "speaker_map": validated_assignments}
 
 
 class ContentStudioDubRequest(BaseModel):
@@ -1080,6 +1365,15 @@ async def get_project(project_id: str, request: Request) -> Dict[str, Any]:
 @app.delete("/api/projects/{project_id}")
 async def delete_project(project_id: str, request: Request) -> Dict[str, Any]:
     owner_id = _owner_id(request)
+    # Verify ownership before cancelling any active dub task
+    await _serialize_project(project_id, owner_id)
+    task = _ACTIVE_DUB_TASKS.pop(project_id, None)
+    if task is not None and not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
+        except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+            pass
     deleted = await delete_project_and_files(get_settings().db_path, project_id, owner_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -1201,10 +1495,20 @@ async def redub_segment(
 
     if body.target == "beta":
         proj = await runner._get_project(project_id)
+        try:
+            mix_qa = json.loads(proj.get("mix_qa_json") or "{}")
+        except (TypeError, ValueError):
+            mix_qa = {}
+        duck_val = proj.get("original_duck_volume")
         await runner.rebuild_and_export(
             project_id,
-            original_duck_volume=float(proj.get("original_duck_volume") or 0.08),
+            original_duck_volume=0.0 if duck_val is None else float(duck_val),
             srt_mode=str(proj.get("last_srt_mode") or "dub"),
+            eq_match_strength=float(mix_qa.get("eq_match_strength") or 0.0),
+            vocal_suppress_bed=bool(mix_qa.get("vocal_suppress_bed")),
+            dynamic_ducking=bool(mix_qa.get("dynamic_ducking")),
+            preserve_background_stems=bool(mix_qa.get("preserve_background_stems")),
+            advanced_filters=bool(mix_qa.get("advanced_filters")),
         )
     return {
         "redub": {
@@ -1225,21 +1529,35 @@ async def rebuild_export(
     request: Request,
 ) -> Dict[str, Any]:
     owner_id = _owner_id(request)
-    await _serialize_project(project_id, owner_id)  # Verify ownership
+    proj_view = await _serialize_project(project_id, owner_id)  # Verify ownership
     runner = await _get_runner(owner_id)
+    prev_qa = proj_view.get("mix_qa") or {}
+    eff_preserve = (
+        bool(prev_qa.get("preserve_background_stems"))
+        if body.preserve_background_stems is None
+        else bool(body.preserve_background_stems)
+    )
+    eff_duck = (
+        float(proj_view.get("original_duck_volume") or 0.5 if eff_preserve else 0.0)
+        if body.original_duck_volume is None
+        else float(body.original_duck_volume)
+    )
     try:
         await runner.rebuild_and_export(
             project_id,
-            original_duck_volume=body.original_duck_volume,
+            original_duck_volume=eff_duck,
             srt_mode=body.srt_mode,
             eq_match_strength=body.eq_match_strength,
             vocal_suppress_bed=body.vocal_suppress_bed,
             dynamic_ducking=body.dynamic_ducking,
+            preserve_background_stems=eff_preserve,
             advanced_filters=body.advanced_filters,
             skip_video_mux=body.skip_video_mux,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except (MediaEngineError, FileNotFoundError, RuntimeError) as exc:
+        raise HTTPException(status_code=500, detail=sanitize_secret(str(exc), runner.settings.sarvam_api_key))
     return await _serialize_project(project_id, owner_id)
 
 
@@ -1340,7 +1658,7 @@ async def stream_cached_audio(cache_key: str, request: Request) -> Response:
         row = await cur.fetchone()
     if not row or not row[0]:
         raise HTTPException(status_code=404, detail="Audio not found")
-    return _range_stream_file(Path(row[0]), request, media_type="audio/wav")
+    return _range_stream_file(Path(row[0]), request, media_type="audio/wav", immutable=True)
 
 
 @app.get("/api/telemetry")
@@ -1504,6 +1822,7 @@ class SettingsUpdateRequest(BaseModel):
     sarvam_llm_timeout_sec: Optional[float] = Field(default=None, ge=10, le=300)
     tts_max_concurrency: Optional[int] = Field(default=None, ge=1, le=8)
     enable_pro_streaming: Optional[bool] = None
+    stem_device: Optional[str] = None
     max_upload_mb: Optional[int] = Field(default=None, ge=0, le=10000)
     max_video_duration_sec: Optional[int] = Field(default=None, ge=0, le=86400)
     session_ttl_hours: Optional[int] = Field(default=None, ge=0, le=8760)
@@ -1579,14 +1898,20 @@ def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
     for k, v in safe_updates.items():
         if k not in seen:
             new_lines.append(f"{k}={v}")
-    tmp_path = env_path.with_suffix(".env.tmp")
+    fd, tmp_name = tempfile.mkstemp(prefix=".env.", suffix=".tmp", dir=str(env_path.parent))
+    tmp_path = Path(tmp_name)
     payload = ("\n".join(new_lines).rstrip() + "\n").encode("utf-8")
-    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, payload)
-    finally:
         os.close(fd)
-    os.replace(tmp_path, env_path)
+        fd = -1
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, env_path)
+    except Exception:
+        if fd >= 0:
+            os.close(fd)
+        tmp_path.unlink(missing_ok=True)
+        raise
     os.chmod(env_path, 0o600)
 
 
@@ -1642,6 +1967,10 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "sarvam_llm_timeout_sec": eff.sarvam_llm_timeout_sec,
         "tts_max_concurrency": eff.tts_max_concurrency,
         "enable_pro_streaming": eff.enable_pro_streaming,
+        "stem_device": eff.effective_stem_device,
+        "available_gpu_provider": detect_gpu_provider(),
+        "active_stem_device": resolve_active_stem_device(eff.effective_stem_device),
+        "stem_separator_available": is_stem_separator_available(),
         "max_upload_mb": base.effective_max_upload_mb,
         "max_video_duration_sec": base.effective_max_duration_sec,
         "session_ttl_hours": base.effective_session_ttl_hours,
@@ -1670,8 +1999,9 @@ async def unlock_api_calls_cap(body: UnlockCapRequest, request: Request) -> Dict
     if not base.admin_cap_password:
         raise HTTPException(status_code=403, detail="Admin cap password is not configured on this server.")
     owner_id = _owner_id(request)
-    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    client_ip = fwd or (request.client.host if request.client else "unknown")
+    # Use rightmost proxy-appended IP in X-Forwarded-For (never trust client-spoofed leftmost hop)
+    fwd_parts = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
+    client_ip = fwd_parts[-1] if fwd_parts else (request.client.host if request.client else "unknown")
     rate_keys = (f"ip:{client_ip}", f"owner:{owner_id}")
     for rk in rate_keys:
         _check_unlock_rate_limit(rk)
@@ -1732,6 +2062,8 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         raise HTTPException(status_code=400, detail="Unsupported Pro TTS model.")
     if body.sarvam_tts_baseline_model is not None and body.sarvam_tts_baseline_model not in ("bulbul:v4-flash", "bulbul:v3"):
         raise HTTPException(status_code=400, detail="Unsupported baseline TTS model.")
+    if body.stem_device is not None and body.stem_device not in ("gpu", "cpu"):
+        raise HTTPException(status_code=400, detail="stem_device must be 'gpu' or 'cpu'.")
     enabled_csv: Optional[str] = None
     if body.enabled_tts_models is not None:
         filtered_models = [m for m in ALL_TTS_MODELS if m in body.enabled_tts_models]
@@ -1760,7 +2092,10 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
             sarvam_llm_timeout_sec=body.sarvam_llm_timeout_sec,
             tts_max_concurrency=body.tts_max_concurrency,
             enable_pro_streaming=body.enable_pro_streaming,
+            stem_device=body.stem_device,
         )
+        if body.stem_device is not None:
+            release_separator()
         return await _build_settings_response(owner_id)
 
     # Local single-user mode: update .env (0600) directly
@@ -1801,6 +2136,9 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
         updates["TTS_MAX_CONCURRENCY"] = str(int(body.tts_max_concurrency))
     if body.enable_pro_streaming is not None:
         updates["ENABLE_PRO_STREAMING"] = "true" if body.enable_pro_streaming else "false"
+    if body.stem_device is not None:
+        updates["STEM_DEVICE"] = body.stem_device
+        release_separator()
     if body.max_upload_mb is not None:
         updates["MAX_UPLOAD_MB"] = str(int(body.max_upload_mb))
     if body.max_video_duration_sec is not None:
@@ -1825,7 +2163,19 @@ _FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if _FRONTEND_DIST.is_dir():
     _assets_dir = _FRONTEND_DIST / "assets"
     if _assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
+        @app.get("/assets/{asset_path:path}", include_in_schema=False)
+        async def serve_assets(asset_path: str) -> FileResponse:
+            candidate = (_assets_dir / asset_path).resolve()
+            if (
+                not asset_path
+                or not candidate.is_file()
+                or not candidate.is_relative_to(_assets_dir.resolve())
+            ):
+                raise HTTPException(status_code=404, detail="Asset not found.")
+            return FileResponse(
+                candidate,
+                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            )
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(full_path: str) -> FileResponse:
@@ -1837,5 +2187,10 @@ if _FRONTEND_DIST.is_dir():
             and candidate.is_file()
             and candidate.is_relative_to(_FRONTEND_DIST.resolve())
         ):
+            if candidate.name == "index.html":
+                return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
             return FileResponse(candidate)
-        return FileResponse(_FRONTEND_DIST / "index.html")
+        return FileResponse(
+            _FRONTEND_DIST / "index.html",
+            headers={"Cache-Control": "no-cache"},
+        )

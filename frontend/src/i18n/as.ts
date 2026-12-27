@@ -75,7 +75,7 @@ export const as: TranslationDict = {
   "drop.step3Title": "তুলনা আৰু এক্সপ'ৰ্ট কৰক",
   "drop.step3Desc": "PRO বনাম FLASH বেছলাইন টেষ্ট কৰক, বেকগ্ৰাউণ্ড ডাকিং % টিউন কৰক, আৰু MP4, WAV আৰু SRT ডাউনল'ড কৰক।",
   "drop.heroTagline": "প্ৰতিটো লাইন, ইমোশ্বন আৰু ভইচৰ ওপৰত সম্পূৰ্ণ নিয়ন্ত্ৰণ ৰাখি যিকোনো ক্ৰিয়েটৰ ভিডিঅ'ক স্বাভাৱিক ভাৰতীয় ভাষাত ডাব কৰক।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ক্ৰিয়েটৰ ভিডিঅ'বোৰ স্বাভাৱিক ভাৰতীয় ভইচত ডাব কৰক",
   "drop.chipFlat": "ফ্লেট ভইচ →",
   "drop.chipRedo": "গোটেই ক্লিপ আকৌ কৰক →",

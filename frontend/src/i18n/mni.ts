@@ -75,7 +75,7 @@ export const mni: TranslationDict = {
   "drop.step3Title": "ꯆꯥꯡꯗꯝꯅꯧ ꯑꯃꯁꯨꯡ ꯑꯦꯛꯁꯄꯣꯔꯠ ꯇꯧ",
   "drop.step3Desc": "PRO ꯑꯃꯁꯨꯡ FLASH ꯕꯦꯁꯂꯥꯏꯟ ꯇꯦꯁ꯭ꯠ ꯇꯧ, ꯕꯦꯛꯒ꯭ꯔꯥꯎꯟꯗ ꯗꯀꯤꯡ % ꯁꯦꯠ ꯇꯧ, ꯑꯃꯁꯨꯡ MP4, WAV ꯑꯃꯁꯨꯡ SRT ꯗꯥꯎꯟꯂꯣꯗ ꯇꯧ꯫",
   "drop.heroTagline": "ꯂꯥꯏꯟ, ꯏꯃꯣꯁꯟ ꯑꯃꯁꯨꯡ ꯈꯣꯟꯖꯦꯜ ꯈꯨꯗꯤꯡꯃꯛꯇꯥ ꯃꯄꯨꯡ ꯐꯥꯕꯥ ꯀꯟꯇ꯭ꯔꯣꯜ ꯊꯝꯗꯨꯅꯥ ꯀ꯭ꯔꯤꯌꯦꯇꯔ ꯚꯤꯗꯤꯑꯣ ꯑꯃꯍꯦꯛꯇꯥ ꯆꯝꯕꯥ ꯚꯥꯔꯇꯀꯤ ꯂꯣꯟꯁꯤꯡꯗꯥ ꯗꯕ ꯇꯧ꯫",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ꯀ꯭ꯔꯤꯌꯦꯇꯔ ꯚꯤꯗꯤꯑꯣꯁꯤꯡ ꯆꯝꯕꯥ ꯚꯥꯔꯇꯀꯤ ꯈꯣꯟꯖꯦꯜꯁꯤꯡꯗꯥ ꯗꯕ ꯇꯧ",
   "drop.chipFlat": "ꯐ꯭ꯂꯦꯠ ꯈꯣꯟꯖꯦꯜ →",
   "drop.chipRedo": "ꯀ꯭ꯂꯤꯞ ꯄꯨꯝꯕꯥ ꯑꯃꯨꯛ ꯇꯧ →",

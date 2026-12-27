@@ -75,7 +75,7 @@ export const doi: TranslationDict = {
   "drop.step3Title": "कम्पेयर ते एक्सपोर्ट करो",
   "drop.step3Desc": "PRO बनाम FLASH बेसलाइन टेस्ट करो, बैकग्राउंड डकिंग % सेट करो, ते MP4, WAV ते SRT डाउनलोड करो।",
   "drop.heroTagline": "हर लाइन, इमोशन ते वॉयस उप्पर पूरे कंट्रोल कन्नै किसी बी क्रिएटर वीडियो गी नैचुरल भारतीय भाषाएं च डब करो।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "क्रिएटर वीडियो गी नैचुरल भारतीय आवाज़ें च डब करो",
   "drop.chipFlat": "फ्लैट वॉयस →",
   "drop.chipRedo": "पूरा क्लिप दोबारा करो →",

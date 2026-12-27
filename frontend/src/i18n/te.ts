@@ -75,7 +75,7 @@ export const te: TranslationDict = {
   "drop.step3Title": "కంపేర్ & ఎక్స్‌పోర్ట్ చేయండి",
   "drop.step3Desc": "PRO vs FLASH బేస్‌లైన్ టెస్ట్ చేసి, బ్యాక్‌గ్రౌండ్ డకింగ్ % ట్యూన్ చేసి, MP4, WAV & SRT డౌన్‌లోడ్ చేయండి.",
   "drop.heroTagline": "ప్రతి లైన్, ఎమోషన్ మరియు వాయిస్‌పై పూర్తి కంట్రోల్‌తో ఏ క్రియేటర్ వీడియోనైనా సహజమైన భారతీయ భాషల్లోకి డబ్ చేయండి.",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "క్రియేటర్ వీడియోలను సహజమైన భారతీయ వాయిస్‌లలో డబ్ చేయండి",
   "drop.chipFlat": "ఫ్లాట్ వాయిస్ →",
   "drop.chipRedo": "మొత్తం క్లిప్ మళ్ళీ చేయండి →",

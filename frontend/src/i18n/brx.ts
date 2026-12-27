@@ -75,7 +75,7 @@ export const brx: TranslationDict = {
   "drop.step3Title": "रुजु आरो एक्सपर्ट खालाम",
   "drop.step3Desc": "PRO बनाम FLASH बेसलाइन टेस्ट खालाम, बेकग्राउन्ड डाकिं % टिउन खालाम, आरो MP4, WAV आरो SRT डाउनल'ड खालाम।",
   "drop.heroTagline": "मोनफ्रोमबो सारि, इम'सन आरो भइसनि सायाव आबुं सामलायनायजों जायखिजाया क्रियेटर भिडिअ'खौ सरासनस्रा भारतारि रावाव डाब खालाम।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "क्रियेटर भिडिअ'फोरखौ सरासनस्रा भारतारि भइसाव डाब खालाम",
   "drop.chipFlat": "फ्लेट भइस →",
   "drop.chipRedo": "गासै क्लिपखौ फिन खालाम →",

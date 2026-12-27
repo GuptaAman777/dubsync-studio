@@ -75,7 +75,7 @@ export const ta: TranslationDict = {
   "drop.step3Title": "கம்பேர் & எக்ஸ்போர்ட்",
   "drop.step3Desc": "PRO vs FLASH பேஸ்லைனை டெஸ்ட் செய்து, பேக்கிரவுண்ட் டக்கிங் % செட் செய்து, MP4, WAV & SRT டவுன்லோட் செய்யவும்.",
   "drop.heroTagline": "ஒவ்வொரு லைன், எமோஷன் மற்றும் வாய்ஸ் மீதும் முழு கண்ட்ரோலுடன் எந்த கிரியேட்டர் வீடியோவையும் இயல்பான இந்திய மொழிகளில் டப் செய்யுங்கள்.",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "கிரியேட்டர் வீடியோக்களை இயல்பான இந்திய குரல்களில் டப் செய்யுங்கள்",
   "drop.chipFlat": "ஃபிளாட் வாய்ஸ் →",
   "drop.chipRedo": "முழு கிளிப்பையும் மீண்டும் செய் →",

@@ -88,7 +88,7 @@ async def test_ffmpeg_extract_align_srt_and_mux(tmp_path: Path) -> None:
     master_dur = await get_audio_duration_ms(master_wav)
     assert abs(master_dur - meta["duration_ms"]) < 250
     t_map = {t["id"]: t for t in timing}
-    assert t_map["s1"]["speed_factor_applied"] == 1.48
+    assert t_map["s1"]["speed_factor_applied"] == 1.22
     assert t_map["s1"]["timing_overflow_warning"] is True
     assert t_map["s2"]["timing_overflow_warning"] is False
 

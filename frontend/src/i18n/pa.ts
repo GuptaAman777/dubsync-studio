@@ -75,7 +75,7 @@ export const pa: TranslationDict = {
   "drop.step3Title": "ਕੰਪੇਅਰ ਅਤੇ ਐਕਸਪੋਰਟ ਕਰੋ",
   "drop.step3Desc": "PRO ਬਨਾਮ FLASH ਬੇਸਲਾਈਨ ਟੈਸਟ ਕਰੋ, ਬੈਕਗ੍ਰਾਊਂਡ ਡਕਿੰਗ % ਸੈੱਟ ਕਰੋ, ਅਤੇ MP4, WAV ਅਤੇ SRT ਡਾਊਨਲੋਡ ਕਰੋ।",
   "drop.heroTagline": "ਹਰ ਲਾਈਨ, ਇਮੋਸ਼ਨ ਅਤੇ ਆਵਾਜ਼ 'ਤੇ ਪੂਰੇ ਕੰਟਰੋਲ ਨਾਲ ਕਿਸੇ ਵੀ ਕ੍ਰਿਏਟਰ ਵੀਡੀਓ ਨੂੰ ਕੁਦਰਤੀ ਭਾਰਤੀ ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ ਡਬ ਕਰੋ।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "ਕ੍ਰਿਏਟਰ ਵੀਡੀਓਜ਼ ਨੂੰ ਕੁਦਰਤੀ ਭਾਰਤੀ ਆਵਾਜ਼ਾਂ ਵਿੱਚ ਡਬ ਕਰੋ",
   "drop.chipFlat": "ਫਲੈਟ ਆਵਾਜ਼ →",
   "drop.chipRedo": "ਪੂਰੀ ਕਲਿੱਪ ਦੁਬਾਰਾ ਕਰੋ →",

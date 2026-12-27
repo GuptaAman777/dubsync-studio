@@ -1324,3 +1324,209 @@ async def test_ai_self_trim_and_native_pace_autofit(
     )
     assert qa["max_shift_ms"] >= 990
     assert qa["shifted_segments"] == 1
+
+
+@pytest.mark.asyncio
+async def test_audit_fixes_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json as _json
+    import wave as _wave
+    import numpy as _np
+    import yt_dlp
+    from backend.adapters.base import RawHTTPResult
+    from backend.adapters.sarvam_llm import SarvamLLMAdapter
+    from backend.adapters.sarvam_stt import SarvamSTTAdapter, group_words_into_segments
+    from backend.core.cleanup import delete_project_and_files
+    from backend.core.job_runner import JobRunner
+    from backend.core.media_engine import build_master_dubbed_wav
+    from backend.core.url_import import UrlImportError, _install_safe_ydl_handlers
+    import backend.main as main_mod
+
+    # 1. Safe yt-dlp handlers actually install, drop Websockets, and block loopback redirects
+    with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+        _install_safe_ydl_handlers(ydl)
+        assert "Websockets" not in ydl._request_director.handlers
+        rh = ydl._request_director.handlers["Urllib"]
+        op = rh._create_instance({}, None)
+        names = [type(h).__name__ for h in op.handlers]
+        assert "FTPHandler" not in names and "DataHandler" not in names
+        red = [h for h in op.handlers if "Redirect" in type(h).__name__][0]
+        with pytest.raises(UrlImportError):
+            red.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1/secret")
+
+    # 2. tighten_overflow_batch never leaks DRY_RUN mock cache into live mode & rejects bad rewrites
+    data_dir = tmp_path / "data"
+    dry_settings = Settings(DATA_DIR=str(data_dir), DRY_RUN=True, MAX_LIVE_API_CALLS=10)
+    dry_settings.ensure_dirs()
+    await init_db(dry_settings.db_path)
+    dry_cache = RequestCache(dry_settings.db_path, dry_settings.cache_audio_dir, max_live_calls=10)
+    dry_llm = SarvamLLMAdapter(dry_cache, dry_settings)
+    items = [
+        {
+            "id": "s0",
+            "dub_text": "This is a much longer English dubbing line that overflows the slot badly.",
+            "source_text": "This is a much longer English dubbing line that overflows the slot badly.",
+            "actual_ms": 5000,
+            "slot_ms": 2500,
+            "current_words": 13,
+            "current_chars": 72,
+            "target_max_words": 7,
+            "target_max_chars": 40,
+        }
+    ]
+    r_mock = await dry_llm.tighten_overflow_batch(items, target_language="en-IN", localization_style="natural_hindi")
+    assert r_mock["is_mock"] is True
+
+    live_settings = Settings(DATA_DIR=str(data_dir), DRY_RUN=False, SARVAM_API_KEY="sk_test", MAX_LIVE_API_CALLS=10)
+    live_cache = RequestCache(live_settings.db_path, live_settings.cache_audio_dir, max_live_calls=10)
+    live_llm = SarvamLLMAdapter(live_cache, live_settings)
+    live_called = False
+
+    async def _fake_live(endpoint, payload, model):
+        nonlocal live_called
+        live_called = True
+        parsed = {"segments": [{"id": "seg_000", "dub_text": "This shorter line fits the slot."}]}
+        return (
+            RawHTTPResult(
+                status_code=200,
+                headers={"x-request-id": "r1"},
+                body_bytes=_json.dumps({"id": "c1", "choices": [{"message": {"content": _json.dumps(parsed)}}]}).encode(),
+                ttfa_ms=100.0,
+                total_latency_ms=200.0,
+                repro_curl="curl -X POST https://api.sarvam.ai/v2/chat/completions",
+            ),
+            parsed,
+        )
+
+    monkeypatch.setattr(live_llm, "_call_llm_json", _fake_live)
+    r_live = await live_llm.tighten_overflow_batch(items, target_language="en-IN", localization_style="natural_hindi")
+    assert live_called is True
+    assert r_live["is_mock"] is False and r_live["cache_hit"] is False
+    assert r_live["tightened_by_id"]["s0"] == "This shorter line fits the slot."
+
+    # Reject untranslated Indic echo & degenerate stub
+    async def _fake_bad_live(endpoint, payload, model):
+        parsed = {"segments": [{"id": "seg_000", "dub_text": "यह हिंदी टेक्स्ट है"}, {"id": "seg_001", "dub_text": "..."}]}
+        return (
+            RawHTTPResult(
+                status_code=200,
+                headers={},
+                body_bytes=_json.dumps({"id": "c2", "choices": [{"message": {"content": _json.dumps(parsed)}}]}).encode(),
+                ttfa_ms=50.0,
+                total_latency_ms=100.0,
+                repro_curl="",
+            ),
+            parsed,
+        )
+
+    monkeypatch.setattr(live_llm, "_call_llm_json", _fake_bad_live)
+    bad_items = [
+        *items,
+        {**items[0], "id": "s1", "dub_text": "Another long line that should not become punctuation only."},
+    ]
+    r_bad = await live_llm.tighten_overflow_batch(bad_items, target_language="en-IN", localization_style="formal_explainer")
+    assert r_bad["tightened_by_id"] == {}
+
+    # 3. _autofit_overflow_segments does NOT mutate prepared when Pass 2 fails
+    def _write_tone(path: Path, dur_ms: int, sr: int = 24000) -> Path:
+        n = int(round(dur_ms * sr / 1000.0))
+        pcm = (0.2 * 32767.0 * _np.sin(2.0 * _np.pi * 440.0 * _np.arange(n) / sr)).astype(_np.int16)
+        with _wave.open(str(path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+        return path
+
+    long_wav = _write_tone(tmp_path / "l2.wav", 4800)
+    runner = JobRunner(dry_cache, dry_settings)
+    orig_text = "Original long text that must stay intact if synthesis fails."
+    prepared = [
+        {
+            "id": "s0",
+            "start_ms": 0,
+            "end_ms": 2000,
+            "source_text": orig_text,
+            "dub_text": orig_text,
+            "pro_params": {"pace": 1.0},
+        }
+    ]
+    synth_by_id = {"s0": ("ck_orig", long_wav, {"duration_ms": 4800})}
+
+    async def _tighten_ok(in_items, **kw):
+        return {"s0": "Shortened line."}
+
+    async def _synth_boom(segs, target_language, on_progress=None):
+        raise RuntimeError("transient TTS failure")
+
+    monkeypatch.setattr(runner.pipeline, "tighten_overflow_segments", _tighten_ok)
+    monkeypatch.setattr(runner.pipeline, "synthesize_batch", _synth_boom)
+
+    async def _noop_step(label: str, pct: int) -> None:
+        pass
+
+    await runner._autofit_overflow_segments(
+        project_id="p_err",
+        prepared=prepared,
+        synth_by_id=synth_by_id,
+        video_duration_ms=2100,
+        target_language="en-IN",
+        localization_style="natural_hindi",
+        tts_model="bulbul:v4-pro",
+        set_step=_noop_step,
+    )
+    assert prepared[0]["dub_text"] == orig_text
+    assert prepared[0]["pro_params"]["pace"] == 1.0
+    assert synth_by_id["s0"][0] == "ck_orig"
+
+    # 4. Dropped tail segment (clip_len == 0) is counted in overflow_segments & total_hard_faded_ms
+    w_long = _write_tone(tmp_path / "w_long.wav", 3000)
+    w_drop = _write_tone(tmp_path / "w_drop.wav", 2000)
+    _, _, mix_qa = await build_master_dubbed_wav(
+        segments=[
+            {"id": "a", "start_ms": 0, "end_ms": 1500, "audio_path": str(w_long)},
+            {"id": "b", "start_ms": 1500, "end_ms": 2000, "audio_path": str(w_drop)},
+        ],
+        video_duration_ms=2000,
+        out_wav_path=tmp_path / "drop_master.wav",
+        advanced_filters=False,
+    )
+    assert mix_qa["overflow_segments"] == 2
+    assert mix_qa["total_hard_faded_ms"] >= 2950
+
+    # 5. STT null timestamp guard & unbounded-segment cap
+    off = SarvamSTTAdapter._offset_response({"words": [{"text": "hi", "start": None, "end": 0.4}]}, 1000, cache_hit=False, is_mock=True)
+    assert off["words"][0]["start"] == 1.0 and off["words"][0]["end"] == 1.4
+    dangling_words = [{"text": "and", "start": i * 0.2, "end": (i + 1) * 0.2} for i in range(80)]
+    segs_capped = group_words_into_segments(dangling_words, max_chars=80, target_max_ms=3000)
+    assert len(segs_capped) > 1
+    assert all(len(s["source_text"]) <= 85 for s in segs_capped)
+
+    # 6. _serialize_project preserves 0.0 duck volume, claim_dub_slot blocks double-click,
+    #    and delete_project_and_files cleans dub_only & random-uuid cs_input.m4a
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setenv("DRY_RUN", "true")
+    get_settings.cache_clear()
+    exp_dir = data_dir / "exports"
+    exp_dir.mkdir(parents=True, exist_ok=True)
+    dub_only_f = exp_dir / "p_zero_dub_only.wav"
+    cs_m4a_f = exp_dir / "p_zero_deadbeef_cs_input.m4a"
+    dub_only_f.write_bytes(b"RIFF")
+    cs_m4a_f.write_bytes(b"M4A")
+    from backend.db.database import open_db
+    async with open_db(dry_settings.db_path) as db:
+        await db.execute(
+            """
+            INSERT INTO projects (
+                id, owner_id, title, original_video_path, duration_ms, original_duck_volume,
+                status, progress_step, progress_pct, created_at
+            ) VALUES ('p_zero', 'legacy', 'Zero Duck', '/tmp/none.mp4', 2000, 0.0, 'completed', 'Ready', 100, '2026-12-26T00:00:00Z')
+            """
+        )
+        await db.commit()
+    ser = await main_mod._serialize_project("p_zero", "legacy")
+    assert ser["original_duck_volume"] == 0.0
+    assert await runner.claim_dub_slot("p_zero") is True
+    assert await runner.claim_dub_slot("p_zero") is False
+    assert await delete_project_and_files(dry_settings.db_path, "p_zero", "legacy") is True
+    assert not dub_only_f.exists() and not cs_m4a_f.exists()
+    get_settings.cache_clear()

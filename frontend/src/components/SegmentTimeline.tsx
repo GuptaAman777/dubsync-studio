@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -15,6 +16,14 @@ import {
 } from "lucide-react";
 import type { ConfigCatalog, ProParams, Segment } from "../types";
 import { useI18n } from "../i18n";
+import { useClipPreview } from "../hooks/useClipPreview";
+import { formatTimecodeMs } from "../utils/time";
+import {
+  buildVoiceSelectOptions,
+  getSpeakerStyle,
+  makeVoiceComposite,
+  parseVoiceComposite,
+} from "../utils/speakers";
 import { ABCompareModal } from "./ABCompareModal";
 import { PixelSelect } from "./PixelSelect";
 
@@ -23,6 +32,7 @@ interface SegmentTimelineProps {
   catalog: ConfigCatalog | null;
   targetLanguage?: string;
   baselineModel?: string;
+  numSpeakers?: number;
   activeSegmentId: string | null;
   pauseSignal: number;
   onPreviewPlay: () => void;
@@ -37,6 +47,7 @@ interface SegmentTimelineProps {
       tts_model?: string;
       language_code?: string;
       pro_params?: ProParams;
+      force_refresh?: boolean;
     }
   ) => Promise<void>;
   onFlagBug: (segment: Segment) => void;
@@ -78,7 +89,7 @@ function MiniWaveform({ peaks, color }: { peaks: number[]; color: string }) {
       ref={ref}
       width={640}
       height={28}
-      className="block h-7 w-full rounded-[4px] border border-[#2A2D55] bg-[#0E0F26]"
+      className="block h-7 w-full rounded-lg border border-white/[0.09] bg-[#101223]"
     />
   );
 }
@@ -88,6 +99,7 @@ export function SegmentTimeline({
   catalog,
   targetLanguage = "hi-IN",
   baselineModel = "bulbul:v4-flash",
+  numSpeakers = 1,
   activeSegmentId,
   pauseSignal,
   onPreviewPlay,
@@ -97,60 +109,57 @@ export function SegmentTimeline({
 }: SegmentTimelineProps) {
   const { t } = useI18n();
   const [drafts, setDrafts] = useState<
-    Record<string, { baseVersion: string; text: string; params: ProParams }>
+    Record<
+      string,
+      {
+        baseVersion: string;
+        text: string;
+        speakerId: string;
+        ttsModel: string;
+        params: ProParams;
+      }
+    >
   >({});
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [busyMap, setBusyMap] = useState<Record<string, "beta" | "baseline">>({});
   const [soundHintSegId, setSoundHintSegId] = useState<string | null>(null);
   const [compareSeg, setCompareSeg] = useState<Segment | null>(null);
 
-  // Single shared audio element so previews NEVER overlap and can pause cleanly.
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playingKey, setPlayingKey] = useState<string | null>(null);
+  // Single token-guarded audio preview hook so rapid clicks never clobber state or hide decode errors
+  const preview = useClipPreview();
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const playingKey = preview.playingKey;
+  const stopPreview = preview.stop;
 
-  const stopPreview = () => {
-    const el = audioRef.current;
-    if (el) {
-      el.pause();
-      el.currentTime = 0;
+  // Keep the active playhead segment visible inside the timeline pane without scrolling the page.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    const row = activeSegmentId ? rowRefs.current[activeSegmentId] : null;
+    if (!container || !row) return;
+    const rowTop = row.offsetTop;
+    const rowBottom = rowTop + row.offsetHeight;
+    const viewTop = container.scrollTop;
+    const viewBottom = viewTop + container.clientHeight;
+    if (rowTop < viewTop + 8 || rowBottom > viewBottom - 8) {
+      container.scrollTo({
+        top: Math.max(0, rowTop - container.clientHeight / 2 + row.offsetHeight / 2),
+        behavior: "smooth",
+      });
     }
-    setPlayingKey(null);
-  };
+  }, [activeSegmentId]);
 
   // Stop preview when main DualVideoPlayer starts playing
   useEffect(() => {
     if (pauseSignal > 0) stopPreview();
-  }, [pauseSignal]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      const el = audioRef.current;
-      if (el) {
-        el.pause();
-        el.src = "";
-      }
-    };
-  }, []);
+  }, [pauseSignal, stopPreview]);
 
   const toggleAudio = (key: string, url: string | null) => {
     if (!url) return;
-    if (playingKey === key) {
-      stopPreview();
-      return;
+    if (playingKey !== key) {
+      onPreviewPlay();
     }
-    onPreviewPlay();
-    if (!audioRef.current) {
-      audioRef.current = new Audio();
-      audioRef.current.onended = () => setPlayingKey(null);
-      audioRef.current.onerror = () => setPlayingKey(null);
-    }
-    const el = audioRef.current;
-    el.pause();
-    el.src = url;
-    el.currentTime = 0;
-    setPlayingKey(key);
-    el.play().catch(() => setPlayingKey(null));
+    void preview.toggle(key, url);
   };
 
   const toggleExpand = (id: string) => {
@@ -172,7 +181,7 @@ export function SegmentTimeline({
   };
 
   const segVersion = (seg: Segment) =>
-    `${seg.beta_cache_key ?? ""}|${seg.speaker_id ?? ""}|${seg.dub_text ?? ""}`;
+    `${seg.beta_cache_key ?? ""}|${seg.speaker_id ?? ""}|${seg.tts_model ?? ""}|${seg.dub_text ?? ""}|${JSON.stringify(seg.pro_params ?? {})}`;
 
   const getDraft = (seg: Segment) => {
     const version = segVersion(seg);
@@ -183,13 +192,15 @@ export function SegmentTimeline({
     return {
       baseVersion: version,
       text: seg.dub_text,
+      speakerId: seg.speaker_id,
+      ttsModel: seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro",
       params: { ...seg.pro_params },
     };
   };
 
   const updateDraft = (
     seg: Segment,
-    patch: Partial<{ text: string; params: ProParams }>
+    patch: Partial<{ text: string; speakerId: string; ttsModel: string; params: ProParams }>
   ) => {
     const version = segVersion(seg);
     setDrafts((prev) => {
@@ -197,12 +208,20 @@ export function SegmentTimeline({
       const cur =
         saved && saved.baseVersion === version
           ? saved
-          : { baseVersion: version, text: seg.dub_text, params: { ...seg.pro_params } };
+          : {
+              baseVersion: version,
+              text: seg.dub_text,
+              speakerId: seg.speaker_id,
+              ttsModel: seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro",
+              params: { ...seg.pro_params },
+            };
       return {
         ...prev,
         [seg.id]: {
           baseVersion: version,
           text: patch.text ?? cur.text,
+          speakerId: patch.speakerId ?? cur.speakerId,
+          ttsModel: patch.ttsModel ?? cur.ttsModel,
           params: patch.params ?? cur.params,
         },
       };
@@ -216,7 +235,13 @@ export function SegmentTimeline({
       const cur =
         saved && saved.baseVersion === version
           ? saved
-          : { baseVersion: version, text: seg.dub_text, params: { ...seg.pro_params } };
+          : {
+              baseVersion: version,
+              text: seg.dub_text,
+              speakerId: seg.speaker_id,
+              ttsModel: seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro",
+              params: { ...seg.pro_params },
+            };
       const existing = cur.params.sound_tags ?? [];
       if (!existing.includes(tag) && existing.length >= 2) {
         setSoundHintSegId(seg.id);
@@ -241,11 +266,12 @@ export function SegmentTimeline({
     stopPreview();
     setBusyMap((prev) => ({ ...prev, [seg.id]: target }));
     try {
-      const segModel = seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro";
+      const segModel = draft.ttsModel || seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro";
       const supportsTags = segModel === "bulbul:v4-pro";
       await onRedub(seg.id, {
         target,
         dub_text: draft.text,
+        speaker_id: target === "beta" ? draft.speakerId : undefined,
         tts_model: target === "beta" ? segModel : undefined,
         pro_params: supportsTags
           ? draft.params
@@ -260,16 +286,38 @@ export function SegmentTimeline({
     }
   };
 
-  const fmtMs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+  const uniqueSpeakerLabels = useMemo(
+    () =>
+      new Set(
+        segments.map((s) => s.source_speaker_label).filter((lbl): lbl is string => Boolean(lbl))
+      ),
+    [segments]
+  );
+  const showSpeakerTags = numSpeakers > 1 || uniqueSpeakerLabels.size >= 2;
+  const drawerVoiceOptions = useMemo(
+    () => buildVoiceSelectOptions(catalog, targetLanguage, "all", true),
+    [catalog, targetLanguage]
+  );
+
+  const silentSegments = useMemo(
+    () =>
+      segments.filter(
+        (s) =>
+          s.dub_text.trim().length > 0 &&
+          typeof s.qa_metrics?.peak_dbfs === "number" &&
+          s.qa_metrics.peak_dbfs < -45
+      ),
+    [segments]
+  );
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 pb-1">
-        <div className="flex items-center gap-2.5">
-          <h3 className="text-lg font-semibold tracking-[-0.02em] text-[#F1F1F7]">
+    <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-col">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-[#E4E6F2]">
             {t("seg.title")}
           </h3>
-          <span className="font-pixel rounded-[4px] border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[11px] text-[#FFB053]">
+          <span className="font-mono-num rounded-md bg-[#1C1F38] px-1.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
             {segments.length}
           </span>
         </div>
@@ -277,7 +325,7 @@ export function SegmentTimeline({
         <button
           type="button"
           onClick={toggleExpandAll}
-          className="flex items-center gap-1.5 rounded-full border border-[#2A2D55] bg-[#181A3A] px-3 py-1 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+          className="studio-btn studio-btn-secondary px-2.5 py-1 text-[11px]"
         >
           {allExpanded ? (
             <>
@@ -293,6 +341,80 @@ export function SegmentTimeline({
         </button>
       </div>
 
+      {preview.previewError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-[#FFB053]/30 bg-[#FFB053]/10 px-3.5 py-2 text-[11px] text-[#FFE0B5]"
+        >
+          <span>{preview.previewError}</span>
+          <button
+            type="button"
+            onClick={() => preview.setPreviewError(null)}
+            className="shrink-0 font-semibold underline hover:text-white"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {silentSegments.length > 0 && (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-[11px] text-[#FFD0CC]"
+        >
+          <span>
+            <strong className="font-semibold text-[#FF8A80]">Silent audio detected: </strong>
+            Line{silentSegments.length > 1 ? "s" : ""}{" "}
+            {silentSegments.map((s) => `#${s.order_index + 1}`).join(", ")} below −45 dBFS.
+          </span>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={Boolean(busyMap[silentSegments[0].id])}
+              onClick={() => {
+                const seg = silentSegments[0];
+                setBusyMap((prev) => ({ ...prev, [seg.id]: "beta" }));
+                void onRedub(seg.id, { target: "beta", force_refresh: true }).finally(() => {
+                  setBusyMap((prev) => {
+                    const next = { ...prev };
+                    delete next[seg.id];
+                    return next;
+                  });
+                });
+              }}
+              className="shrink-0 rounded-md bg-[#FF8A80] px-2.5 py-1 text-[11px] font-semibold text-[#101223] transition hover:brightness-105 disabled:opacity-50"
+            >
+              Re-dub #{silentSegments[0].order_index + 1}
+            </button>
+            {silentSegments.length > 1 && (
+              <button
+                type="button"
+                disabled={silentSegments.some((s) => Boolean(busyMap[s.id]))}
+                onClick={() => {
+                  for (const seg of silentSegments) {
+                    setBusyMap((prev) => ({ ...prev, [seg.id]: "beta" }));
+                    void onRedub(seg.id, { target: "beta", force_refresh: true }).finally(() => {
+                      setBusyMap((prev) => {
+                        const next = { ...prev };
+                        delete next[seg.id];
+                        return next;
+                      });
+                    });
+                  }
+                }}
+                className="shrink-0 rounded-md border border-[#FF8A80]/55 bg-[#FF8A80]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFD0CC] transition hover:bg-[#FF8A80]/25 disabled:opacity-50"
+              >
+                Re-dub all ({silentSegments.length})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={scrollContainerRef}
+        className="relative min-h-0 flex-1 divide-y divide-white/[0.06] overflow-y-auto"
+      >
       {segments.map((seg, idx) => {
         const draft = getDraft(seg);
         const isActive = seg.id === activeSegmentId;
@@ -304,8 +426,19 @@ export function SegmentTimeline({
             qa.dead_air_flag ||
             seg.timing_overflow_warning
         );
-        const segModel = seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro";
+        const segModel = draft.ttsModel || seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro";
         const shortSegModel = segModel.replace("bulbul:", "");
+        const spBadgeStyle = showSpeakerTags ? getSpeakerStyle(seg.source_speaker_label) : null;
+        const ttsDurMs =
+          typeof seg.qa_metrics?.duration_ms === "number" && seg.qa_metrics.duration_ms > 0
+            ? seg.qa_metrics.duration_ms
+            : 0;
+        const tailGapMs = ttsDurMs > 0 ? Math.max(0, seg.duration_ms - ttsDurMs) : 0;
+        const hasDeadTail =
+          seg.duration_ms >= 3000 &&
+          ttsDurMs > 0 &&
+          tailGapMs >= 1500 &&
+          ttsDurMs / seg.duration_ms < 0.8;
         const resolvedBaseModel = seg.baseline_qa_metrics?.model || baselineModel || "bulbul:v4-flash";
         const shortBaseModel = resolvedBaseModel.replace("bulbul:", "");
         const baseSpeaker = seg.baseline_qa_metrics?.speaker_id || "";
@@ -314,18 +447,19 @@ export function SegmentTimeline({
         const soundTagsLen = supportsTags
           ? (draft.params.sound_tags ?? []).reduce((acc, tg) => acc + tg.length + 3, 0)
           : 0;
-        const charLen =
-          draft.text.length +
-          (supportsTags && draft.params.emotion_tag ? draft.params.emotion_tag.length + 2 : 0) +
-          soundTagsLen;
+        const emotionTagOverhead =
+          supportsTags && draft.params.emotion_tag ? draft.params.emotion_tag.length + 2 : 0;
+        const tagOverhead = supportsTags ? emotionTagOverhead + soundTagsLen : 0;
+        const charLen = draft.text.length + tagOverhead;
         const charLimit = supportsTags ? 500 : 2500;
+        const textMaxLen = Math.max(1, charLimit - tagOverhead);
         const segBusy = busyMap[seg.id];
         const modelBadge =
           segModel === "bulbul:v4-pro"
-            ? { text: "PRO", cls: "border-[#E96C2F]/70 bg-[#3A2212] text-[#FFB053]" }
+            ? { text: "PRO", cls: "bg-[#8196F8]/[0.12] text-[#8196F8]" }
             : segModel === "bulbul:v4-flash"
-            ? { text: "FLASH", cls: "border-[#8196F8]/70 bg-[#1B224D] text-[#A8B8FF]" }
-            : { text: "V3", cls: "border-[#6FD39C]/70 bg-[#13262B] text-[#6FD39C]" };
+            ? { text: "FLASH", cls: "bg-[#FFB053]/[0.12] text-[#FFB053]" }
+            : { text: "V3", cls: "bg-[#6FD39C]/[0.12] text-[#6FD39C]" };
         const betaKey = `${seg.id}:beta`;
         const baseKey = `${seg.id}:baseline`;
         const isBetaPlaying = playingKey === betaKey;
@@ -334,133 +468,171 @@ export function SegmentTimeline({
         return (
           <div
             key={seg.id}
-            className={`transition-all duration-150 ${
+            ref={(el) => {
+              rowRefs.current[seg.id] = el;
+            }}
+            className={`border-l-2 transition-colors duration-150 ${
               isActive
-                ? "pixel-card-beta"
+                ? "border-l-[#E96C2F] bg-[#232746]/80"
                 : isOpen
-                ? "pixel-card"
-                : "rounded-[6px] border-2 border-[#2A2D55] bg-[#181A3A] hover:border-[#F1F1F7]"
+                ? "border-l-[#8196F8]/60 bg-[#1C1F38]/60"
+                : "border-l-transparent hover:bg-[#1C1F38]/45"
             }`}
           >
-            {/* Compact Accordion Header Row (no nested buttons inside role="button") */}
-            <div className="flex items-center gap-2 px-3 py-2.5 select-none">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onJumpTo(seg.start_ms);
-                }}
-                title="Jump video here"
-                className="font-pixel shrink-0 rounded-[4px] border border-[#8196F8]/60 bg-[#0E0F26] px-1.5 py-0.5 text-[9px] text-[#8196F8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
-              >
-                {fmtMs(seg.start_ms)}–{fmtMs(seg.end_ms)}
-              </button>
-
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                onClick={() => toggleExpand(seg.id)}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              >
-                <span className="font-pixel shrink-0 text-[10px] text-[#E96C2F]">
-                  {String(idx + 1).padStart(2, "0")}
-                </span>
-
-                <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#F1F1F7]">
-                  {draft.text}
-                </span>
-
-                {supportsTags && draft.params.emotion_tag && (
-                  <span className="hidden shrink-0 rounded-[4px] border border-[#E96C2F]/60 bg-[#211B3F] px-1.5 py-0.5 font-mono text-[10px] text-[#FFB053] sm:inline-block">
-                    &lt;{draft.params.emotion_tag}&gt;
-                  </span>
-                )}
-
-                {supportsTags &&
-                  (draft.params.sound_tags ?? []).slice(0, 1).map((tg) => (
-                    <span
-                      key={tg}
-                      className="font-pixel hidden shrink-0 rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-1.5 py-0.5 text-[8px] text-[#A6A9C8] xl:inline-block"
-                    >
-                      [{tg}]
-                    </span>
-                  ))}
-
-                <span
-                  title={`Synthesized with ${segModel}`}
-                  className={`font-pixel hidden shrink-0 rounded-[3px] border px-1.5 py-0.5 text-[7.5px] uppercase sm:inline-block ${modelBadge.cls}`}
-                >
-                  {modelBadge.text}
-                </span>
-
-                {seg.timing_overflow_warning && (
-                  <span
-                    title="Timing overflow — tighten text"
-                    className="shrink-0 text-[#FF8A80]"
+            {/* Scannable Studio Row */}
+            <div className="flex items-start gap-2.5 px-3.5 py-2.5 select-none">
+              <div className="min-w-0 flex-1 text-left">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleExpand(seg.id)}
+                    className="font-mono-num text-[11px] font-semibold text-[#7C80A3] hover:text-[#E4E6F2]"
                   >
-                    <AlertTriangle className="h-3.5 w-3.5" />
+                    {String(idx + 1).padStart(2, "0")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onJumpTo(seg.start_ms)}
+                    title="Jump video here"
+                    className={`font-mono-num text-[11px] transition hover:underline ${
+                      isActive ? "text-[#FFB053]" : "text-[#7C80A3] hover:text-[#B8BCD4]"
+                    }`}
+                  >
+                    {formatTimecodeMs(seg.start_ms, true)} – {formatTimecodeMs(seg.end_ms, true)}
+                  </button>
+
+                  <span
+                    title={`Synthesized with ${segModel}`}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none uppercase tracking-wide ${modelBadge.cls}`}
+                  >
+                    {modelBadge.text}
                   </span>
-                )}
 
-                <span
-                  title={hasFlag ? "DSP QA alert detected" : "DSP QA healthy"}
-                  className={`inline-block h-2 w-2 shrink-0 rounded-[1px] border border-[#131313] ${
-                    hasFlag ? "bg-[#FFB053]" : "bg-[#6FD39C]"
+                  {spBadgeStyle && seg.source_speaker_label && (
+                    <span
+                      title={`Detected source speaker (${seg.source_speaker_label}) · Voice: ${draft.speakerId}`}
+                      className={`font-mono-num rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${spBadgeStyle.pillCls}`}
+                    >
+                      {spBadgeStyle.short}
+                    </span>
+                  )}
+
+                  {supportsTags && draft.params.emotion_tag && (
+                    <span className="font-mono-num hidden rounded bg-[#E96C2F]/[0.12] px-1.5 py-0.5 text-[10px] leading-none text-[#FFB053] sm:inline-block">
+                      &lt;{draft.params.emotion_tag}&gt;
+                    </span>
+                  )}
+
+                  {supportsTags &&
+                    (draft.params.sound_tags ?? []).slice(0, 1).map((tg) => (
+                      <span
+                        key={tg}
+                        className="font-mono-num hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] leading-none text-[#B8BCD4] xl:inline-block"
+                      >
+                        [{tg}]
+                      </span>
+                    ))}
+
+                  {seg.timing_overflow_warning ? (
+                    <span
+                      title="Timing overflow — tighten text"
+                      className="inline-flex items-center text-[#FF8A80]"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                    </span>
+                  ) : hasFlag ? (
+                    <span
+                      title="DSP QA alert detected"
+                      className="inline-flex items-center text-[#FFB053]"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                    </span>
+                  ) : hasDeadTail ? (
+                    <span
+                      title={`Voice ends ${(tailGapMs / 1000).toFixed(1)}s before this line ends (${formatTimecodeMs(ttsDurMs, true)} spoken in ${formatTimecodeMs(seg.duration_ms, true)}). Expand the wording or lower pace, then re-dub.`}
+                      className="font-mono-num inline-flex items-center gap-1 rounded bg-[#FFB053]/[0.12] px-1.5 py-0.5 text-[10px] leading-none text-[#FFB053]"
+                    >
+                      <AlertTriangle className="h-2.5 w-2.5" />
+                      {(tailGapMs / 1000).toFixed(1)}s gap
+                    </span>
+                  ) : (
+                    <CheckCircle2
+                      className="h-3.5 w-3.5 text-[#6FD39C]"
+                      aria-label="Synthesized and synced"
+                    />
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleExpand(seg.id)}
+                  className="block w-full text-left"
+                >
+                  <p
+                    className={`text-[14px] leading-[1.6] text-[#E4E6F2] ${
+                      isOpen ? "" : "line-clamp-2"
+                    }`}
+                  >
+                    {draft.text}
+                  </p>
+                </button>
+              </div>
+
+              {/* Quick Row Play/Pause & Expand Icon Buttons (matched calm visual weight) */}
+              <div className="flex shrink-0 items-center gap-1 pt-0.5">
+                <button
+                  type="button"
+                  disabled={!seg.beta_audio_url}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleAudio(betaKey, seg.beta_audio_url);
+                  }}
+                  title={isBetaPlaying ? `Pause ${shortSegModel} preview` : `Play ${shortSegModel} preview`}
+                  aria-label={isBetaPlaying ? `Pause ${shortSegModel} preview` : `Play ${shortSegModel} preview`}
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition disabled:opacity-35 ${
+                    isBetaPlaying
+                      ? "bg-[#E96C2F]/[0.18] text-[#FFB053]"
+                      : "text-[#7C80A3] hover:bg-white/[0.06] hover:text-[#E4E6F2]"
                   }`}
-                />
-              </button>
+                >
+                  {isBetaPlaying ? (
+                    <Pause className="h-3.5 w-3.5" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />
+                  )}
+                </button>
 
-              {/* Quick Row Play/Pause Pro Button */}
-              <button
-                type="button"
-                disabled={!seg.beta_audio_url}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleAudio(betaKey, seg.beta_audio_url);
-                }}
-                title={isBetaPlaying ? `Pause ${shortSegModel} preview` : `Play ${shortSegModel} preview`}
-                aria-label={isBetaPlaying ? `Pause ${shortSegModel} preview` : `Play ${shortSegModel} preview`}
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition disabled:opacity-35 ${
-                  isBetaPlaying
-                    ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
-                    : "border-[#2A2D55] bg-[#0E0F26] text-[#F1F1F7] hover:border-[#F1F1F7]"
-                }`}
-              >
-                {isBetaPlaying ? (
-                  <Pause className="h-3 w-3" />
-                ) : (
-                  <Play className="h-3 w-3 translate-x-[0.5px]" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleExpand(seg.id)}
-                aria-label={isOpen ? "Collapse segment" : "Expand segment"}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-[#A6A9C8] hover:text-[#F1F1F7]"
-              >
-                <ChevronDown
-                  className={`h-4 w-4 transition-transform duration-200 ${
-                    isOpen ? "rotate-180 text-[#E96C2F]" : ""
-                  }`}
-                />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => toggleExpand(seg.id)}
+                  aria-label={isOpen ? "Collapse segment" : "Expand segment"}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#7C80A3] transition hover:bg-white/[0.06] hover:text-[#E4E6F2]"
+                >
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform duration-200 ${
+                      isOpen ? "rotate-180 text-[#E96C2F]" : ""
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
 
             {/* Lazy-rendered Collapsible Body (removes hidden tab stops & boosts perf) */}
             {isOpen && (
-                <div className="space-y-3 border-t border-[#2A2D55] px-4 pb-4 pt-3 pixel-drop-in">
+                <div className="space-y-3 border-t border-white/[0.09] px-4 pb-4 pt-3 pixel-drop-in">
                   {/* Meta Pills Row */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#FFB053] bg-[#3A2A12] px-2.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#FFB053] bg-[#FFB053]/[0.12] px-2.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
                         <Zap className="h-3 w-3" />
                         {seg.prosody.summary || "Steady"}
                       </span>
                       {seg.prism_scores?.model && (
                         <span
                           title={`Calibrated by ${seg.prism_scores.model} · intensity ${(seg.prism_scores.intensity_score ?? 0).toFixed(1)}/4`}
-                          className="font-pixel inline-flex items-center gap-1 rounded-full border border-[#8196F8] bg-[#1B224D] px-2 py-0.5 text-[8.5px] uppercase text-[#A8B8FF]"
+                          className="font-mono-num inline-flex items-center gap-1 rounded-full border border-[#8196F8] bg-[#8196F8]/[0.12] px-2 py-0.5 text-[8.5px] uppercase text-[#A8B8FF]"
                         >
                           PRISM{" "}
                           {Math.round(
@@ -472,18 +644,18 @@ export function SegmentTimeline({
                       {seg.translate_model && (
                         <span
                           title={`Drafted by ${seg.translate_model}`}
-                          className="font-pixel inline-flex items-center rounded-full border border-[#6FD39C]/70 bg-[#13262B] px-2 py-0.5 text-[8.5px] uppercase text-[#6FD39C]"
+                          className="font-mono-num inline-flex items-center rounded-full border border-[#6FD39C]/70 bg-[#6FD39C]/10 px-2 py-0.5 text-[8.5px] uppercase text-[#6FD39C]"
                         >
                           {seg.translate_model}
                         </span>
                       )}
                       {seg.speed_factor_applied > 1.01 && (
-                        <span className="font-pixel rounded-full border border-[#2A2D55] bg-[#22255A] px-2 py-0.5 text-[9px] text-[#F1F1F7]">
+                        <span className="font-mono-num rounded-full border border-white/[0.09] bg-[#232746] px-2 py-0.5 text-[9px] text-[#E4E6F2]">
                           {seg.speed_factor_applied.toFixed(2)}×
                         </span>
                       )}
                       {seg.timing_overflow_warning && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#FF8A80] bg-[#2D1622] px-2 py-0.5 text-[10px] font-semibold text-[#FF8A80]">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#FF8A80] bg-[#FF8A80]/10 px-2 py-0.5 text-[10px] font-semibold text-[#FF8A80]">
                           <AlertTriangle className="h-3 w-3" />
                           {t("seg.tightenText")}
                         </span>
@@ -493,7 +665,7 @@ export function SegmentTimeline({
                     <button
                       type="button"
                       onClick={() => onFlagBug(seg)}
-                      className="flex items-center gap-1 rounded-full border-2 border-[#2A2D55] bg-[#0E0F26] px-2.5 py-0.5 text-[11px] font-semibold text-[#A6A9C8] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
+                      className="flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#101223] px-2.5 py-0.5 text-[11px] font-semibold text-[#7C80A3] transition hover:border-[#FF8A80] hover:text-[#FF8A80]"
                     >
                       <Flag className="h-3 w-3" />
                       {t("seg.flag")}
@@ -502,23 +674,23 @@ export function SegmentTimeline({
 
                   {/* Source -> Editable Dub */}
                   <div className="grid gap-3 md:grid-cols-2">
-                    <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3">
-                      <div className="font-pixel mb-1 text-[9px] uppercase text-[#8196F8]">
+                    <div className="rounded-lg border border-white/[0.09] bg-[#101223] p-3">
+                      <div className="font-mono-num mb-1 text-[9px] uppercase text-[#8196F8]">
                         {t("seg.originalTranscript")}
                       </div>
-                      <p className="text-xs leading-relaxed text-[#A6A9C8]">{seg.source_text}</p>
+                      <p className="text-xs leading-relaxed text-[#7C80A3]">{seg.source_text}</p>
                       {seg.translated_draft_text &&
                         seg.translated_draft_text.trim() !== seg.dub_text.trim() && (
-                          <div className="mt-2 border-t border-[#2A2D55] pt-1.5 text-[10px] text-[#6FD39C]/90">
-                            <span className="font-pixel text-[8px] uppercase text-[#6FD39C]">
+                          <div className="mt-2 border-t border-white/[0.09] pt-1.5 text-[10px] text-[#6FD39C]/90">
+                            <span className="font-mono-num text-[10px] font-semibold uppercase text-[#6FD39C]">
                               {seg.translate_model || "mayura:v1"} {t("seg.draft")}{" "}
                             </span>
                             {seg.translated_draft_text}
                           </div>
                         )}
                       {seg.prism_scores?.emotion_probabilities && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-[#2A2D55] pt-1.5">
-                          <span className="font-pixel mr-1 text-[7.5px] uppercase text-[#8196F8]">
+                        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-white/[0.09] pt-1.5">
+                          <span className="font-mono-num mr-1 text-[10px] font-semibold uppercase text-[#8196F8]">
                             Prism:
                           </span>
                           {Object.entries(seg.prism_scores.emotion_probabilities)
@@ -527,7 +699,7 @@ export function SegmentTimeline({
                             .map(([k, v]) => (
                               <span
                                 key={k}
-                                className="rounded-[3px] border border-[#2A2D55] bg-[#181A3A] px-1.5 py-0.5 font-mono text-[9px] text-[#A8B8FF]"
+                                className="rounded-md border border-white/[0.09] bg-[#1C1F38] px-1.5 py-0.5 font-mono text-[9px] text-[#A8B8FF]"
                               >
                                 {k} {Math.round(v * 100)}%
                               </span>
@@ -536,14 +708,14 @@ export function SegmentTimeline({
                       )}
                     </div>
 
-                    <div className="rounded-[6px] border border-[#2A2D55] bg-[#0E0F26] p-3 focus-within:border-[#E96C2F]">
+                    <div className="rounded-lg border border-white/[0.09] bg-[#101223] p-3 focus-within:border-[#E96C2F]">
                       <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="font-pixel whitespace-nowrap text-[9px] uppercase text-[#E96C2F]">
+                        <span className="font-mono-num whitespace-nowrap text-[9px] uppercase text-[#E96C2F]">
                           {t("seg.dubbedScript")}
                         </span>
                         <span
-                          className={`font-pixel shrink-0 text-[9px] ${
-                            charLen > charLimit - 20 ? "text-[#FF8A80]" : "text-[#A6A9C8]"
+                          className={`font-mono-num shrink-0 text-[9px] ${
+                            charLen > charLimit - 20 ? "text-[#FF8A80]" : "text-[#7C80A3]"
                           }`}
                         >
                           {charLen}/{charLimit}
@@ -551,16 +723,34 @@ export function SegmentTimeline({
                       </div>
                       <textarea
                         value={draft.text}
-                        maxLength={charLimit}
+                        maxLength={textMaxLen}
                         onChange={(e) => updateDraft(seg, { text: e.target.value })}
                         rows={2}
-                        className="w-full resize-none bg-transparent text-xs leading-relaxed text-[#F1F1F7] outline-none"
+                        className="w-full resize-none bg-transparent text-xs leading-relaxed text-[#E4E6F2] outline-none"
                       />
                     </div>
                   </div>
 
                   {/* Pro Controls */}
-                  <div className="flex flex-col gap-2.5 border-t border-[#2A2D55] pt-3">
+                  <div className="flex flex-col gap-2.5 border-t border-white/[0.09] pt-3">
+                    {/* Per-segment Voice Reassignment */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-medium text-[#7C80A3]">Voice</span>
+                      <PixelSelect
+                        ariaLabel="Segment voice and model"
+                        value={makeVoiceComposite(segModel, draft.speakerId)}
+                        options={drawerVoiceOptions}
+                        onChange={(raw) => {
+                          const { modelId, speakerId: nextSp } = parseVoiceComposite(raw);
+                          updateDraft(seg, { speakerId: nextSp, ttsModel: modelId });
+                        }}
+                        size="sm"
+                        searchable={drawerVoiceOptions.length > 4}
+                        menuMinWidth={360}
+                        className="w-[240px] max-w-full"
+                      />
+                    </div>
+
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {supportsTags ? (
@@ -595,10 +785,10 @@ export function SegmentTimeline({
                                     type="button"
                                     aria-pressed={active}
                                     onClick={() => toggleSoundTag(seg, tag)}
-                                    className={`font-pixel whitespace-nowrap rounded-[4px] border px-1.5 py-1 text-[9px] transition ${
+                                    className={`font-mono-num whitespace-nowrap rounded-lg border px-1.5 py-1 text-[9px] transition ${
                                       active
-                                        ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
-                                        : "border-[#2A2D55] bg-[#0E0F26] text-[#A6A9C8] hover:border-[#F1F1F7] hover:text-[#F1F1F7]"
+                                        ? "border-white/[0.10] bg-[#E96C2F] text-[#131313]"
+                                        : "border-white/[0.09] bg-[#101223] text-[#7C80A3] hover:border-white/[0.10] hover:text-[#E4E6F2]"
                                     }`}
                                   >
                                     [{tag}]
@@ -613,14 +803,14 @@ export function SegmentTimeline({
                             )}
                           </>
                         ) : (
-                          <span className="rounded-[4px] border border-[#2A2D55] bg-[#0E0F26] px-2.5 py-1 text-[10px] text-[#A6A9C8]">
+                          <span className="rounded-lg border border-white/[0.09] bg-[#101223] px-2.5 py-1 text-[10px] text-[#7C80A3]">
                             {t("seg.noTagsModel", { model: segModel })}
                           </span>
                         )}
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-3">
-                        <label className="flex items-center gap-1.5 text-[11px] text-[#A6A9C8]">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#7C80A3]">
                           {t("seg.pace")}
                           <input
                             type="range"
@@ -635,12 +825,12 @@ export function SegmentTimeline({
                             }
                             className="studio-range w-16"
                           />
-                          <span className="font-mono text-[11px] tabular-nums text-[#F1F1F7]">
+                          <span className="font-mono text-[11px] tabular-nums text-[#E4E6F2]">
                             {(draft.params.pace ?? 1.0).toFixed(2)}
                           </span>
                         </label>
 
-                        <label className="flex items-center gap-1.5 text-[11px] text-[#A6A9C8]">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#7C80A3]">
                           {t("seg.pitch")}
                           <input
                             type="range"
@@ -655,12 +845,12 @@ export function SegmentTimeline({
                             }
                             className="studio-range w-14"
                           />
-                          <span className="font-mono text-[11px] tabular-nums text-[#F1F1F7]">
+                          <span className="font-mono text-[11px] tabular-nums text-[#E4E6F2]">
                             {(draft.params.pitch ?? 0.0).toFixed(2)}
                           </span>
                         </label>
 
-                        <label className="flex items-center gap-1.5 text-[11px] text-[#A6A9C8]">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#7C80A3]">
                           {t("seg.loudness")}
                           <input
                             type="range"
@@ -675,7 +865,7 @@ export function SegmentTimeline({
                             }
                             className="studio-range w-14"
                           />
-                          <span className="font-mono text-[11px] tabular-nums text-[#F1F1F7]">
+                          <span className="font-mono text-[11px] tabular-nums text-[#E4E6F2]">
                             {(draft.params.loudness ?? 1.0).toFixed(2)}
                           </span>
                         </label>
@@ -688,10 +878,10 @@ export function SegmentTimeline({
                         type="button"
                         onClick={() => toggleAudio(betaKey, seg.beta_audio_url)}
                         disabled={!seg.beta_audio_url}
-                        className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
+                        className={`flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
                           isBetaPlaying
-                            ? "border-[#131313] bg-[#E96C2F] text-[#131313]"
-                            : "border-[#F1F1F7] bg-[#181A3A] text-[#F1F1F7] hover:bg-[#22255A]"
+                            ? "border-white/[0.10] bg-[#E96C2F] text-[#131313]"
+                            : "border-white/[0.10] bg-[#1C1F38] text-[#E4E6F2] hover:bg-[#232746]"
                         }`}
                       >
                         {isBetaPlaying ? (
@@ -708,7 +898,7 @@ export function SegmentTimeline({
                         type="button"
                         onClick={() => handleRedub(seg, "beta")}
                         disabled={Boolean(segBusy)}
-                        className="pixel-btn-pri flex items-center gap-1 px-3 py-1 text-[11px] disabled:opacity-50"
+                        className="studio-btn studio-btn-primary flex items-center gap-1 px-3 py-1 text-[11px] disabled:opacity-50"
                       >
                         {segBusy === "beta" ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
@@ -725,10 +915,10 @@ export function SegmentTimeline({
                             onClick={() => toggleAudio(baseKey, seg.baseline_audio_url)}
                             disabled={Boolean(segBusy)}
                             title={`Play cached ${resolvedBaseModel}${baseSpeaker ? ` · ${baseSpeaker}` : ""} · ${baseLang}`}
-                            className={`flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                            className={`flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
                               isBasePlaying
-                                ? "border-[#131313] bg-[#8196F8] text-[#131313]"
-                                : "border-[#8196F8] bg-[#22255A] text-[#F1F1F7] hover:bg-[#3133A3]"
+                                ? "border-white/[0.10] bg-[#8196F8] text-[#131313]"
+                                : "border-[#8196F8] bg-[#232746] text-[#E4E6F2] hover:bg-[#3133A3]"
                             }`}
                           >
                             {isBasePlaying ? (
@@ -746,7 +936,7 @@ export function SegmentTimeline({
                             disabled={Boolean(segBusy)}
                             aria-label="Change A/B compare settings"
                             title="Change compare model, language, gender & voice"
-                            className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#2A2D55] bg-[#181A3A] text-[#A6A9C8] transition hover:border-[#8196F8] hover:text-[#F1F1F7] disabled:opacity-50"
+                            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.09] bg-[#1C1F38] text-[#7C80A3] transition hover:border-[#8196F8] hover:text-[#E4E6F2] disabled:opacity-50"
                           >
                             {segBusy === "baseline" ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
@@ -761,7 +951,7 @@ export function SegmentTimeline({
                           onClick={() => setCompareSeg(seg)}
                           disabled={Boolean(segBusy)}
                           title={`Choose model, language & voice to compare against ${segModel}`}
-                          className="flex items-center gap-1 rounded-full border-2 border-[#8196F8] bg-[#22255A] px-3 py-1 text-[11px] font-semibold text-[#F1F1F7] transition hover:bg-[#3133A3] disabled:opacity-50"
+                          className="flex items-center gap-1 rounded-full border border-[#8196F8] bg-[#232746] px-3 py-1 text-[11px] font-semibold text-[#E4E6F2] transition hover:bg-[#3133A3] disabled:opacity-50"
                         >
                           {segBusy === "baseline" ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -781,6 +971,7 @@ export function SegmentTimeline({
           </div>
         );
       })}
+      </div>
 
       {compareSeg && (
         <ABCompareModal

@@ -75,7 +75,7 @@ export const ne: TranslationDict = {
   "drop.step3Title": "तुलना र एक्सपोर्ट गर्नुहोस्",
   "drop.step3Desc": "PRO बनाम FLASH बेसलाइन टेस्ट गर्नुहोस्, ब्याकग्राउन्ड डकिङ % मिलाउनुहोस्, र MP4, WAV र SRT डाउनलोड गर्नुहोस्।",
   "drop.heroTagline": "हरेक लाइन, इमोसन र भ्वाइसमा पूर्ण कन्ट्रोल राखेर कुनै पनि क्रिएटर भिडियोलाई स्वाभाविक भारतीय भाषामा डब गर्नुहोस्।",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "क्रिएटर भिडियोलाई स्वाभाविक भारतीय आवाजमा डब गर्नुहोस्",
   "drop.chipFlat": "फ्ल्याट भ्वाइस →",
   "drop.chipRedo": "पूरै क्लिप फेरि गर्नुहोस् →",

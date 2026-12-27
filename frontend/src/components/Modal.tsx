@@ -75,11 +75,11 @@ export function Modal({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
-      className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0E0F26]/85 p-3 backdrop-blur-sm sm:p-4"
+      className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#101223]/85 p-3 backdrop-blur-sm sm:p-4"
     >
       <div
         ref={dialogRef}
-        className={`pixel-modal step-scale-in flex max-h-[90vh] w-full flex-col ${maxWidthClass} ${
+        className={`studio-card border-white/[0.10] shadow-2xl shadow-black/60 step-scale-in flex max-h-[90vh] w-full flex-col ${maxWidthClass} ${
           allowOverflowVisible ? "overflow-visible" : "overflow-hidden"
         }`}
       >

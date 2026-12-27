@@ -247,45 +247,70 @@ class SarvamTranslateAdapter:
 
         limit = MAYURA_MAX_CHARS - 150 if model == "mayura:v1" else SARVAM_TRANSLATE_MAX_CHARS - 200
         cleaned_texts = [str(s.get("source_text") or "").replace("\n", " ").strip() for s in segments]
-        batches = _pack_chunks(cleaned_texts, max_chars=limit)
         translations: Dict[str, str] = {}
 
-        try:
-            for idxs in batches:
-                batch_lines = [cleaned_texts[i] for i in idxs]
-                joined = "\n".join(batch_lines)
-                res = await self._translate_one_text(
-                    text=joined,
-                    model=model,
-                    source_language=source_language,
-                    target_language=target_language,
-                    localization_style=localization_style,
-                    speaker_id=speaker_id,
-                    ordinal_texts=batch_lines,
-                )
-                out_lines = [ln.strip() for ln in str(res.get("translated_text") or "").splitlines() if ln.strip()]
-                if len(out_lines) == len(idxs):
-                    for i, line_out in zip(idxs, out_lines):
-                        translations[str(segments[i]["id"])] = line_out
-                elif len(idxs) == 1 and out_lines:
-                    translations[str(segments[idxs[0]]["id"])] = " ".join(out_lines)
+        # Group by assigned TTS voice gender on mayura:v1 so Indic verb gender agrees per speaker
+        # (solo or same-gender videos still collapse to 1 single API batch!).
+        gender_groups: Dict[str, List[int]] = {}
+        gender_rep_speaker: Dict[str, str] = {}
+        for idx, s in enumerate(segments):
+            seg_spk = str(s.get("speaker_id") or speaker_id or "")
+            g_key = (get_speaker_gender(seg_spk) or "unspecified") if model == "mayura:v1" else "all"
+            gender_groups.setdefault(g_key, []).append(idx)
+            gender_rep_speaker.setdefault(g_key, seg_spk or speaker_id)
+
+        max_extra_calls = max(4, min(12, len(segments) // 2))
+        extra_calls_left = max_extra_calls
+
+        async def _translate_sub_batch(sub_idxs: List[int], rep_spk: str) -> None:
+            nonlocal extra_calls_left
+            if not sub_idxs:
+                return
+            batch_lines = [cleaned_texts[i] for i in sub_idxs]
+            joined = "\n".join(batch_lines)
+            res = await self._translate_one_text(
+                text=joined,
+                model=model,
+                source_language=source_language,
+                target_language=target_language,
+                localization_style=localization_style,
+                speaker_id=rep_spk,
+                ordinal_texts=batch_lines,
+            )
+            out_lines = [ln.strip() for ln in str(res.get("translated_text") or "").splitlines() if ln.strip()]
+            if len(out_lines) == len(sub_idxs):
+                for i, line_out in zip(sub_idxs, out_lines):
+                    translations[str(segments[i]["id"])] = line_out
+            elif len(sub_idxs) == 1 and out_lines:
+                translations[str(segments[sub_idxs[0]]["id"])] = " ".join(out_lines)
+            elif len(sub_idxs) > 1 and extra_calls_left > 0:
+                extra_calls_left -= 1
+                mid = len(sub_idxs) // 2
+                await _translate_sub_batch(sub_idxs[:mid], rep_spk)
+                if extra_calls_left > 0:
+                    extra_calls_left -= 1
+                    await _translate_sub_batch(sub_idxs[mid:], rep_spk)
                 else:
-                    # Line count changed in batch output -> translate individually for exact alignment
-                    for i in idxs:
-                        if not cleaned_texts[i]:
-                            continue
-                        one = await self._translate_one_text(
-                            text=cleaned_texts[i],
-                            model=model,
-                            source_language=source_language,
-                            target_language=target_language,
-                            localization_style=localization_style,
-                            speaker_id=speaker_id,
-                            ordinal_texts=[cleaned_texts[i]],
-                        )
-                        txt = str(one.get("translated_text") or "").strip()
-                        if txt:
-                            translations[str(segments[i]["id"])] = txt
+                    logger.warning(
+                        "Translate split call budget (%d) exhausted; skipping %d remaining mismatched lines for LLM fallback.",
+                        max_extra_calls,
+                        len(sub_idxs) - mid,
+                    )
+            else:
+                logger.warning(
+                    "Translate line-count mismatch (%d -> %d) and split cap reached; leaving %d lines for LLM.",
+                    len(sub_idxs),
+                    len(out_lines),
+                    len(sub_idxs),
+                )
+
+        try:
+            for g_key, group_indices in gender_groups.items():
+                rep_spk = gender_rep_speaker[g_key]
+                group_texts = [cleaned_texts[i] for i in group_indices]
+                for sub_batch in _pack_chunks(group_texts, max_chars=limit):
+                    idxs = [group_indices[pos] for pos in sub_batch]
+                    await _translate_sub_batch(idxs, rep_spk)
         except LiveBudgetExceededError:
             raise
         except Exception as exc:

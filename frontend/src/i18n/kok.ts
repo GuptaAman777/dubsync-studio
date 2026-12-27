@@ -75,7 +75,7 @@ export const kok: TranslationDict = {
   "drop.step3Title": "कम्पेअर आनी एक्सपोर्ट करात",
   "drop.step3Desc": "PRO विरुद्ध FLASH बेसलायन टेस्ट करात, बॅकग्राउंड डकिंग % सेट करात, आनी MP4, WAV आनी SRT डाउनलोड करात.",
   "drop.heroTagline": "दरेक ओळ, इमोशन आनी आवाजाचेर पुराय कंट्रोल दवरून खंयचोय क्रिएटर व्हिडिओ नैसर्गिक भारतीय भासांनी डब करात.",
-  "drop.heroBadge": "CHECKPOINT 2",
+  "drop.heroBadge": "CHECKPOINT 3",
   "drop.heroTitle": "क्रिएटर व्हिडिओ नैसर्गिक भारतीय आवाजांनी डब करात",
   "drop.chipFlat": "फ्लॅट आवाज →",
   "drop.chipRedo": "सगळी क्लिप परत करात →",
