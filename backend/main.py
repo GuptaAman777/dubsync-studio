@@ -69,8 +69,10 @@ from backend.core.url_import import UrlImportError, _cleanup_stem_files, downloa
 from backend.core.security import (
     attach_session_cookie,
     decrypt_secret,
+    extract_client_ip,
     get_or_create_owner_id,
     get_user_session_row,
+    hash_client_ip,
     mark_session_ended,
     mask_api_key,
     resolve_effective_settings,
@@ -231,6 +233,7 @@ async def session_middleware(request: Request, call_next: Any) -> Response:
     else:
         owner_id, is_new = "legacy", False
     request.state.owner_id = owner_id
+    request.state.client_ip = extract_client_ip(request)
     response = await call_next(request)
     if settings.public_demo_mode and is_new and not is_public_demo_asset:
         attach_session_cookie(response, owner_id, request, settings)
@@ -241,16 +244,47 @@ def _owner_id(request: Request) -> str:
     return getattr(request.state, "owner_id", "legacy")
 
 
-async def _get_runner(owner_id: str = "legacy") -> JobRunner:
-    base = get_settings()
-    eff = await resolve_effective_settings(base, owner_id)
-    cache = RequestCache(
+def _client_ip(request: Request) -> str:
+    return getattr(request.state, "client_ip", None) or extract_client_ip(request)
+
+
+async def _build_request_cache(
+    base: Any,
+    eff: Any,
+    owner_id: str,
+    client_ip: str = "unknown",
+    *,
+    session_row: Optional[Dict[str, Any]] = None,
+    _has_row: bool = False,
+) -> RequestCache:
+    enforce_hosted = False
+    ip_hash = ""
+    if base.public_demo_mode and base.has_shared_demo_key:
+        row = session_row if _has_row else await get_user_session_row(base.db_path, owner_id)
+        user_key = decrypt_secret((row or {}).get("encrypted_api_key") or "", base)
+        is_cap_unlocked = bool((row or {}).get("cap_unlocked", 0))
+        if not user_key and not is_cap_unlocked:
+            enforce_hosted = True
+            ip_hash = hash_client_ip(client_ip, base)
+    return RequestCache(
         eff.db_path,
         eff.cache_audio_dir,
         eff.max_live_api_calls,
         owner_id=owner_id,
         secret=eff.sarvam_api_key,
+        enforce_hosted_caps=enforce_hosted,
+        client_ip_hash=ip_hash,
+        ip_live_cap=base.effective_ip_hosted_live_cap if enforce_hosted else 0,
+        ip_window_sec=base.effective_ip_hosted_window_sec,
+        global_live_cap=base.effective_global_hosted_live_cap if enforce_hosted else 0,
+        global_window_sec=base.effective_global_hosted_window_sec,
     )
+
+
+async def _get_runner(owner_id: str = "legacy", client_ip: str = "unknown") -> JobRunner:
+    base = get_settings()
+    eff = await resolve_effective_settings(base, owner_id)
+    cache = await _build_request_cache(base, eff, owner_id, client_ip)
     return JobRunner(cache, eff)
 
 
@@ -467,8 +501,9 @@ async def health(request: Request) -> Dict[str, Any]:
     base = get_settings()
     eff = await resolve_effective_settings(base, owner_id)
     bins = check_ffmpeg_binaries()
-    cache = RequestCache(eff.db_path, eff.cache_audio_dir, eff.max_live_api_calls, owner_id=owner_id)
+    cache = await _build_request_cache(base, eff, owner_id, _client_ip(request))
     ledger = await cache.ledger_summary()
+    hosted_quota = await cache.get_hosted_quota_status() if cache.enforce_hosted_caps else None
     return {
         "status": "ok",
         "dry_run": eff.dry_run,
@@ -495,6 +530,7 @@ async def health(request: Request) -> Dict[str, Any]:
             "session_ttl_hours": base.effective_session_ttl_hours,
         },
         "ledger": ledger,
+        **({"hosted_quota": hosted_quota} if hosted_quota is not None else {}),
     }
 
 
@@ -1197,7 +1233,7 @@ async def start_auto_dub(
 ) -> Dict[str, Any]:
     owner_id = _owner_id(request)
     await _serialize_project(project_id, owner_id)  # Verify ownership
-    runner = await _get_runner(owner_id)
+    runner = await _get_runner(owner_id, _client_ip(request))
     claimed = await runner.claim_dub_slot(project_id)
     if not claimed:
         raise HTTPException(
@@ -1232,7 +1268,7 @@ async def run_auto_dub_sync(
         raise HTTPException(status_code=403, detail="Synchronous dubbing endpoint is disabled on the public demo.")
     owner_id = _owner_id(request)
     await _serialize_project(project_id, owner_id)  # Verify ownership
-    runner = await _get_runner(owner_id)
+    runner = await _get_runner(owner_id, _client_ip(request))
     claimed = await runner.claim_dub_slot(project_id)
     if not claimed:
         raise HTTPException(
@@ -1308,7 +1344,7 @@ async def assign_speakers_and_dub(
             detail=f"Missing voice assignment for speaker(s): {', '.join(missing)}.",
         )
 
-    runner = await _get_runner(owner_id)
+    runner = await _get_runner(owner_id, _client_ip(request))
     validated_assignments: Dict[str, Dict[str, str]] = {}
     for lbl in required_labels:
         entry = body.speaker_map[lbl]
@@ -1372,7 +1408,7 @@ async def start_content_studio_dub(
 ) -> Dict[str, Any]:
     owner_id = _owner_id(request)
     await _serialize_project(project_id, owner_id)  # verify ownership
-    runner = await _get_runner(owner_id)
+    runner = await _get_runner(owner_id, _client_ip(request))
     adapter = SarvamContentStudioAdapter(runner.cache, runner.settings)
     claimed = await adapter.claim_processing_slot(project_id, body.input_mode)
     if not claimed:
@@ -1402,7 +1438,7 @@ async def sync_content_studio_job(project_id: str, request: Request) -> Dict[str
     """Poll existing Content Studio job_id and download completed exports (0 extra credits)."""
     owner_id = _owner_id(request)
     await _serialize_project(project_id, owner_id)  # verify ownership
-    runner = await _get_runner(owner_id)
+    runner = await _get_runner(owner_id, _client_ip(request))
     adapter = SarvamContentStudioAdapter(runner.cache, runner.settings)
     try:
         sync_res = await adapter.sync_existing_job(project_id)
@@ -1563,7 +1599,7 @@ async def redub_segment(
             raise HTTPException(status_code=404, detail="Segment not found")
         project_id = r[0]
 
-    runner = await _get_runner(owner_id)
+    runner = await _get_runner(owner_id, _client_ip(request))
     try:
         res = await runner.redub_single_segment(
             segment_id,
@@ -1622,7 +1658,7 @@ async def rebuild_export(
 ) -> Dict[str, Any]:
     owner_id = _owner_id(request)
     proj_view = await _serialize_project(project_id, owner_id)  # Verify ownership
-    runner = await _get_runner(owner_id)
+    runner = await _get_runner(owner_id, _client_ip(request))
     prev_qa = proj_view.get("mix_qa") or {}
     eff_preserve = (
         bool(prev_qa.get("preserve_background_stems"))
@@ -2022,7 +2058,7 @@ def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
     os.chmod(env_path, 0o600)
 
 
-async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
+async def _build_settings_response(owner_id: str = "legacy", client_ip: str = "unknown") -> Dict[str, Any]:
     base = get_settings()
     eff = await resolve_effective_settings(base, owner_id)
     row = await get_user_session_row(base.db_path, owner_id) if base.public_demo_mode else None
@@ -2030,8 +2066,11 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
     using_shared_key = bool(base.has_shared_demo_key and not user_key)
     key = eff.sarvam_api_key or ""
     has_key = bool(key and "your_sarvam" not in key)
-    cache = RequestCache(eff.db_path, eff.cache_audio_dir, eff.max_live_api_calls, owner_id=owner_id)
+    cache = await _build_request_cache(
+        base, eff, owner_id, client_ip, session_row=row, _has_row=base.public_demo_mode
+    )
     ledger = await cache.ledger_summary()
+    hosted_quota = await cache.get_hosted_quota_status() if cache.enforce_hosted_caps else None
     if base.public_demo_mode:
         storage = {
             "uploads_bytes": 0,
@@ -2093,6 +2132,7 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "max_video_duration_sec": base.effective_max_duration_sec,
         "session_ttl_hours": base.effective_session_ttl_hours,
         "ledger": ledger,
+        **({"hosted_quota": hosted_quota} if hosted_quota is not None else {}),
         "storage": storage,
         "options": {
             "stt_models": ["saaras:v4", "saaras:v3"],
@@ -2107,7 +2147,7 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
 
 @app.get("/api/settings")
 async def get_app_settings(request: Request) -> Dict[str, Any]:
-    return await _build_settings_response(_owner_id(request))
+    return await _build_settings_response(_owner_id(request), _client_ip(request))
 
 
 @app.post("/api/settings/unlock-cap")
@@ -2117,9 +2157,7 @@ async def unlock_api_calls_cap(body: UnlockCapRequest, request: Request) -> Dict
     if not base.admin_cap_password:
         raise HTTPException(status_code=403, detail="Admin cap password is not configured on this server.")
     owner_id = _owner_id(request)
-    # Use rightmost proxy-appended IP in X-Forwarded-For (never trust client-spoofed leftmost hop)
-    fwd_parts = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
-    client_ip = fwd_parts[-1] if fwd_parts else (request.client.host if request.client else "unknown")
+    client_ip = _client_ip(request)
     rate_keys = (f"ip:{client_ip}", f"owner:{owner_id}")
     for rk in rate_keys:
         _check_unlock_rate_limit(rk)
@@ -2145,7 +2183,7 @@ async def unlock_api_calls_cap(body: UnlockCapRequest, request: Request) -> Dict
         _write_env_updates(env_path, {"MAX_LIVE_API_CALLS": str(int(body.max_live_api_calls))})
         os.environ["MAX_LIVE_API_CALLS"] = str(int(body.max_live_api_calls))
         get_settings.cache_clear()
-    return await _build_settings_response(owner_id)
+    return await _build_settings_response(owner_id, client_ip)
 
 
 @app.post("/api/settings/lock-cap")
@@ -2160,7 +2198,7 @@ async def lock_api_calls_cap(request: Request) -> Dict[str, Any]:
             owner_id,
             cap_unlocked=False,
         )
-    return await _build_settings_response(owner_id)
+    return await _build_settings_response(owner_id, _client_ip(request))
 
 
 @app.post("/api/settings/verify-key")
@@ -2339,7 +2377,7 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
             enable_pro_streaming=body.enable_pro_streaming,
             stem_device=body.stem_device,
         )
-        return await _build_settings_response(owner_id)
+        return await _build_settings_response(owner_id, _client_ip(request))
 
     # Local single-user mode: update .env (0600) directly
     env_path = base.project_root / ".env"
@@ -2403,7 +2441,7 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
             os.environ[k] = v
         get_settings.cache_clear()
 
-    return await _build_settings_response(owner_id)
+    return await _build_settings_response(owner_id, _client_ip(request))
 
 
 # ---------------------------------------------------------------------------

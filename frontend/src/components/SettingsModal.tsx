@@ -617,6 +617,28 @@ export function SettingsModal({
                     </>
                   )}
                 </p>
+                {settings?.hosted_quota && settings.hosted_quota.ip_limit > 0 && (() => {
+                  const q = settings.hosted_quota;
+                  const fmtReset = (sec: number) => {
+                    if (sec <= 0) return "ready";
+                    const h = Math.floor(sec / 3600);
+                    const m = Math.max(h === 0 ? 1 : 0, Math.floor((sec % 3600) / 60));
+                    return h > 0 ? (m > 0 ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+                  };
+                  return (
+                    <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#16182D] px-3 py-2 text-[11px] text-[#B8BCD4]">
+                      <span>
+                        Hosted IP quota: <strong className="text-[#E4E6F2]">{q.ip_used}/{q.ip_limit}</strong>
+                        <span className="text-[#8E93B8]">
+                          {" "}· refreshes every {q.ip_window_hours}h{q.ip_reset_in_sec > 0 ? ` (${fmtReset(q.ip_reset_in_sec)})` : ""}
+                        </span>
+                      </span>
+                      <span className="text-[#8E93B8]">
+                        Global: {q.global_used}/{q.global_limit} · BYOK has no cap
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 <div className="grid gap-3 pt-1 sm:grid-cols-2">
                   {/* DRY RUN toggle */}

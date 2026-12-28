@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,6 +56,17 @@ def hash_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _format_reset_duration(seconds: float) -> str:
+    secs = max(0, int(round(seconds)))
+    hours, rem = divmod(secs, 3600)
+    mins = max(1 if secs > 0 and hours == 0 else 0, rem // 60)
+    if hours > 0 and mins > 0:
+        return f"{hours}h {mins}m"
+    if hours > 0:
+        return f"{hours}h"
+    return f"{mins}m"
+
+
 class RequestCache:
     def __init__(
         self,
@@ -63,6 +75,13 @@ class RequestCache:
         max_live_calls: Optional[int] = None,
         owner_id: str = "legacy",
         secret: Optional[str] = None,
+        *,
+        enforce_hosted_caps: bool = False,
+        client_ip_hash: str = "",
+        ip_live_cap: int = 0,
+        ip_window_sec: float = 36000.0,
+        global_live_cap: int = 0,
+        global_window_sec: float = 86400.0,
     ) -> None:
         settings = get_settings()
         self.db_path = db_path or settings.db_path
@@ -73,6 +92,13 @@ class RequestCache:
         )
         self.owner_id = owner_id or "legacy"
         self._secret = secret if secret is not None else settings.sarvam_api_key
+        # Strictly active only for hosted shared demo key sessions (BYOK bypasses both caps)
+        self.enforce_hosted_caps = bool(enforce_hosted_caps)
+        self.client_ip_hash = client_ip_hash or "unknown"
+        self.ip_live_cap = max(0, int(ip_live_cap))
+        self.ip_window_sec = max(60.0, float(ip_window_sec))
+        self.global_live_cap = max(0, int(global_live_cap))
+        self.global_window_sec = max(60.0, float(global_window_sec))
 
     def _scope_key(self, cache_key: str) -> str:
         if self.owner_id == "legacy":
@@ -211,6 +237,53 @@ class RequestCache:
             row = await cur.fetchone()
             return int(row[0]) if row else 0
 
+    async def _query_hosted_window(
+        self,
+        db: aiosqlite.Connection,
+        *,
+        ip_hash: Optional[str],
+        window_sec: float,
+        now_epoch: float,
+    ) -> tuple[int, int]:
+        cutoff = now_epoch - window_sec
+        if ip_hash is not None:
+            cur = await db.execute(
+                "SELECT COUNT(*), MIN(created_epoch) FROM hosted_spend_ledger "
+                "WHERE ip_hash = ? AND created_epoch >= ? AND COALESCE(status, 'ok') != 'cancelled'",
+                (ip_hash, cutoff),
+            )
+        else:
+            cur = await db.execute(
+                "SELECT COUNT(*), MIN(created_epoch) FROM hosted_spend_ledger "
+                "WHERE created_epoch >= ? AND COALESCE(status, 'ok') != 'cancelled'",
+                (cutoff,),
+            )
+        row = await cur.fetchone()
+        used = int(row[0] or 0) if row else 0
+        oldest = float(row[1]) if row and row[1] is not None else None
+        reset_in = max(0, int(round(oldest + window_sec - now_epoch))) if oldest is not None else 0
+        return used, reset_in
+
+    async def get_hosted_quota_status(self) -> Dict[str, Any]:
+        now_epoch = time.time()
+        async with open_db(self.db_path) as db:
+            ip_used, ip_reset = await self._query_hosted_window(
+                db, ip_hash=self.client_ip_hash, window_sec=self.ip_window_sec, now_epoch=now_epoch
+            )
+            global_used, global_reset = await self._query_hosted_window(
+                db, ip_hash=None, window_sec=self.global_window_sec, now_epoch=now_epoch
+            )
+        return {
+            "ip_used": ip_used,
+            "ip_limit": self.ip_live_cap,
+            "ip_window_hours": round(self.ip_window_sec / 3600.0, 2),
+            "ip_reset_in_sec": ip_reset,
+            "global_used": global_used,
+            "global_limit": self.global_live_cap,
+            "global_window_hours": round(self.global_window_sec / 3600.0, 2),
+            "global_reset_in_sec": global_reset,
+        }
+
     async def enforce_live_budget(self) -> None:
         used = await self.count_live_calls()
         if used >= self.max_live_calls:
@@ -218,13 +291,38 @@ class RequestCache:
                 f"Live Sarvam API call ceiling reached ({used}/{self.max_live_calls}). "
                 "Increase MAX_LIVE_API_CALLS in Settings or switch back to DRY_RUN=true."
             )
+        if not self.enforce_hosted_caps:
+            return
+        now_epoch = time.time()
+        async with open_db(self.db_path) as db:
+            if self.ip_live_cap > 0:
+                ip_used, ip_reset = await self._query_hosted_window(
+                    db, ip_hash=self.client_ip_hash, window_sec=self.ip_window_sec, now_epoch=now_epoch
+                )
+                if ip_used >= self.ip_live_cap:
+                    win_h = int(round(self.ip_window_sec / 3600.0))
+                    raise LiveBudgetExceededError(
+                        f"Hosted live API limit reached for your IP ({ip_used}/{self.ip_live_cap} calls in {win_h}h). "
+                        f"Refreshes in {_format_reset_duration(ip_reset)} — or add your own Sarvam API key in Settings (no limit)."
+                    )
+            if self.global_live_cap > 0:
+                global_used, global_reset = await self._query_hosted_window(
+                    db, ip_hash=None, window_sec=self.global_window_sec, now_epoch=now_epoch
+                )
+                if global_used >= self.global_live_cap:
+                    win_h = int(round(self.global_window_sec / 3600.0))
+                    raise LiveBudgetExceededError(
+                        f"Global hosted live API limit reached ({global_used}/{self.global_live_cap} calls in {win_h}h). "
+                        f"Refreshes in {_format_reset_duration(global_reset)} — or add your own Sarvam API key in Settings (no limit)."
+                    )
 
     async def reserve_live_slot(self, *, product: str, model: str) -> int:
         """
-        Atomically check MAX_LIVE_API_CALLS and insert a 'pending' ledger row inside
-        BEGIN IMMEDIATE so concurrent requests can never overshoot the budget (TOCTOU-safe).
+        Atomically check MAX_LIVE_API_CALLS (and hosted per-IP / global caps when active)
+        and insert a 'pending' ledger row inside BEGIN IMMEDIATE (TOCTOU-safe).
         """
         now = datetime.now(timezone.utc).isoformat()
+        now_epoch = time.time()
         async with open_db(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -241,12 +339,40 @@ class RequestCache:
                         f"Live Sarvam API call ceiling reached ({used}/{self.max_live_calls}). "
                         "Increase MAX_LIVE_API_CALLS in Settings or switch back to DRY_RUN=true."
                     )
+                if self.enforce_hosted_caps and self.ip_live_cap > 0:
+                    ip_used, ip_reset = await self._query_hosted_window(
+                        db, ip_hash=self.client_ip_hash, window_sec=self.ip_window_sec, now_epoch=now_epoch
+                    )
+                    if ip_used >= self.ip_live_cap:
+                        await db.execute("ROLLBACK")
+                        win_h = int(round(self.ip_window_sec / 3600.0))
+                        raise LiveBudgetExceededError(
+                            f"Hosted live API limit reached for your IP ({ip_used}/{self.ip_live_cap} calls in {win_h}h). "
+                            f"Refreshes in {_format_reset_duration(ip_reset)} — or add your own Sarvam API key in Settings (no limit)."
+                        )
+                if self.enforce_hosted_caps and self.global_live_cap > 0:
+                    global_used, global_reset = await self._query_hosted_window(
+                        db, ip_hash=None, window_sec=self.global_window_sec, now_epoch=now_epoch
+                    )
+                    if global_used >= self.global_live_cap:
+                        await db.execute("ROLLBACK")
+                        win_h = int(round(self.global_window_sec / 3600.0))
+                        raise LiveBudgetExceededError(
+                            f"Global hosted live API limit reached ({global_used}/{self.global_live_cap} calls in {win_h}h). "
+                            f"Refreshes in {_format_reset_duration(global_reset)} — or add your own Sarvam API key in Settings (no limit)."
+                        )
                 ins = await db.execute(
                     "INSERT INTO credit_ledger (owner_id, product, model, cache_hit, is_mock, status, created_at) "
                     "VALUES (?, ?, ?, 0, 0, 'pending', ?)",
                     (self.owner_id, product, model, now),
                 )
                 slot_id = int(ins.lastrowid or 0)
+                if self.enforce_hosted_caps:
+                    await db.execute(
+                        "INSERT INTO hosted_spend_ledger (ip_hash, owner_id, ledger_id, product, model, status, created_at, created_epoch) "
+                        "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+                        (self.client_ip_hash, self.owner_id, slot_id, product, model, now, now_epoch),
+                    )
                 await db.execute("COMMIT")
                 return slot_id
             except Exception:
@@ -265,6 +391,10 @@ class RequestCache:
                 "UPDATE credit_ledger SET status = ? WHERE id = ?",
                 (safe_status, slot_id),
             )
+            await db.execute(
+                "UPDATE hosted_spend_ledger SET status = ? WHERE ledger_id = ?",
+                (safe_status, slot_id),
+            )
             await db.commit()
 
     async def reconcile_ledger(self) -> int:
@@ -272,6 +402,9 @@ class RequestCache:
         async with open_db(self.db_path) as db:
             cur = await db.execute(
                 "UPDATE credit_ledger SET status = 'unknown_timeout' WHERE status = 'pending'"
+            )
+            await db.execute(
+                "UPDATE hosted_spend_ledger SET status = 'unknown_timeout' WHERE status = 'pending'"
             )
             await db.commit()
             return int(cur.rowcount or 0)

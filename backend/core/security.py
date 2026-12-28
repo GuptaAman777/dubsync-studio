@@ -163,6 +163,19 @@ async def mark_session_ended(db_path: Path, settings: Settings, owner_id: str) -
     return True
 
 
+def extract_client_ip(request: Request) -> str:
+    """Use rightmost proxy-appended hop in X-Forwarded-For (never trust client-spoofed leftmost hop)."""
+    fwd_parts = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
+    return fwd_parts[-1] if fwd_parts else (request.client.host if request.client else "unknown")
+
+
+def hash_client_ip(client_ip: str, settings: Settings) -> str:
+    """Privacy-preserving keyed HMAC-SHA256 digest of client IP for hosted rate/spend windows."""
+    secret = _load_or_create_secret(settings).encode("utf-8")
+    normalized = (client_ip or "unknown").strip().lower()
+    return hmac.new(secret, f"ip:{normalized}".encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+
 def verify_admin_cap_password(candidate: str, configured: str) -> bool:
     """Constant-time password check using SHA-256 digests (avoids length/timing leaks)."""
     if not configured or not candidate:

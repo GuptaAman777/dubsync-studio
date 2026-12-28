@@ -197,6 +197,15 @@ async def cleanup_expired_data(settings: Settings) -> dict[str, int]:
         deleted_sessions += cur_s.rowcount or 0
         await db.execute("DELETE FROM credit_ledger WHERE created_at < ?", (cutoff,))
         await db.execute("DELETE FROM bug_tickets WHERE created_at < ?", (cutoff,))
+        # Keep hosted IP/global spend rows until their full refresh windows expire (default 10h / 24h)
+        max_window_sec = max(
+            settings.effective_ip_hosted_window_sec,
+            settings.effective_global_hosted_window_sec,
+        )
+        await db.execute(
+            "DELETE FROM hosted_spend_ledger WHERE created_epoch < ?",
+            (datetime.now(timezone.utc).timestamp() - max_window_sec,),
+        )
         await db.commit()
 
     return {

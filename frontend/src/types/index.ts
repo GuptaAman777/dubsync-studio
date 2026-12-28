@@ -294,6 +294,17 @@ export interface LedgerSummary {
   }>;
 }
 
+export interface HostedQuotaInfo {
+  ip_used: number;
+  ip_limit: number;
+  ip_window_hours: number;
+  ip_reset_in_sec: number;
+  global_used: number;
+  global_limit: number;
+  global_window_hours: number;
+  global_reset_in_sec: number;
+}
+
 export interface HealthInfo {
   status: string;
   dry_run: boolean;
@@ -319,6 +330,7 @@ export interface HealthInfo {
     session_ttl_hours: number;
   };
   ledger: LedgerSummary;
+  hosted_quota?: HostedQuotaInfo | null;
 }
 
 export interface TelemetrySummary {
@@ -387,6 +399,7 @@ export interface AppSettings {
   max_video_duration_sec?: number;
   session_ttl_hours?: number;
   ledger: LedgerSummary;
+  hosted_quota?: HostedQuotaInfo | null;
   storage: {
     uploads_bytes: number;
     audio_cache_bytes: number;

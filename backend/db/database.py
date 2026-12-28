@@ -141,6 +141,18 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS hosted_spend_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip_hash TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    ledger_id INTEGER,
+    product TEXT NOT NULL,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ok',
+    created_at TEXT NOT NULL,
+    created_epoch REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bug_tickets (
     id TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL DEFAULT 'legacy',
@@ -211,6 +223,9 @@ async def init_db(db_path: Optional[Path] = None) -> Path:
         await db.execute("CREATE INDEX IF NOT EXISTS idx_segments_baseline_cache ON segments(baseline_cache_key)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner ON credit_ledger(owner_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_ledger_owner_budget ON credit_ledger(owner_id, cache_hit, is_mock)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_hosted_spend_ip ON hosted_spend_ledger(ip_hash, created_epoch, status)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_hosted_spend_global ON hosted_spend_ledger(created_epoch, status)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_hosted_spend_ledger_id ON hosted_spend_ledger(ledger_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_bugs_owner ON bug_tickets(owner_id, created_at)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_cache_owner ON api_cache(owner_id)")
         await db.commit()

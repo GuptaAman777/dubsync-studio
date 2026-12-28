@@ -451,6 +451,11 @@ class Settings(BaseSettings):
     admin_cap_password: str = Field(default="", alias="ADMIN_CAP_PASSWORD")
     sarvam_api_key: str = Field(default="", alias="SARVAM_API_KEY")
     max_live_api_calls: int = Field(default=25, alias="MAX_LIVE_API_CALLS")
+    # Global / per-IP spend caps for PUBLIC_DEMO_SHARED_KEY (hosted key only; BYOK bypasses both)
+    ip_hosted_live_cap: int = Field(default=0, alias="IP_HOSTED_LIVE_CAP")
+    ip_hosted_window_hours: float = Field(default=10.0, alias="IP_HOSTED_WINDOW_HOURS")
+    global_hosted_live_cap: int = Field(default=0, alias="GLOBAL_HOSTED_LIVE_CAP")
+    global_hosted_window_hours: float = Field(default=24.0, alias="GLOBAL_HOSTED_WINDOW_HOURS")
 
     sarvam_base_url: str = Field(default="https://api.sarvam.ai", alias="SARVAM_BASE_URL")
     sarvam_stt_model: str = Field(default="saaras:v4", alias="SARVAM_STT_MODEL")
@@ -524,6 +529,32 @@ class Settings(BaseSettings):
             and self.sarvam_api_key
             and "your_sarvam" not in self.sarvam_api_key
         )
+
+    @property
+    def effective_ip_hosted_live_cap(self) -> int:
+        if not self.has_shared_demo_key:
+            return 0
+        if self.ip_hosted_live_cap > 0:
+            return self.ip_hosted_live_cap
+        return max(0, int(self.max_live_api_calls or 25))
+
+    @property
+    def effective_ip_hosted_window_sec(self) -> float:
+        hours = self.ip_hosted_window_hours if self.ip_hosted_window_hours > 0 else 10.0
+        return float(hours) * 3600.0
+
+    @property
+    def effective_global_hosted_live_cap(self) -> int:
+        if not self.has_shared_demo_key:
+            return 0
+        if self.global_hosted_live_cap > 0:
+            return self.global_hosted_live_cap
+        return max(int(self.max_live_api_calls or 25) * 5, 500)
+
+    @property
+    def effective_global_hosted_window_sec(self) -> float:
+        hours = self.global_hosted_window_hours if self.global_hosted_window_hours > 0 else 24.0
+        return float(hours) * 3600.0
 
     @property
     def effective_session_ttl_hours(self) -> int:
