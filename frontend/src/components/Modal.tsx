@@ -42,7 +42,7 @@ export function Modal({
         const target = container.querySelector<HTMLElement>(
           'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
         );
-        target?.focus();
+        target?.focus({ preventScroll: true });
       }
     }, 10);
 
@@ -87,7 +87,9 @@ export function Modal({
         document.body.style.overflow = savedBodyOverflow ?? "";
         savedBodyOverflow = null;
       }
-      prevFocusRef.current?.focus();
+      if (prevFocusRef.current?.isConnected) {
+        prevFocusRef.current.focus({ preventScroll: true });
+      }
     };
   }, []);
 
@@ -99,7 +101,7 @@ export function Modal({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
-      className="step-backdrop-in fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#101223]/85 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center sm:p-4"
+      className="step-backdrop-in fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#0B0D1C]/88 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:items-center sm:p-4"
     >
       <div
         ref={dialogRef}

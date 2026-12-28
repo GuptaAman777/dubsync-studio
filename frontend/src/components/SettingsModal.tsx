@@ -354,11 +354,11 @@ export function SettingsModal({
   };
 
   return (
-    <Modal ariaLabel={t("settings.title")} onClose={onClose} maxWidthClass="max-w-2xl" allowOverflowVisible>
+    <Modal ariaLabel={t("settings.title")} onClose={onClose} maxWidthClass="max-w-2xl">
       <form
         onSubmit={handleSave}
         noValidate
-        className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[8px]"
+        className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[8px]"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/[0.09] bg-[#121428] px-6 py-4">

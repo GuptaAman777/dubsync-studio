@@ -63,7 +63,7 @@ const QUICK_STEPS: QuickStepItem[] = [
       },
     ],
     tips: [
- "Hosted demo limits clips to 50 MB / 1 min (60s) by default and wipes session data automatically when you leave. Running locally has no limits (0 = Unlimited).",
+ "Hosted demo limits clips to 50 MB / 2 min (120s) by default and wipes session data automatically when you leave. Running locally has no limits (0 = Unlimited).",
  "Press the + button on the tab bar any time to open a fresh Home tab and keep multiple videos going side-by-side.",
  "Under the hood, Auto-Dub runs the full 5-product Sarvam stack: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul.",
     ],
@@ -489,11 +489,25 @@ export function UploadDropzone({
     if (!onImportUrl || importingUrl || uploading) return;
     const trimmed = importUrl.trim();
     if (!trimmed) {
-      setUrlError("Paste a video URL (https://...) first.");
+      setUrlError(t("drop.urlErrEmpty"));
       return;
     }
     if (!/^https?:\/\//i.test(trimmed)) {
-      setUrlError("URL must start with http:// or https://");
+      setUrlError(t("drop.urlErrScheme"));
+      return;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (
+        (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+        !parsed.hostname ||
+        (parsed.hostname !== "localhost" && !parsed.hostname.includes("."))
+      ) {
+        setUrlError(t("drop.urlErrInvalid"));
+        return;
+      }
+    } catch {
+      setUrlError(t("drop.urlErrInvalid"));
       return;
     }
     setUrlError(null);
@@ -639,7 +653,7 @@ export function UploadDropzone({
                   )}
                   <span>
                     {loadingSample
-                      ? "Loading sample..."
+                      ? t("drop.sampleLoading")
                       : t("drop.sampleTry", {
                           sec: Math.round(sampleVideo.duration_sec ?? 0),
                           size: formatUploadBytes(sampleVideo.size_bytes ?? 0),
@@ -649,8 +663,8 @@ export function UploadDropzone({
                 <a
                   href="/api/sample-video/download"
                   download={sampleVideo.filename || "sample_test_video.mp4"}
-                  title="Download sample video"
-                  aria-label="Download sample video"
+                  title={t("drop.sampleDownloadTitle")}
+                  aria-label={t("drop.sampleDownloadTitle")}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/[0.09] bg-[#101223] text-[#8E93B8] transition hover:border-white/[0.18] hover:text-[#E4E6F2]"
                 >
                   <Download className="h-4 w-4" />
@@ -747,6 +761,7 @@ export function UploadDropzone({
       {!project && !uploading && onImportUrl && (
         <form
           onSubmit={handleUrlSubmit}
+          noValidate
           className="studio-card mx-auto w-full max-w-3xl space-y-2.5 px-4 py-3.5 sm:px-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -755,7 +770,7 @@ export function UploadDropzone({
               className="font-mono-num flex items-center gap-1.5 text-[11px] uppercase text-[#8196F8]"
             >
               <Link2 className="h-3.5 w-3.5 text-[#FFB053]" />
-              Or Import From Video URL
+              {t("drop.urlHeading")}
             </label>
             <span className="text-xs text-[#8E93B8]">
               YouTube · Instagram · X · TikTok · Direct MP4
@@ -766,7 +781,7 @@ export function UploadDropzone({
               id="dubsync-import-url"
               type="url"
               inputMode="url"
-              placeholder="https://www.youtube.com/watch?v=... or direct .mp4 URL"
+              placeholder={t("drop.urlPlaceholder")}
               value={importUrl}
               disabled={importingUrl}
               onChange={(e) => {
@@ -783,12 +798,12 @@ export function UploadDropzone({
               {importingUrl ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFB053]" />
-                  <span>Importing...</span>
+                  <span>{t("drop.urlImporting")}</span>
                 </>
               ) : (
                 <>
                   <Link2 className="h-3.5 w-3.5 text-[#FFB053]" />
-                  <span>Import URL</span>
+                  <span>{t("drop.urlImportBtn")}</span>
                 </>
               )}
             </button>
@@ -841,7 +856,7 @@ export function UploadDropzone({
             </div>
           )}
           {urlError && (
-            <div className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-2.5 py-1.5 text-[11px] text-[#FF8A80]">
+            <div role="alert" className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-2.5 py-1.5 text-[11px] text-[#FF8A80]">
               {urlError}
             </div>
           )}
@@ -1268,12 +1283,14 @@ export function UploadDropzone({
               <span className="h-2 w-2 shrink-0 rounded-full bg-[#E96C2F]" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#E4E6F2]">
-                  <span>{currentCp.label.replace("CHECKPOINT ", "Checkpoint ")}</span>
+                  <span>{currentCp.id === "cp4" ? t("cp.cp4Label") : currentCp.label}</span>
                   <span className="font-mono-num rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
-                    {CHECKPOINTS.length} milestones
+                    {t("cp.milestonesCount", { count: CHECKPOINTS.length })}
                   </span>
                 </div>
-                <p className="truncate text-xs text-[#8E93B8]">{currentCp.title}</p>
+                <p className="truncate text-xs text-[#8E93B8]">
+                  {currentCp.id === "cp4" ? t("cp.cp4Title") : currentCp.title}
+                </p>
               </div>
             </div>
             <button
@@ -1281,7 +1298,7 @@ export function UploadDropzone({
               onClick={onOpenCheckpoints}
               className="group studio-btn studio-btn-secondary h-10 w-full shrink-0 px-3.5 text-xs font-semibold sm:h-9 sm:w-auto"
             >
-              <span>View checkpoints</span>
+              <span>{t("cp.viewAll")}</span>
               <ArrowRight className="h-3.5 w-3.5 text-[#FFB053] transition-transform group-hover:translate-x-0.5" />
             </button>
           </div>
