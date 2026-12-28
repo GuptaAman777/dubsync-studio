@@ -476,6 +476,7 @@ export function DubConfigBar({
             searchPlaceholder="Search voices..."
             align="right"
             menuMinWidth={430}
+            menuMaxHeight={440}
             headerControls={
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div

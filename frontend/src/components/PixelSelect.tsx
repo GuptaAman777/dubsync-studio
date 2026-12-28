@@ -41,6 +41,7 @@ interface PixelSelectProps {
   searchPlaceholder?: string;
   align?: "left" | "right";
   menuMinWidth?: number;
+  menuMaxHeight?: number;
   disabled?: boolean;
   headerControls?: React.ReactNode;
   headerBanner?: React.ReactNode;
@@ -62,6 +63,7 @@ export function PixelSelect({
   searchPlaceholder = "Filter options...",
   align = "left",
   menuMinWidth,
+  menuMaxHeight = 340,
   disabled = false,
   headerControls,
   headerBanner,
@@ -134,9 +136,9 @@ export function PixelSelect({
     left = Math.max(pad, Math.min(left, vw - desiredW - pad));
     const spaceBelow = vh - rect.bottom - pad;
     const spaceAbove = rect.top - pad;
-    const estH = 300;
-    const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
-    const maxH = Math.max(140, Math.min(estH, openUp ? spaceAbove - 8 : spaceBelow - 8));
+    const estH = menuMaxHeight;
+    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const maxH = Math.max(180, Math.min(estH, openUp ? spaceAbove - 8 : spaceBelow - 8));
     const top = openUp ? Math.max(pad, rect.top - Math.min(estH, maxH) - 6) : rect.bottom + 6;
     setMenuPos({ top, left, width: desiredW, maxH });
   };
@@ -211,7 +213,7 @@ export function PixelSelect({
       window.removeEventListener("resize", onViewportChange);
       window.removeEventListener("scroll", onViewportChange, true);
     };
-  }, [open, closing, align, menuMinWidth]);
+  }, [open, closing, align, menuMinWidth, menuMaxHeight]);
 
   const handleSelect = (val: string) => {
     onChange(val);
