@@ -772,9 +772,7 @@ export function UploadDropzone({
               <Link2 className="h-3.5 w-3.5 text-[#FFB053]" />
               {t("drop.urlHeading")}
             </label>
-            <span className="text-xs text-[#8E93B8]">
-              YouTube · Instagram · X · TikTok · Direct MP4
-            </span>
+            <span className="text-xs text-[#8E93B8]">Direct MP4</span>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
