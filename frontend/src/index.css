@@ -627,6 +627,24 @@ button:active:not(:disabled) .studio-switch-lg[data-on="true"] .studio-switch-th
 [dir="rtl"] .seg-switch-3[data-index="2"] .seg-switch-thumb {
   transform: translateX(-200%);
 }
+.seg-switch-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.seg-switch-4 .seg-switch-thumb {
+  width: calc((100% - 4px) / 4);
+}
+.seg-switch-4[data-index="2"] .seg-switch-thumb {
+  transform: translateX(200%);
+}
+[dir="rtl"] .seg-switch-4[data-index="2"] .seg-switch-thumb {
+  transform: translateX(-200%);
+}
+.seg-switch-4[data-index="3"] .seg-switch-thumb {
+  transform: translateX(300%);
+}
+[dir="rtl"] .seg-switch-4[data-index="3"] .seg-switch-thumb {
+  transform: translateX(-300%);
+}
 
 @keyframes thumb-saving-pulse {
   0%, 100% { opacity: 1; }

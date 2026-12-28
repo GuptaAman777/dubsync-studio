@@ -244,7 +244,6 @@ const CHECKPOINTS: CheckpointRecord[] = [
     label: "CHECKPOINT 3",
     title: "Multi-Speaker, AI Stems, Audio Integrity & Studio UI",
     subtitle: "1–4 speaker diarization & additive overlap mixing, GPU/CPU AI stems, silent-WAV & Range guards, dead-tail auto-fit fix, Saved Videos library tab & studio UI overhaul.",
-    current: true,
     stackLabel: "6× Sarvam + MDX-Net",
     done: [
  "1–4 speaker diarization via Saaras v4 Batch API with word-overlap boundaries (fixed overlapping-word timestamp crash), 3–5s preview WAVs (HTTP 206), interactive SpeakerAssignModal & 1P–4P selector (1P solo path unchanged)",
@@ -263,11 +262,49 @@ const CHECKPOINTS: CheckpointRecord[] = [
     next: [
       {
         text: "Add global / per-IP spend cap guard for public hosted live keys",
-        status: "open",
-        badge: "FROM CP2",
+        status: "carried",
+        badge: "→ CP4",
       },
       {
         text: "Optimise the studio properly for mobile webview (touch layout, drawers & player)",
+        status: "done_in_next",
+        badge: "✓ CP4 (Mobile + UI)",
+      },
+      {
+        text: "Search for a lightweight model—or train one from scratch on past data—to judge voice emotion properly",
+        status: "carried",
+        badge: "→ CP4",
+      },
+      {
+        text: "Add 'Use Compare Take' button to promote a winning A/B test take into export",
+        status: "carried",
+        badge: "→ CP4",
+      },
+    ],
+    note: "(Feedback and feature ideas are always welcome via the in-app Flag Quirk tool.)",
+  },
+  {
+    id: "cp4",
+    label: "CHECKPOINT 4",
+    title: "Mobile Polish, Motion Craft, Local Stem Paths & 1080p60 Demos",
+    subtitle: "Full mobile/touch optimisation, cleaner Home screen, animated branding, sliding DRY/LIVE & gender controls, Checkpoints tab, Beta X-Ray polish, local stem path picker & 1080p60 demo videos.",
+    current: true,
+    stackLabel: "6× Sarvam + Mobile UI",
+    done: [
+      "Optimised mobile view across the entire studio: viewport-fit=cover, safe-area insets, 100dvh drawers & max-h-[90dvh] bottom-sheet modals, 16px mobile inputs (no iOS auto-zoom), coarse-pointer touch sizing & wider 126px Language button (Export & Beta X-Ray moved into Settings below sm:)",
+      "Production-ready Home screen cleanup: removed CHECKPOINT badge, 3 tech pills & (yt-dlp) clutter; added prominent dashed drop zone with Choose video file CTA; mobile Saved Videos shows latest 2 with View all →",
+      "Added configurable local AI stem paths (STEM_MODEL_DIR & STEM_GPU_LIB_DIR with RTLD_GLOBAL preload) and local-only directory browser (GET /api/fs/browse, blocked with 403 in public demo mode) plus live GPU/CPU UI updates",
+      "Smoothed motion & state transitions: 1-click GPU-composited sliding DRY | LIVE switch in TopBar (no layout-shifting spinner), unified .studio-switch & .seg-switch controls, flicker-free modal/range animations & background tab polling (2s hidden / 600ms visible) with live % in tab title",
+      "Redesigned DubConfigBar into a roomier 2×2 layout and integrated the 3-way sliding All | Male | Female filter directly inside the Voice & Model dropdown (skipping search auto-focus on touch devices)",
+      "Refined tab bar & Checkpoints UX: full-height tab click areas, separated Rename pencil & Close X buttons (double-click to rename horizontal tabs; stacked top/bottom in sidebar), and moved Checkpoints into a dedicated responsive tab (mobile sliding switcher + desktop card deck + Prev/Next)",
+      "Polished Beta X-Ray drawer: click-outside backdrop, RTL-aware slide-in, 3-column desktop KPI grid, softer Credit Ledger styling & 1-click Copy buttons for sanitized cURL and Raw QA JSON",
+      "Shipped animated Playhead Scan brand logo in TopBar and animated clipPath icons on Step 1/2/3 cards (upload, mic, film)",
+      "Recreated all 3 walkthrough demo videos at 1920×1080 · 60 fps (silent in-app tracks synced to 12 language MP3s + English-narrated docs/demo MP4s) with pixel-calibrated borders, live frame-0 thumbnails, ripple timing fixes & removed redundant 60 FPS badge from DemoVideoPlayer",
+      "Cleaned up repo & verified release: removed unused DEV_CHANGELOG.md, V2_CHANGELOG.md, requirements-dev.txt & docs/I18N_TRANSLATION_PROMPT.md, untracked/gitignored FEEDBACK.md & .venv symlink; passed 87/87 pytest tests & clean tsc + Vite build, live on Railway",
+    ],
+    next: [
+      {
+        text: "Add global / per-IP spend cap guard for public hosted live keys",
         status: "open",
         badge: "FROM CP2",
       },
@@ -1268,7 +1305,7 @@ export function UploadDropzone({
             </span>
           </div>
 
-          <div className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             {CHECKPOINTS.map((cp, idx) => {
               const total = cp.done.length + cp.next.length;
               const pct = Math.round((cp.done.length / Math.max(1, total)) * 100);
@@ -1279,22 +1316,30 @@ export function UploadDropzone({
                   ? t("cp.cp1Label")
                   : cp.id === "cp2"
                   ? t("cp.cp2Label")
-                  : t("cp.cp3Label");
+                  : cp.id === "cp3"
+                  ? t("cp.cp3Label")
+                  : t("cp.cp4Label");
               const cpTitle =
                 cp.id === "cp1"
                   ? t("cp.cp1Title")
                   : cp.id === "cp2"
                   ? t("cp.cp2Title")
-                  : t("cp.cp3Title");
+                  : cp.id === "cp3"
+                  ? t("cp.cp3Title")
+                  : t("cp.cp4Title");
               const cpSubtitle =
                 cp.id === "cp1"
                   ? t("cp.cp1Subtitle")
                   : cp.id === "cp2"
                   ? t("cp.cp2Subtitle")
-                  : t("cp.cp3Subtitle");
+                  : cp.id === "cp3"
+                  ? t("cp.cp3Subtitle")
+                  : t("cp.cp4Subtitle");
+              const nextCpBadge =
+                cp.id === "cp1" ? "CP2" : cp.id === "cp2" ? "CP3" : "CP4";
               const statusSummary = [
                 `${cp.done.length} shipped`,
-                carriedCount > 0 ? `${carriedCount} → ${cp.id === "cp1" ? "CP2" : "CP3"}` : null,
+                carriedCount > 0 ? `${carriedCount} → ${nextCpBadge}` : null,
                 openCount > 0 ? `${openCount} next` : null,
               ]
                 .filter(Boolean)
@@ -1379,19 +1424,25 @@ export function UploadDropzone({
             ? t("cp.cp1Label")
             : cp.id === "cp2"
             ? t("cp.cp2Label")
-            : t("cp.cp3Label");
+            : cp.id === "cp3"
+            ? t("cp.cp3Label")
+            : t("cp.cp4Label");
         const cpTitle =
           cp.id === "cp1"
             ? t("cp.cp1Title")
             : cp.id === "cp2"
             ? t("cp.cp2Title")
-            : t("cp.cp3Title");
+            : cp.id === "cp3"
+            ? t("cp.cp3Title")
+            : t("cp.cp4Title");
         const cpSubtitle =
           cp.id === "cp1"
             ? t("cp.cp1Subtitle")
             : cp.id === "cp2"
             ? t("cp.cp2Subtitle")
-            : t("cp.cp3Subtitle");
+            : cp.id === "cp3"
+            ? t("cp.cp3Subtitle")
+            : t("cp.cp4Subtitle");
         return (
           <div
             role="dialog"
@@ -1620,19 +1671,25 @@ export function CheckpointsTabView() {
         ? t("cp.cp1Label")
         : item.id === "cp2"
         ? t("cp.cp2Label")
-        : t("cp.cp3Label"),
+        : item.id === "cp3"
+        ? t("cp.cp3Label")
+        : t("cp.cp4Label"),
     title:
       item.id === "cp1"
         ? t("cp.cp1Title")
         : item.id === "cp2"
         ? t("cp.cp2Title")
-        : t("cp.cp3Title"),
+        : item.id === "cp3"
+        ? t("cp.cp3Title")
+        : t("cp.cp4Title"),
     subtitle:
       item.id === "cp1"
         ? t("cp.cp1Subtitle")
         : item.id === "cp2"
         ? t("cp.cp2Subtitle")
-        : t("cp.cp3Subtitle"),
+        : item.id === "cp3"
+        ? t("cp.cp3Subtitle")
+        : t("cp.cp4Subtitle"),
   });
 
   const active = cpMeta(cp);
@@ -1662,12 +1719,12 @@ export function CheckpointsTabView() {
         </div>
       </div>
 
-      {/* Mobile 3-way sliding milestone switcher (< md) */}
+      {/* Mobile 4-way sliding milestone switcher (< md) */}
       <div
         role="tablist"
         aria-label="Select checkpoint"
         data-index={String(selectedIdx)}
-        className="seg-switch seg-switch-3 w-full md:hidden"
+        className="seg-switch seg-switch-4 w-full md:hidden"
       >
         <span aria-hidden="true" className="seg-switch-thumb" />
         {CHECKPOINTS.map((item, i) => {
@@ -1694,8 +1751,8 @@ export function CheckpointsTabView() {
         })}
       </div>
 
-      {/* Desktop 3-column milestone selector deck (>= md) */}
-      <div role="tablist" aria-label="Select checkpoint" className="hidden gap-3.5 md:grid md:grid-cols-3">
+      {/* Desktop 4-column milestone selector deck (>= md; 2x2 on tablet, 4-across on lg) */}
+      <div role="tablist" aria-label="Select checkpoint" className="hidden gap-3.5 md:grid md:grid-cols-2 lg:grid-cols-4">
         {CHECKPOINTS.map((item, i) => {
           const isSel = i === selectedIdx;
           const m = cpMeta(item);
