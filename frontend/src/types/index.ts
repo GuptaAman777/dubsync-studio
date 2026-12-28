@@ -437,3 +437,12 @@ export interface SettingsUpdatePayload {
   max_video_duration_sec?: number;
   session_ttl_hours?: number;
 }
+
+export interface ApiKeyVerifyResponse {
+  valid: boolean | null;
+  status: "valid" | "invalid" | "rate_limited" | "unreachable" | "error";
+  source: "input" | "saved" | "hosted";
+  http_status: number | null;
+  latency_ms: number;
+  message: string;
+}

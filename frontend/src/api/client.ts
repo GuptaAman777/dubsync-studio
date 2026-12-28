@@ -1,4 +1,5 @@
 import type {
+  ApiKeyVerifyResponse,
   AppSettings,
   BugTicket,
   ConfigCatalog,
@@ -470,6 +471,16 @@ export const api = {
     }),
   lockApiCap: () =>
     req<AppSettings>("/api/settings/lock-cap", { method: "POST" }),
+  verifyApiKey: (sarvamApiKey?: string) =>
+    req<ApiKeyVerifyResponse>("/api/settings/verify-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        sarvamApiKey && sarvamApiKey.trim()
+          ? { sarvam_api_key: sarvamApiKey.trim() }
+          : {}
+      ),
+    }),
   updateSettings: (payload: SettingsUpdatePayload) =>
     req<AppSettings>("/api/settings", {
       method: "PUT",

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List, Literal, Optional
 
 import aiosqlite
+import httpx
 from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -1935,6 +1936,10 @@ class UnlockCapRequest(BaseModel):
     max_live_api_calls: Optional[int] = Field(default=None, ge=0, le=1_000_000)
 
 
+class VerifyApiKeyRequest(BaseModel):
+    sarvam_api_key: Optional[str] = Field(default=None, max_length=512)
+
+
 _UNLOCK_MAX_FAILS = 5
 _UNLOCK_WINDOW_SEC = 900.0  # 15 minutes
 _unlock_failures: Dict[str, List[float]] = {}
@@ -2156,6 +2161,84 @@ async def lock_api_calls_cap(request: Request) -> Dict[str, Any]:
             cap_unlocked=False,
         )
     return await _build_settings_response(owner_id)
+
+
+@app.post("/api/settings/verify-key")
+async def verify_sarvam_api_key(body: VerifyApiKeyRequest, request: Request) -> Dict[str, Any]:
+    """Zero-credit read-only probe verifying a supplied or saved Sarvam API key."""
+    base = get_settings()
+    owner_id = _owner_id(request)
+    eff = await resolve_effective_settings(base, owner_id)
+
+    supplied = (body.sarvam_api_key or "").strip()
+    if supplied:
+        candidate = _validate_env_value("SARVAM_API_KEY", supplied)
+        source = "input"
+    else:
+        candidate = (eff.sarvam_api_key or "").strip()
+        if not candidate:
+            raise HTTPException(status_code=400, detail="No Sarvam API key configured to verify.")
+        source = "hosted" if (base.public_demo_mode and eff.sarvam_api_key == base.sarvam_api_key) else "saved"
+
+    probe_url = f"{eff.sarvam_base_url.rstrip('/')}/speech-to-text/job/v1/00000000-0000-0000-0000-000000000000/status"
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(probe_url, headers={"api-subscription-key": candidate})
+    except (httpx.TimeoutException, httpx.TransportError):
+        latency_ms = int(round((time.perf_counter() - started) * 1000))
+        return {
+            "valid": None,
+            "status": "unreachable",
+            "source": source,
+            "http_status": None,
+            "latency_ms": latency_ms,
+            "message": "Could not reach Sarvam API. Check your connection and retry.",
+        }
+
+    latency_ms = int(round((time.perf_counter() - started) * 1000))
+    status_code = resp.status_code
+    body_lower = (resp.text or "").lower()
+    if status_code in (401, 403) or (
+        status_code == 400 and ("invalid_api_key" in body_lower or "invalid api key" in body_lower)
+    ):
+        return {
+            "valid": False,
+            "status": "invalid",
+            "source": source,
+            "http_status": status_code,
+            "latency_ms": latency_ms,
+            "message": sanitize_secret(
+                f"Invalid or expired Sarvam API key (HTTP {status_code}).",
+                candidate,
+            ),
+        }
+    if status_code == 429:
+        return {
+            "valid": True,
+            "status": "rate_limited",
+            "source": source,
+            "http_status": status_code,
+            "latency_ms": latency_ms,
+            "message": "Key accepted, but Sarvam rate-limited the check. Try again shortly.",
+        }
+    if status_code >= 500:
+        return {
+            "valid": None,
+            "status": "error",
+            "source": source,
+            "http_status": status_code,
+            "latency_ms": latency_ms,
+            "message": f"Sarvam API returned HTTP {status_code}. Try again shortly.",
+        }
+    return {
+        "valid": True,
+        "status": "valid",
+        "source": source,
+        "http_status": status_code,
+        "latency_ms": latency_ms,
+        "message": "API key is valid · 0 credits used.",
+    }
 
 
 @app.get("/api/fs/browse")

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Activity, ArrowUp, Check, ChevronDown, Eye, EyeOff, FileDown, Folder, FolderOpen, HardDrive, KeyRound, Loader2, Lock, PanelLeft, PanelTop, Trash2, Unlock, X } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUp, Check, ChevronDown, Eye, EyeOff, FileDown, Folder, FolderOpen, HardDrive, KeyRound, Loader2, Lock, PanelLeft, PanelTop, ShieldAlert, ShieldCheck, Trash2, Unlock, X } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
-import type { AppSettings, DirBrowseResponse } from "../types";
+import type { ApiKeyVerifyResponse, AppSettings, DirBrowseResponse } from "../types";
 import type { TabLayout } from "./ProjectTabBar";
 import { PixelIcon } from "./PixelIcon";
 import { PixelSelect } from "./PixelSelect";
@@ -47,6 +47,8 @@ export function SettingsModal({
   // Editable form state
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [showKey, setShowKey] = useState(false);
+  const [verifyingKey, setVerifyingKey] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<ApiKeyVerifyResponse | null>(null);
   const [dryRun, setDryRun] = useState(true);
   const [maxLiveCalls, setMaxLiveCalls] = useState(25);
   const [sttModel, setSttModel] = useState("saaras:v4");
@@ -261,6 +263,7 @@ export function SettingsModal({
       hydrate(updated);
       setApiKeyInput("");
       setShowKey(false);
+      setVerifyResult(null);
       setSavedOk(true);
       onSaved(updated);
       if (savedTimerRef.current !== null) {
@@ -309,6 +312,31 @@ export function SettingsModal({
     }
   };
 
+  const handleVerifyKey = async () => {
+    const typed = apiKeyInput.trim();
+    if (!typed && !settings?.has_api_key) return;
+    setVerifyingKey(true);
+    setVerifyResult(null);
+    setError(null);
+    try {
+      const res = await api.verifyApiKey(typed || undefined);
+      if (mountedRef.current) setVerifyResult(res);
+    } catch (err) {
+      if (mountedRef.current) {
+        setVerifyResult({
+          valid: null,
+          status: "error",
+          source: typed ? "input" : "saved",
+          http_status: null,
+          latency_ms: 0,
+          message: err instanceof Error ? err.message : "Failed to verify API key.",
+        });
+      }
+    } finally {
+      if (mountedRef.current) setVerifyingKey(false);
+    }
+  };
+
   const handleClearKey = async () => {
     setError(null);
     setSaving(true);
@@ -316,6 +344,7 @@ export function SettingsModal({
       const updated = await api.updateSettings({ clear_api_key: true });
       hydrate(updated);
       setApiKeyInput("");
+      setVerifyResult(null);
       onSaved(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to clear key");
@@ -466,12 +495,15 @@ export function SettingsModal({
                   </span>
                 </div>
 
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+                  <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
                     <input
                       type={showKey ? "text" : "password"}
                       value={apiKeyInput}
-                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      onChange={(e) => {
+                        setApiKeyInput(e.target.value);
+                        if (verifyResult) setVerifyResult(null);
+                      }}
                       autoComplete="off"
                       placeholder={
                         settings?.using_shared_key
@@ -486,11 +518,30 @@ export function SettingsModal({
                       type="button"
                       onClick={() => setShowKey((s) => !s)}
                       title={showKey ? "Hide key" : "Show key"}
+                      aria-label={showKey ? "Hide API key" : "Show API key"}
                       className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[#8E93B8] hover:text-[#E4E6F2]"
                     >
                       {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleVerifyKey()}
+                    disabled={verifyingKey || saving || (!apiKeyInput.trim() && !settings?.has_api_key)}
+                    title={
+                      apiKeyInput.trim()
+                        ? "Check typed API key with Sarvam (0 credits)"
+                        : "Check active saved API key with Sarvam (0 credits)"
+                    }
+                    className="studio-btn studio-btn-secondary h-9 shrink-0 px-3 text-xs disabled:opacity-40"
+                  >
+                    {verifyingKey ? (
+                      <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#8196F8]" />
+                    )}
+                    <span>{verifyingKey ? "Checking..." : "Verify Key"}</span>
+                  </button>
                   {settings?.has_api_key && !settings?.using_shared_key && (
                     confirmClearKey ? (
                       <div className="flex shrink-0 items-center gap-1">
@@ -527,6 +578,34 @@ export function SettingsModal({
                     )
                   )}
                 </div>
+                {verifyResult && (
+                  <div
+                    role="status"
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                      verifyResult.status === "valid"
+                        ? "border-[#6FD39C]/35 bg-[#6FD39C]/10 text-[#6FD39C]"
+                        : verifyResult.status === "invalid"
+                        ? "border-[#FF8A80]/35 bg-[#FF8A80]/10 text-[#FF8A80]"
+                        : "border-[#FFB053]/35 bg-[#FFB053]/10 text-[#FFB053]"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      {verifyResult.status === "valid" ? (
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                      ) : verifyResult.status === "invalid" ? (
+                        <ShieldAlert className="h-4 w-4 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                      )}
+                      <span className="truncate">{verifyResult.message}</span>
+                    </span>
+                    {verifyResult.latency_ms > 0 && (
+                      <span className="font-mono-num shrink-0 text-[11px] opacity-85">
+                        {verifyResult.latency_ms} ms
+                      </span>
+                    )}
+                  </div>
+                )}
                 <p className="text-[11px] text-[#8E93B8]">
                   {settings?.public_demo_mode ? (
                     <>
