@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Bug, Check, Copy, FileDown, X } from "lucide-react";
 import { useI18n } from "../i18n";
-import type { BugTicket, Segment, TelemetrySummary } from "../types";
+import type { BugTicket, HostedQuotaInfo, Segment, TelemetrySummary } from "../types";
 import { PixelSelect } from "./PixelSelect";
 
 interface BetaXRayDrawerProps {
@@ -9,6 +9,7 @@ interface BetaXRayDrawerProps {
   onClose: () => void;
   activeTtsModel?: string;
   telemetry: TelemetrySummary | null;
+  hostedQuota?: HostedQuotaInfo | null;
   bugs: BugTicket[];
   segments: Segment[];
   onExportFeedback: () => Promise<string>;
@@ -19,6 +20,7 @@ export function BetaXRayDrawer({
   onClose,
   activeTtsModel = "bulbul:v4-pro",
   telemetry,
+  hostedQuota = null,
   bugs,
   segments,
   onExportFeedback,
@@ -178,18 +180,24 @@ export function BetaXRayDrawer({
         </div>
 
         {/* Credit Ledger */}
-        {telemetry?.ledger && (
+        {telemetry?.ledger && (() => {
+          const activeQuota = hostedQuota && hostedQuota.ip_limit > 0 ? hostedQuota : null;
+          const liveCallsVal = activeQuota ? activeQuota.ip_used : telemetry.ledger.live_calls;
+          const liveLeftVal = activeQuota
+            ? Math.max(0, activeQuota.ip_limit - activeQuota.ip_used)
+            : telemetry.ledger.live_remaining;
+          return (
           <div className="rounded-xl border border-[#E96C2F]/35 bg-[#16182D] p-3.5">
             <div className="font-mono-num mb-2.5 flex items-center justify-between text-[11px] uppercase tracking-[0.04em] text-[#FFB053]">
               <span>{t("xray.ledger")}</span>
               <span className="text-[#8E93B8]">
-                {telemetry.ledger.live_remaining} left
+                {liveLeftVal} left
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
               <div className="rounded-lg border border-white/[0.07] bg-[#101223] p-2">
-                <div className="font-mono-num text-base font-semibold text-[#FFB053]">{telemetry.ledger.live_calls}</div>
-                <div className="text-[#8E93B8]">{t("xray.liveCalls")}</div>
+                <div className="font-mono-num text-base font-semibold text-[#FFB053]">{liveCallsVal}</div>
+                <div className="text-[#8E93B8]">{activeQuota ? "IP Live" : t("xray.liveCalls")}</div>
               </div>
               <div className="rounded-lg border border-white/[0.07] bg-[#101223] p-2">
                 <div className="font-mono-num text-base font-semibold text-[#6FD39C]">{telemetry.ledger.cache_hits}</div>
@@ -200,8 +208,15 @@ export function BetaXRayDrawer({
                 <div className="text-[#8E93B8]">{t("xray.mockCalls")}</div>
               </div>
             </div>
+            {activeQuota && (
+              <div className="font-mono-num mt-2 flex items-center justify-between text-[11px] text-[#8E93B8]">
+                <span>Session: {telemetry.ledger.live_calls} · Window: {activeQuota.ip_window_hours}h</span>
+                <span>Global: {activeQuota.global_used}/{activeQuota.global_limit}</span>
+              </div>
+            )}
           </div>
-        )}
+          );
+        })()}
 
         {/* Segment Raw Request / Sanitized cURL */}
         {activeSeg && (() => {

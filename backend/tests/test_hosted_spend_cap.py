@@ -162,3 +162,36 @@ async def test_cancelled_slot_refunds_hosted_quota(hosted_env):
     assert (await c.get_hosted_quota_status())["ip_used"] == 1
     await c.finalize_live_slot(slot, status="cancelled")
     assert (await c.get_hosted_quota_status())["ip_used"] == 0
+
+
+def test_extract_client_ip_railway_vs_generic(monkeypatch):
+    from starlette.requests import Request
+    from backend.core.security import extract_client_ip
+
+    def make_req(xff: str) -> Request:
+        return Request(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/settings",
+                "headers": [(b"x-forwarded-for", xff.encode("latin-1"))],
+                "client": ("10.0.0.1", 12345),
+            }
+        )
+
+    monkeypatch.delenv("RAILWAY_ENVIRONMENT", raising=False)
+    monkeypatch.delenv("RAILWAY_PROJECT_ID", raising=False)
+    monkeypatch.delenv("TRUST_LEFTMOST_XFF", raising=False)
+    assert extract_client_ip(make_req("1.1.1.1, 203.0.113.50")) == "203.0.113.50"
+
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
+    assert extract_client_ip(make_req("203.0.113.50, 100.64.0.1")) == "203.0.113.50"
+
+
+def test_hash_client_ip_groups_ipv6_64_and_unwraps_v4_mapped(hosted_env):
+    h1 = hash_client_ip("2409:40d0:1012:abcd:1111:2222:3333:4444", hosted_env)
+    h2 = hash_client_ip("2409:40d0:1012:abcd:9999:8888:7777:6666", hosted_env)
+    h_diff = hash_client_ip("2409:40d0:1012:abce:1111:2222:3333:4444", hosted_env)
+    assert h1 == h2
+    assert h1 != h_diff
+    assert hash_client_ip("::ffff:203.0.113.7", hosted_env) == hash_client_ip("203.0.113.7", hosted_env)

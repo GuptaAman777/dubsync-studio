@@ -1923,6 +1923,7 @@ export default function App() {
         onClose={() => setXrayOpen(false)}
         activeTtsModel={activeTtsModel}
         telemetry={telemetry}
+        hostedQuota={health?.hosted_quota}
         bugs={bugs}
         segments={project?.segments ?? []}
         onExportFeedback={handleExportFeedback}

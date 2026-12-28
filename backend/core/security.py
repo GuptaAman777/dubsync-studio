@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import os
 import secrets
 from datetime import datetime, timezone
@@ -164,15 +165,43 @@ async def mark_session_ended(db_path: Path, settings: Settings, owner_id: str) -
 
 
 def extract_client_ip(request: Request) -> str:
-    """Use rightmost proxy-appended hop in X-Forwarded-For (never trust client-spoofed leftmost hop)."""
+    """
+    Extract client IP from X-Forwarded-For:
+    - On Railway (RAILWAY_ENVIRONMENT / RAILWAY_PROJECT_ID set, or TRUST_LEFTMOST_XFF=true),
+      the edge overwrites client-supplied headers and puts the originating client IP leftmost.
+    - Elsewhere, keep the rightmost proxy-appended hop to avoid trusting spoofed leftmost hops.
+    """
     fwd_parts = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
-    return fwd_parts[-1] if fwd_parts else (request.client.host if request.client else "unknown")
+    if fwd_parts:
+        use_leftmost = bool(
+            os.environ.get("RAILWAY_ENVIRONMENT")
+            or os.environ.get("RAILWAY_PROJECT_ID")
+            or os.environ.get("TRUST_LEFTMOST_XFF", "").strip().lower() in ("1", "true", "yes")
+        )
+        return fwd_parts[0] if use_leftmost else fwd_parts[-1]
+    return request.client.host if request.client else "unknown"
+
+
+def _normalize_ip_for_bucket(client_ip: str) -> str:
+    raw = (client_ip or "unknown").strip().lower()
+    if "%" in raw:
+        raw = raw.split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return raw
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        # Group IPv6 /128 addresses (e.g. mobile hotspot & privacy rotations) by /64 prefix
+        return str(ipaddress.IPv6Network(f"{addr}/64", strict=False))
+    return str(addr)
 
 
 def hash_client_ip(client_ip: str, settings: Settings) -> str:
-    """Privacy-preserving keyed HMAC-SHA256 digest of client IP for hosted rate/spend windows."""
+    """Privacy-preserving keyed HMAC-SHA256 digest of normalized client IP (/64 for IPv6)."""
     secret = _load_or_create_secret(settings).encode("utf-8")
-    normalized = (client_ip or "unknown").strip().lower()
+    normalized = _normalize_ip_for_bucket(client_ip)
     return hmac.new(secret, f"ip:{normalized}".encode("utf-8"), hashlib.sha256).hexdigest()[:32]
 
 

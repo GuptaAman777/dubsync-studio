@@ -675,7 +675,12 @@ export function SettingsModal({
                     <span className="flex items-center justify-between text-[11px] font-medium text-[#8E93B8]">
                       <span>{t("settings.maxLive")}</span>
                       <span className="font-mono text-[#FFB053]">
-                        {t("settings.used", { count: settings?.ledger.live_calls ?? 0 })}
+                        {t("settings.used", {
+                          count:
+                            settings?.hosted_quota && settings.hosted_quota.ip_limit > 0
+                              ? settings.hosted_quota.ip_used
+                              : settings?.ledger.live_calls ?? 0,
+                        })}
                       </span>
                     </span>
                     <input

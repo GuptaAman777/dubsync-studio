@@ -31,6 +31,9 @@ export function TopBar({
 }: TopBarProps) {
   const { lang, setLang, t } = useI18n();
   const ledger = health?.ledger;
+  const hostedQuota = health?.hosted_quota && health.hosted_quota.ip_limit > 0 ? health.hosted_quota : null;
+  const displayLiveUsed = hostedQuota ? hostedQuota.ip_used : (ledger?.live_calls ?? 0);
+  const displayLiveMax = hostedQuota ? hostedQuota.ip_limit : (ledger?.max_live_calls ?? 0);
   const isChecking = health === null;
   const isDry = health?.dry_run ?? true;
   const displayModel = activeTtsModel || health?.models?.tts_beta || "bulbul:v4-pro";
@@ -99,7 +102,11 @@ export function TopBar({
               isChecking
                 ? t("top.connecting")
                 : `${isDry ? t("top.dryRun") : t("top.live")}${
-                    ledger ? ` · ${ledger.live_calls}/${ledger.max_live_calls} live · ${ledger.cache_hits} cached` : ""
+                    ledger
+                      ? hostedQuota
+                        ? ` · IP ${hostedQuota.ip_used}/${hostedQuota.ip_limit} (${hostedQuota.ip_window_hours}h) · Global ${hostedQuota.global_used}/${hostedQuota.global_limit} · ${ledger.cache_hits} cached`
+                        : ` · ${ledger.live_calls}/${ledger.max_live_calls} live · ${ledger.cache_hits} cached`
+                      : ""
                   } — click to switch to ${isDry ? (health?.has_api_key ? "LIVE" : "Settings") : "DRY RUN"}`
             }
           >
@@ -138,8 +145,8 @@ export function TopBar({
                 </span>
                 {ledger && (
                   <span className="hidden items-center gap-1.5 pe-1 xl:inline-flex">
-                    <span className="font-semibold text-[#E4E6F2]">{ledger.live_calls}</span>
-                    <span className="text-[#8E93B8]">/{ledger.max_live_calls}</span>
+                    <span className="font-semibold text-[#E4E6F2]">{displayLiveUsed}</span>
+                    <span className="text-[#8E93B8]">/{displayLiveMax}</span>
                     <span className="text-white/15">|</span>
                     <span className="text-[#8E93B8]">{t("top.cache")}</span>
                     <span className="font-semibold text-[#6FD39C]">{ledger.cache_hits}</span>
