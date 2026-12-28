@@ -27,6 +27,9 @@ export const en = {
   "tabs.collapse": "Collapse sidebar",
   "tabs.closeHome": "Close Home tab",
   "tabs.closeTab": "Close tab (project stays saved)",
+  "tabs.checkpoints": "Checkpoints",
+  "tabs.checkpointsMeta": "Milestones & changelog",
+  "tabs.libraryMeta": "{count} files · by date",
 
   // App banners & actions
   "app.tempWarningTitle": "Heads up — temporary session:",
@@ -34,7 +37,7 @@ export const en = {
     "All uploaded videos, cache, and progress are wiped automatically after you close this tab/browser. Export your .mp4 / .wav / .srt before leaving!",
   "app.clearSession": "Clear my session now",
   "app.loadingProject": "Loading project...",
-  "app.uploadAnother": "+ Upload another video",
+  "app.uploadAnother": "Upload another video",
   "app.downloadVideo": "Download Video",
   "app.downloadVideoTitle": "Download MP4, WAV & SRT",
   "app.downloadVideoStaleTitle": "Audio updated — rebuild & download MP4, WAV & SRT",
@@ -72,6 +75,8 @@ export const en = {
   "drop.tryIt": "READY TO UPLOAD",
   "drop.title": "Drop your video here",
   "drop.subtitle": "Supports MP4, MOV, MKV, and WebM",
+  "drop.chooseFile": "Choose video file",
+  "drop.viewAll": "View all",
   "drop.maxSize": "Max {mb} MB",
   "drop.maxDur": "Max {sec}s",
   "drop.autoClean": "Auto-cleans after {hours}h",

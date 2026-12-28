@@ -622,7 +622,7 @@ export function UploadDropzone({
               className="studio-btn studio-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
             >
               <Upload className="h-4 w-4" />
-              <span>Choose video file</span>
+              <span>{t("drop.chooseFile")}</span>
             </button>
             {sampleVideo?.available && onUseSample && (
               <>
@@ -944,7 +944,7 @@ export function UploadDropzone({
                   savedProjects.length > 6 ? "inline-flex" : "inline-flex sm:hidden"
                 }`}
               >
-                <span>View all</span>
+                <span>{t("drop.viewAll")}</span>
                 <ArrowRight className="h-3.5 w-3.5 text-[#FFB053] transition-transform group-hover:translate-x-0.5" />
               </button>
             )}

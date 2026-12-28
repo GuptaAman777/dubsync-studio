@@ -453,7 +453,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             src={videoSrc}
             muted
             playsInline
-            preload="metadata"
+            preload="auto"
             aria-label={`${title} walkthrough video`}
             onClick={() => void handleTogglePlay()}
             onDoubleClick={() => void toggleFullscreen()}

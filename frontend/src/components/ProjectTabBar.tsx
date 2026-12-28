@@ -54,6 +54,7 @@ export function ProjectTabBar({
   const { t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("dubsync_sidebar_collapsed") === "1";
@@ -72,6 +73,30 @@ export function ProjectTabBar({
     }
   }, [editingId]);
 
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !editingIdRef.current) {
+        setMobileDrawerOpen(false);
+      }
+    };
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onMqChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileDrawerOpen(false);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    mq.addEventListener("change", onMqChange);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+      mq.removeEventListener("change", onMqChange);
+    };
+  }, [mobileDrawerOpen]);
+
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -88,7 +113,7 @@ export function ProjectTabBar({
     if (tab.customTitle?.trim()) return tab.customTitle.trim();
     if (tab.kind === "home") return t("tabs.home");
     if (tab.kind === "library") return t("drop.savedVideos");
-    if (tab.kind === "checkpoints") return "Checkpoints";
+    if (tab.kind === "checkpoints") return t("tabs.checkpoints");
     return (tab.projectId && projectsBySummary.get(tab.projectId)?.title) || t("tabs.video");
   };
 
@@ -107,6 +132,37 @@ export function ProjectTabBar({
   const cancelRename = () => {
     editingIdRef.current = null;
     setEditingId(null);
+  };
+
+  const getMetaText = (tab: TabItem, proj?: ProjectSummary) => {
+    if (tab.kind === "library") return t("tabs.libraryMeta", { count: savedCount ?? projectsBySummary.size });
+    if (tab.kind === "checkpoints") return t("tabs.checkpointsMeta");
+    if (tab.kind === "home") return t("tabs.uploadLibrary");
+    return proj ? `${proj.target_language} · ${formatTimecodeMs(proj.duration_ms, true)}` : null;
+  };
+
+  const renderLeadingIcon = (tab: TabItem, proj: ProjectSummary | undefined, active: boolean, iconCls = "h-3.5 w-3.5") => {
+    if (tab.kind === "home") {
+      return <Home className={`${iconCls} shrink-0 ${active ? "text-[#E96C2F]" : "text-[#8E93B8]"}`} />;
+    }
+    if (tab.kind === "library") {
+      return <FolderOpen className={`${iconCls} shrink-0 ${active ? "text-[#8196F8]" : "text-[#8E93B8]"}`} />;
+    }
+    if (tab.kind === "checkpoints") {
+      return <Milestone className={`${iconCls} shrink-0 ${active ? "text-[#FFB053]" : "text-[#8E93B8]"}`} />;
+    }
+    return (
+      <span
+        className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+          proj ? statusDotClass(proj.status) : "bg-[#8196F8]"
+        }`}
+      />
+    );
+  };
+
+  const closeMobileDrawer = () => {
+    if (editingIdRef.current) cancelRename();
+    setMobileDrawerOpen(false);
   };
 
   const renderHorizontal = (extraCls = "") => (
@@ -157,7 +213,7 @@ export function ProjectTabBar({
                     onBlur={() => commitRename(tab.id)}
                     placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
                     aria-label={t("tabs.renamePlaceholder")}
-                    className="w-[128px] rounded-md border border-[#FFB053] bg-[#101223] px-2 py-1 text-xs font-medium text-[#E4E6F2] outline-none sm:w-[160px]"
+                    className="w-[128px] rounded-md border border-[#FFB053] bg-[#101223] px-2 py-1 text-base font-medium text-[#E4E6F2] outline-none sm:w-[160px] sm:text-xs"
                   />
                 </div>
               ) : (
@@ -244,19 +300,239 @@ export function ProjectTabBar({
     return renderHorizontal();
   }
 
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const activeProj = activeTab?.projectId ? projectsBySummary.get(activeTab.projectId) : undefined;
+  const activeLabel = activeTab ? getLabel(activeTab) : t("tabs.home");
+  const activeMeta = activeTab ? getMetaText(activeTab, activeProj) : null;
+
   return (
     <>
-      {/* Mobile falls back cleanly to horizontal strip so narrow screens keep full canvas width */}
-      {renderHorizontal("md:hidden")}
+      {/* Mobile Vertical Tabs Trigger Bar (< md) */}
+      <nav
+        aria-label="Project tabs"
+        className="flex items-center gap-2 border-b border-white/[0.08] bg-[#121428] px-3 py-2 md:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(true)}
+          aria-expanded={mobileDrawerOpen}
+          aria-controls="mobile-vertical-tabs-drawer"
+          aria-label={`Open tabs drawer (${tabs.length} open). Current tab: ${activeLabel}`}
+          className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-lg border px-3 text-start transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
+            activeTab?.kind === "project"
+              ? "border-[#E96C2F]/45 bg-[#1C1F38] text-[#E4E6F2]"
+              : "border-white/[0.10] bg-[#181B33] text-[#E4E6F2]"
+          }`}
+        >
+          <PanelLeftOpen className="h-4 w-4 shrink-0 text-[#8E93B8]" />
+          <span className="flex shrink-0 items-center">
+            {activeTab && renderLeadingIcon(activeTab, activeProj, true, "h-3.5 w-3.5")}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-semibold leading-tight text-[#E4E6F2]">
+              {activeLabel}
+            </span>
+            {activeMeta && (
+              <span className="font-mono-num mt-0.5 block truncate text-[11px] leading-tight text-[#8E93B8]">
+                {activeMeta}
+              </span>
+            )}
+          </span>
+          <span className="font-mono-num shrink-0 rounded-md bg-white/[0.08] px-2 py-0.5 text-[11px] font-semibold text-[#B8BCD4]">
+            {tabs.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onNewHomeTab();
+            setMobileDrawerOpen(false);
+          }}
+          title={t("tabs.newHome")}
+          aria-label={t("tabs.newHome")}
+          className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.10] bg-[#181B33] text-[#B8BCD4] transition-colors duration-150 active:bg-[#232746] active:text-[#FFB053] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+      </nav>
+
+      {/* Mobile Slide-Over Vertical Tabs Drawer (< md) */}
+      {mobileDrawerOpen && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeMobileDrawer();
+          }}
+          className="step-backdrop-in fixed inset-0 z-40 flex justify-start bg-[#0B0D1C]/70 backdrop-blur-[2px] md:hidden"
+        >
+          <aside
+            id="mobile-vertical-tabs-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("tabs.tabs")}
+            className="drawer-slide-in-start flex h-[100dvh] w-[min(86vw,320px)] flex-col border-e border-white/[0.10] bg-[#121428] shadow-2xl shadow-black/75"
+          >
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#B8BCD4]">
+                <span>{t("tabs.tabs")}</span>
+                <span className="font-mono-num rounded bg-white/[0.08] px-2 py-0.5 text-[11px] text-[#E4E6F2]">
+                  {tabs.length}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={closeMobileDrawer}
+                aria-label="Close tabs drawer"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#181B33] text-[#B8BCD4] active:bg-[#232746] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* New Home Tab CTA */}
+            <div className="p-3 pb-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onNewHomeTab();
+                  setMobileDrawerOpen(false);
+                }}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.16] bg-[#16182D] px-3 text-sm font-medium text-[#E4E6F2] transition-colors active:border-[#FFB053]/60 active:bg-[#1C1F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+              >
+                <Plus className="h-4 w-4 shrink-0 text-[#FFB053]" />
+                <span>{t("tabs.newHome")}</span>
+              </button>
+            </div>
+
+            {/* Scrollable Vertical Tab Cards */}
+            <div
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="Open tabs"
+              className="flex-1 space-y-2 overflow-y-auto px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 [-webkit-overflow-scrolling:touch]"
+            >
+              {tabs.map((tab) => {
+                const active = tab.id === activeTabId;
+                const isHome = tab.kind === "home";
+                const isLibrary = tab.kind === "library";
+                const isCheckpoints = tab.kind === "checkpoints";
+                const proj = tab.projectId ? projectsBySummary.get(tab.projectId) : undefined;
+                const label = getLabel(tab);
+                const hasClose = tabs.length > 1;
+                const isEditing = editingId === tab.id;
+                const metaText = getMetaText(tab, proj);
+
+                return (
+                  <div
+                    key={tab.id}
+                    className={`flex min-h-[60px] items-stretch rounded-xl border transition-colors duration-150 ${
+                      active
+                        ? isHome || isLibrary || isCheckpoints
+                          ? "border-[#8196F8]/55 bg-[#1C1F38] text-[#E4E6F2]"
+                          : "border-[#E96C2F]/60 bg-[#1C1F38] text-[#E4E6F2]"
+                        : "border-white/[0.07] bg-[#16182D]/70 text-[#B8BCD4]"
+                    }`}
+                  >
+                    {isEditing ? (
+                      <div className="flex flex-1 items-center gap-2 px-3 py-2.5">
+                        <span className="flex shrink-0 items-center">
+                          {renderLeadingIcon(tab, proj, active, "h-4 w-4")}
+                        </span>
+                        <input
+                          ref={inputRef}
+                          type="text"
+                          maxLength={60}
+                          value={draftTitle}
+                          onChange={(e) => setDraftTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitRename(tab.id);
+                            else if (e.key === "Escape") cancelRename();
+                          }}
+                          onBlur={() => commitRename(tab.id)}
+                          placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
+                          aria-label={t("tabs.renamePlaceholder")}
+                          className="min-w-0 flex-1 rounded-lg border border-[#FFB053] bg-[#101223] px-2.5 py-2 text-base font-medium text-[#E4E6F2] outline-none"
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => {
+                            onSelectTab(tab.id);
+                            setMobileDrawerOpen(false);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-3 self-stretch rounded-s-xl px-3.5 py-2.5 text-start active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8196F8]"
+                        >
+                          <span className="flex shrink-0 items-center">
+                            {renderLeadingIcon(tab, proj, active, "h-4 w-4")}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span
+                              className={`block truncate text-[14px] leading-snug ${
+                                active ? "font-semibold text-[#E4E6F2]" : "font-medium text-[#B8BCD4]"
+                              }`}
+                            >
+                              {label}
+                            </span>
+                            {metaText && (
+                              <span className="font-mono-num mt-0.5 block truncate text-[11px] text-[#8E93B8]">
+                                {metaText}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+
+                        {/* Always-visible, vertically separated Rename & Close buttons (zero hover dependency / misclicks) */}
+                        <div className="flex shrink-0 flex-col items-center justify-between gap-1.5 py-1.5 pe-1.5">
+                          {hasClose ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onCloseTab(tab.id);
+                              }}
+                              aria-label={`Close ${label}`}
+                              className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8E93B8] active:bg-[#FF8A80]/20 active:text-[#FF8A80] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          ) : (
+                            <span className="h-9 w-9" aria-hidden="true" />
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              startRename(tab);
+                            }}
+                            aria-label={`Rename ${label}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8E93B8] active:bg-white/[0.10] active:text-[#FFB053] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* Desktop Vertical Sidebar */}
       <aside
         aria-label="Project tabs sidebar"
-        className={`hidden shrink-0 border-r border-white/[0.08] bg-[#121428] md:block md:self-stretch transition-[width] duration-150 ${
+        className={`hidden shrink-0 border-e border-white/[0.08] bg-[#121428] md:block md:self-stretch transition-[width] duration-150 ${
           collapsed ? "w-[58px]" : "w-[244px]"
         }`}
       >
-        <div className="flex h-full flex-col md:sticky md:top-[57px] md:h-[calc(100vh-57px)] md:max-h-[calc(100vh-57px)]">
+        <div className="flex h-full flex-col md:sticky md:top-[57px] md:h-[calc(100dvh-57px)] md:max-h-[calc(100dvh-57px)]">
         {/* Sidebar Header */}
         <div
           className={`flex items-center border-b border-white/[0.08] px-3 py-2.5 ${
@@ -313,15 +589,7 @@ export function ProjectTabBar({
             const label = getLabel(tab);
             const hasClose = tabs.length > 1;
             const isEditing = editingId === tab.id;
-            const metaText = isLibrary
-              ? `${savedCount ?? projectsBySummary.size} files · by date`
-              : isCheckpoints
-              ? "Milestones & changelog"
-              : !isHome && proj
-              ? `${proj.target_language} · ${formatTimecodeMs(proj.duration_ms, true)}`
-              : isHome
-              ? t("tabs.uploadLibrary")
-              : null;
+            const metaText = getMetaText(tab, proj);
 
             return (
               <div
@@ -367,7 +635,7 @@ export function ProjectTabBar({
                           className={`h-4 w-4 ${active ? "text-[#FFB053]" : "text-[#8E93B8]"}`}
                         />
                         <span
-                          className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[#121428] ${
+                          className={`absolute -end-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[#121428] ${
                             proj ? statusDotClass(proj.status) : "bg-[#8196F8]"
                           }`}
                         />
@@ -377,31 +645,7 @@ export function ProjectTabBar({
                 ) : (
                   <>
                     <div className="mt-0.5 flex shrink-0 items-center gap-1.5">
-                      {isHome ? (
-                        <Home
-                          className={`h-3.5 w-3.5 ${
-                            active ? "text-[#E96C2F]" : "text-[#8E93B8]"
-                          }`}
-                        />
-                      ) : isLibrary ? (
-                        <FolderOpen
-                          className={`h-3.5 w-3.5 ${
-                            active ? "text-[#8196F8]" : "text-[#8E93B8]"
-                          }`}
-                        />
-                      ) : isCheckpoints ? (
-                        <Milestone
-                          className={`h-3.5 w-3.5 ${
-                            active ? "text-[#FFB053]" : "text-[#8E93B8]"
-                          }`}
-                        />
-                      ) : (
-                        <span
-                          className={`inline-block h-2 w-2 rounded-full ${
-                            proj ? statusDotClass(proj.status) : "bg-[#8196F8]"
-                          }`}
-                        />
-                      )}
+                      {renderLeadingIcon(tab, proj, active, "h-3.5 w-3.5")}
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -428,7 +672,7 @@ export function ProjectTabBar({
                           aria-selected={active}
                           onClick={() => onSelectTab(tab.id)}
                           title={`${label} (double-click to rename)`}
-                          className="block w-full rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+                          className="block w-full rounded text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                         >
                           <div
                             className={`truncate text-xs leading-snug ${

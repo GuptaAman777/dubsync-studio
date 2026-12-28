@@ -222,7 +222,8 @@ async def session_middleware(request: Request, call_next: Any) -> Response:
                 content={"detail": "Cross-origin state-changing request rejected."},
             )
     settings = get_settings()
-    if settings.public_demo_mode:
+    is_public_demo_asset = request.method == "GET" and request.url.path.startswith("/api/demos/")
+    if settings.public_demo_mode and not is_public_demo_asset:
         owner_id, is_new = get_or_create_owner_id(request, settings)
         if not is_new and request.url.path.startswith("/api/") and request.url.path not in ("/api/session/end", "/api/session/wipe"):
             await touch_user_session(settings.db_path, owner_id)
@@ -230,7 +231,7 @@ async def session_middleware(request: Request, call_next: Any) -> Response:
         owner_id, is_new = "legacy", False
     request.state.owner_id = owner_id
     response = await call_next(request)
-    if settings.public_demo_mode and is_new:
+    if settings.public_demo_mode and is_new and not is_public_demo_asset:
         attach_session_cookie(response, owner_id, request, settings)
     return response
 
@@ -602,7 +603,7 @@ async def stream_demo_video(step_id: str, request: Request) -> Response:
         target,
         request,
         media_type="video/mp4",
-        cache_control="public, max-age=3600",
+        cache_control="public, max-age=86400",
     )
 
 
@@ -635,7 +636,7 @@ async def stream_demo_audio(step_id: str, lang: str, request: Request) -> Respon
         candidate,
         request,
         media_type="audio/mpeg",
-        cache_control="public, max-age=3600",
+        cache_control="public, max-age=86400",
     )
 
 
