@@ -635,7 +635,12 @@ export function DualVideoPlayer({
       >
         <video
           ref={videoRef}
-          src={project.video_url}
+          src={
+            project.video_url
+              ? `${project.video_url}${project.video_url.includes("?") ? "&" : "?"}v=${project.duration_ms ?? 0}_${project.width ?? 0}x${project.height ?? 0}`
+              : undefined
+          }
+          preload="auto"
           crossOrigin={crossOriginMode}
           className="h-full w-full cursor-pointer object-contain [transform:translateZ(0)]"
           onTimeUpdate={handleTimeUpdate}
@@ -681,18 +686,53 @@ export function DualVideoPlayer({
           preload="auto"
           onWaiting={() => {
             const v = videoRef.current;
-            if (v && !v.paused && !reloadInFlightRef.current) {
+            const a = dubAudioRef.current;
+            if (!v || !a || a.ended || reloadInFlightRef.current) return;
+            // Only pause video when audio actually lacks buffered frames (never on transient network hiccups)
+            if (a.readyState < 3 && !v.paused) {
               waitingOnAudioRef.current = true;
               setBuffering(true);
               v.pause();
             }
           }}
-          onStalled={() => {
+          onProgress={() => {
             const v = videoRef.current;
-            if (v && !v.paused && !reloadInFlightRef.current) {
-              waitingOnAudioRef.current = true;
-              setBuffering(true);
-              v.pause();
+            const a = dubAudioRef.current;
+            if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
+            if (a.readyState >= 3) {
+              waitingOnAudioRef.current = false;
+              setBuffering(false);
+              if (v.paused && !v.ended) {
+                try {
+                  if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
+                    a.currentTime = v.currentTime;
+                  }
+                } catch {
+                  // ignore transient seek
+                }
+                void v.play().catch(() => {
+                  setPlaying(false);
+                });
+              }
+            }
+          }}
+          onCanPlayThrough={() => {
+            const v = videoRef.current;
+            const a = dubAudioRef.current;
+            if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
+            waitingOnAudioRef.current = false;
+            setBuffering(false);
+            if (v.paused && !v.ended) {
+              try {
+                if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
+                  a.currentTime = v.currentTime;
+                }
+              } catch {
+                // ignore transient seek
+              }
+              void v.play().catch(() => {
+                setPlaying(false);
+              });
             }
           }}
           onCanPlay={() => {

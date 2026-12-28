@@ -1673,22 +1673,24 @@ async def stream_project_media(project_id: str, kind: str, request: Request) -> 
         "cs_video": ("cs_video_path", "video/mp4"),
         "cs_audio": ("cs_audio_path", "audio/wav"),
     }
+    has_version_tag = bool((request.query_params.get("v") or "").strip())
+    media_cc = "private, max-age=3600" if has_version_tag else None
     if kind == "dub_only_audio":
         dub_only_p = settings.exports_dir / f"{project_id}_dub_only.wav"
         if dub_only_p.exists():
-            return _range_stream_file(dub_only_p, request, media_type="audio/wav")
+            return _range_stream_file(dub_only_p, request, media_type="audio/wav", cache_control=media_cc)
         # Fallback for projects created before pure dub stem existed
         fallback = row["dubbed_wav_path"]
         if not fallback:
             raise HTTPException(status_code=404, detail="dub_only_audio not generated yet")
-        return _range_stream_file(Path(fallback), request, media_type="audio/wav")
+        return _range_stream_file(Path(fallback), request, media_type="audio/wav", cache_control=media_cc)
     if kind not in col_map:
         raise HTTPException(status_code=400, detail="Invalid media kind")
     col, mime = col_map[kind]
     p = row[col]
     if not p:
         raise HTTPException(status_code=404, detail=f"{kind} not generated yet")
-    return _range_stream_file(Path(p), request, media_type=mime)
+    return _range_stream_file(Path(p), request, media_type=mime, cache_control=media_cc)
 
 
 @app.get("/api/projects/{project_id}/export/{fmt}")
