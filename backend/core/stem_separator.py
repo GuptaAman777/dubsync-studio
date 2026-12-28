@@ -41,6 +41,139 @@ _ACTIVE_SEPARATOR: Any = None
 _ACTIVE_PROVIDER: Optional[str] = None
 _ACTIVE_ACTUAL_DEVICE: Optional[str] = None
 _ROCM_LIB_LOADABLE: Optional[bool] = None
+_CUSTOM_MODEL_DIR: Optional[Path] = None
+_CUSTOM_GPU_LIB_DIR: Optional[str] = None
+_PRELOADED_GPU_LIB_DIRS: set[str] = set()
+
+# Common ROCm/HIP shared library prefixes needed by libonnxruntime_providers_rocm.so.
+_ROCM_PRELOAD_PREFIXES: Tuple[str, ...] = (
+    "libamdhip64.so.",
+    "libhiprtc.so.",
+    "librocblas.so.",
+    "libhipblaslt.so.",
+    "libhipblas.so.",
+    "libhipfft.so.",
+    "libMIOpen.so.",
+    "librocm_smi64.so.",
+    "libroctracer64.so.",
+)
+
+
+def get_stem_model_dir() -> Path:
+    """Return active model weights directory (configured override or default cache path)."""
+    if _CUSTOM_MODEL_DIR is not None:
+        return _CUSTOM_MODEL_DIR
+    env_dir = (os.environ.get("STEM_MODEL_DIR") or "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    return STEM_MODEL_DIR
+
+
+def set_stem_model_dir(path_str: Optional[str]) -> Path:
+    """Update active model weights directory in-memory (empty resets to default)."""
+    global _CUSTOM_MODEL_DIR
+    raw = (path_str or "").strip()
+    _CUSTOM_MODEL_DIR = Path(raw).expanduser() if raw else None
+    release_separator()
+    return get_stem_model_dir()
+
+
+def get_stem_model_status(model_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Return existence status for the stem model directory and ONNX weights file."""
+    target = model_dir if model_dir is not None else get_stem_model_dir()
+    exists = target.is_dir()
+    model_path = target / STEM_MODEL_FILENAME
+    return {
+        "path": str(target),
+        "default_path": str(STEM_MODEL_DIR),
+        "exists": exists,
+        "model_found": model_path.is_file(),
+        "model_filename": STEM_MODEL_FILENAME,
+    }
+
+
+def get_gpu_lib_dir() -> str:
+    """Return active extra GPU shared-library directory (configured override or env)."""
+    if _CUSTOM_GPU_LIB_DIR is not None:
+        return _CUSTOM_GPU_LIB_DIR
+    return (os.environ.get("STEM_GPU_LIB_DIR") or "").strip()
+
+
+def _pick_soname_file(lib_dir: Path, prefix: str) -> Optional[Path]:
+    """Pick the shortest SONAME symlink (e.g. libhipblas.so.3 over libhipblas.so.3.8)."""
+    candidates = [
+        p for p in lib_dir.glob(f"{prefix}*")
+        if p.is_file() or p.is_symlink()
+    ]
+    if not candidates:
+        return None
+    # Prefer exact major version SONAME (fewest dot-separated parts), e.g. .so.3
+    candidates.sort(key=lambda p: (len(p.name.split(".")), len(p.name), p.name))
+    return candidates[0]
+
+
+def has_gpu_libs_in_dir(lib_dir_str: Optional[str]) -> bool:
+    """True when the given directory exists and contains at least one ROCm/HIP/CUDA runtime library."""
+    raw = (lib_dir_str or "").strip()
+    if not raw:
+        return False
+    lib_dir = Path(raw).expanduser()
+    if not lib_dir.is_dir():
+        return False
+    if any(_pick_soname_file(lib_dir, pfx) is not None for pfx in _ROCM_PRELOAD_PREFIXES):
+        return True
+    return any(lib_dir.glob("libcudart.so*")) or any(lib_dir.glob("libcublas.so*"))
+
+
+def _preload_gpu_libs(lib_dir_str: Optional[str]) -> bool:
+    """Preload GPU shared libraries from lib_dir_str via RTLD_GLOBAL so dlopen finds them without restart."""
+    raw = (lib_dir_str or "").strip()
+    if not raw:
+        return False
+    lib_dir = Path(raw).expanduser()
+    if not lib_dir.is_dir():
+        return False
+    resolved = str(lib_dir.resolve())
+    if resolved in _PRELOADED_GPU_LIB_DIRS:
+        return True
+
+    rtld_global = getattr(os, "RTLD_GLOBAL", 256)
+    loaded_any = False
+    for pfx in _ROCM_PRELOAD_PREFIXES:
+        so_path = _pick_soname_file(lib_dir, pfx)
+        if so_path is None:
+            continue
+        try:
+            ctypes.CDLL(str(so_path), mode=rtld_global)
+            loaded_any = True
+        except Exception as exc:
+            logger.debug("Could not preload %s: %s", so_path, exc)
+
+    if loaded_any:
+        _PRELOADED_GPU_LIB_DIRS.add(resolved)
+        cur_ld = os.environ.get("LD_LIBRARY_PATH", "")
+        parts = [p for p in cur_ld.split(os.pathsep) if p] if cur_ld else []
+        if resolved not in parts:
+            os.environ["LD_LIBRARY_PATH"] = os.pathsep.join([resolved, *parts])
+    return loaded_any
+
+
+def reset_rocm_probe_cache() -> None:
+    """Force re-probing ROCm provider loadability (e.g. after updating STEM_GPU_LIB_DIR)."""
+    global _ROCM_LIB_LOADABLE
+    _ROCM_LIB_LOADABLE = None
+
+
+def set_gpu_lib_dir(path_str: Optional[str]) -> str:
+    """Configure optional extra GPU library directory, preload libs, and clear ROCm probe cache."""
+    global _CUSTOM_GPU_LIB_DIR
+    raw = (path_str or "").strip()
+    _CUSTOM_GPU_LIB_DIR = raw
+    if raw:
+        _preload_gpu_libs(raw)
+    reset_rocm_probe_cache()
+    release_separator()
+    return raw
 
 
 class _NullIO(io.TextIOBase):
@@ -85,6 +218,9 @@ def _is_rocm_provider_loadable() -> bool:
     global _ROCM_LIB_LOADABLE
     if _ROCM_LIB_LOADABLE is not None:
         return _ROCM_LIB_LOADABLE
+    configured_dir = get_gpu_lib_dir()
+    if configured_dir:
+        _preload_gpu_libs(configured_dir)
     try:
         import onnxruntime as ort  # type: ignore
 
@@ -323,9 +459,10 @@ def _build_separator_instance(output_dir: Path, providers: List[str]) -> Any:
 
     sig = inspect.signature(Separator.__init__)
     params = sig.parameters
-    STEM_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    model_dir = get_stem_model_dir()
+    model_dir.mkdir(parents=True, exist_ok=True)
     kwargs: Dict[str, Any] = {
-        "model_file_dir": str(STEM_MODEL_DIR),
+        "model_file_dir": str(model_dir),
         "output_dir": str(output_dir),
         "output_format": "WAV",
     }

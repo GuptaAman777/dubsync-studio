@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Film, FolderOpen, Home, PanelLeftClose, PanelLeftOpen, Pencil, Plus, X } from "lucide-react";
+import { Film, FolderOpen, Home, Milestone, PanelLeftClose, PanelLeftOpen, Pencil, Plus, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { ProjectSummary } from "../types";
 import { formatTimecodeMs } from "../utils/time";
@@ -8,7 +8,7 @@ export type TabLayout = "horizontal" | "vertical";
 
 export interface TabItem {
   id: string;
-  kind: "home" | "project" | "library";
+  kind: "home" | "project" | "library" | "checkpoints";
   projectId?: string;
   customTitle?: string;
 }
@@ -88,6 +88,7 @@ export function ProjectTabBar({
     if (tab.customTitle?.trim()) return tab.customTitle.trim();
     if (tab.kind === "home") return t("tabs.home");
     if (tab.kind === "library") return t("drop.savedVideos");
+    if (tab.kind === "checkpoints") return "Checkpoints";
     return (tab.projectId && projectsBySummary.get(tab.projectId)?.title) || t("tabs.video");
   };
 
@@ -112,13 +113,18 @@ export function ProjectTabBar({
     <nav aria-label="Project tabs" className={`relative bg-[#121428] ${extraCls}`}>
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[2px] bg-white/[0.08]"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-px bg-white/[0.08]"
       />
-      <div role="tablist" aria-label="Open tabs" className="relative z-10 mx-auto flex max-w-[1600px] items-end gap-1.5 overflow-x-auto px-3 pt-2 sm:px-5">
+      <div
+        role="tablist"
+        aria-label="Open tabs"
+        className="relative z-10 mx-auto flex max-w-[1600px] touch-pan-x items-end gap-1.5 overflow-x-auto px-3 pt-2 [-webkit-overflow-scrolling:touch] sm:px-5"
+      >
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
           const isHome = tab.kind === "home";
           const isLibrary = tab.kind === "library";
+          const isCheckpoints = tab.kind === "checkpoints";
           const proj = tab.projectId ? projectsBySummary.get(tab.projectId) : undefined;
           const label = getLabel(tab);
           const hasClose = tabs.length > 1;
@@ -128,99 +134,94 @@ export function ProjectTabBar({
             <div
               key={tab.id}
               onDoubleClick={() => startRename(tab)}
-              className={`group flex h-9 max-w-[200px] shrink-0 items-center gap-1.5 rounded-t-[4px] border text-xs transition-colors sm:max-w-[250px] ${
-                hasClose ? "pl-3 pr-1.5" : "pl-3 pr-3"
-              } ${
+              className={`group flex h-10 max-w-[220px] shrink-0 items-center rounded-t-lg border text-xs transition-colors duration-150 sm:h-9 sm:max-w-[260px] ${
                 active
-                  ? isHome || isLibrary
-                    ? "border-white/[0.10] border-b-[#101223] bg-[#101223] font-bold text-[#E4E6F2]"
-                    : "border-[#E96C2F] border-b-[#101223] bg-[#101223] font-bold text-[#E4E6F2]"
-                  : "border-white/[0.09] bg-[#1C1F38] font-medium text-[#8E93B8] hover:border-white/[0.14] hover:border-b-white/[0.11] hover:bg-[#232746] hover:text-[#E4E6F2]"
+                  ? isHome || isLibrary || isCheckpoints
+                    ? "border-white/[0.14] border-b-[#101223] bg-[#101223] font-semibold text-[#E4E6F2]"
+                    : "border-[#E96C2F]/65 border-b-[#101223] bg-[#101223] font-semibold text-[#E4E6F2]"
+                  : "border-white/[0.08] bg-[#181B33] font-medium text-[#8E93B8] hover:border-white/[0.14] hover:border-b-white/[0.10] hover:bg-[#1F2340] hover:text-[#E4E6F2]"
               }`}
             >
               {isEditing ? (
-                <input
-                  ref={inputRef}
-                  type="text"
-                  maxLength={60}
-                  value={draftTitle}
-                  onChange={(e) => setDraftTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") commitRename(tab.id);
-                    else if (e.key === "Escape") cancelRename();
-                  }}
-                  onBlur={() => commitRename(tab.id)}
-                  placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
-                  aria-label={t("tabs.renamePlaceholder")}
-                  className="w-[120px] rounded border border-[#FFB053] bg-[#101223] px-1.5 py-0.5 text-xs font-medium text-[#E4E6F2] outline-none sm:w-[150px]"
-                />
+                <div className="flex h-full items-center px-2.5">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    maxLength={60}
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitRename(tab.id);
+                      else if (e.key === "Escape") cancelRename();
+                    }}
+                    onBlur={() => commitRename(tab.id)}
+                    placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
+                    aria-label={t("tabs.renamePlaceholder")}
+                    className="w-[128px] rounded-md border border-[#FFB053] bg-[#101223] px-2 py-1 text-xs font-medium text-[#E4E6F2] outline-none sm:w-[160px]"
+                  />
+                </div>
               ) : (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onSelectTab(tab.id)}
-                  className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
-                  title={`${label} (double-click to rename)`}
-                >
-                  {isHome ? (
-                    <Home
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#E96C2F]" : "text-[#8E93B8]"
-                      }`}
-                    />
-                  ) : isLibrary ? (
-                    <FolderOpen
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#8196F8]" : "text-[#8E93B8]"
-                      }`}
-                    />
-                  ) : (
-                    <>
-                      <span
-                        className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                          proj ? statusDotClass(proj.status) : "bg-[#8196F8]"
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onSelectTab(tab.id)}
+                    className="flex h-full min-w-0 flex-1 items-center justify-start gap-2 self-stretch rounded-tl-lg ps-3.5 pe-2 text-start focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#8196F8]"
+                    title={`${label} (double-click to rename)`}
+                  >
+                    {isHome ? (
+                      <Home
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          active ? "text-[#E96C2F]" : "text-[#8E93B8]"
                         }`}
                       />
-                      <Film
+                    ) : isLibrary ? (
+                      <FolderOpen
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          active ? "text-[#8196F8]" : "text-[#8E93B8]"
+                        }`}
+                      />
+                    ) : isCheckpoints ? (
+                      <Milestone
                         className={`h-3.5 w-3.5 shrink-0 ${
                           active ? "text-[#FFB053]" : "text-[#8E93B8]"
                         }`}
                       />
-                    </>
-                  )}
-                  <span className="truncate leading-none">{label}</span>
-                </button>
-              )}
+                    ) : (
+                      <>
+                        <span
+                          className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                            proj ? statusDotClass(proj.status) : "bg-[#8196F8]"
+                          }`}
+                        />
+                        <Film
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            active ? "text-[#FFB053]" : "text-[#8E93B8]"
+                          }`}
+                        />
+                      </>
+                    )}
+                    <span className="truncate leading-none">{label}</span>
+                  </button>
 
-              {!isEditing && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    startRename(tab);
-                  }}
-                  aria-label={`Rename ${label}`}
-                  title="Rename tab"
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-75 transition hover:border-[#FFB053] hover:text-[#FFB053] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
-                >
-                  <Pencil className="h-2.5 w-2.5" />
-                </button>
-              )}
-
-              {hasClose && !isEditing && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCloseTab(tab.id);
-                  }}
-                  aria-label={`Close ${label}`}
-                  title={isHome ? t("tabs.closeHome") : t("tabs.closeTab")}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-80 transition hover:border-[#FF8A80] hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+                  <div className="flex shrink-0 items-center pe-1.5">
+                    {hasClose && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCloseTab(tab.id);
+                        }}
+                        aria-label={`Close ${label}`}
+                        title={isHome ? t("tabs.closeHome") : t("tabs.closeTab")}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E93B8] opacity-75 transition-[color,background-color,opacity] duration-150 hover:bg-[#FF8A80]/15 hover:text-[#FF8A80] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8] sm:h-6 sm:w-6"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           );
@@ -231,7 +232,7 @@ export function ProjectTabBar({
           onClick={onNewHomeTab}
           title={t("tabs.newHome")}
           aria-label={t("tabs.newHome")}
-          className="mb-[2px] flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] transition hover:border-white/[0.10] hover:bg-[#232746] hover:text-[#FFB053] focus-visible:border-white/[0.10] focus-visible:outline-none"
+          className="mb-[3px] ms-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#181B33] text-[#8E93B8] transition-[color,background-color,border-color] duration-150 hover:border-white/[0.16] hover:bg-[#232746] hover:text-[#FFB053] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8] sm:h-[32px] sm:w-[32px]"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -307,12 +308,15 @@ export function ProjectTabBar({
             const active = tab.id === activeTabId;
             const isHome = tab.kind === "home";
             const isLibrary = tab.kind === "library";
+            const isCheckpoints = tab.kind === "checkpoints";
             const proj = tab.projectId ? projectsBySummary.get(tab.projectId) : undefined;
             const label = getLabel(tab);
             const hasClose = tabs.length > 1;
             const isEditing = editingId === tab.id;
             const metaText = isLibrary
               ? `${savedCount ?? projectsBySummary.size} files · by date`
+              : isCheckpoints
+              ? "Milestones & changelog"
               : !isHome && proj
               ? `${proj.target_language} · ${formatTimecodeMs(proj.duration_ms, true)}`
               : isHome
@@ -329,7 +333,7 @@ export function ProjectTabBar({
                   collapsed ? "justify-center p-2" : "px-2.5 py-2"
                 } ${
                   active
-                    ? isHome || isLibrary
+                    ? isHome || isLibrary || isCheckpoints
                       ? "border-[#8196F8]/45 bg-[#1C1F38] text-[#E4E6F2]"
                       : "border-[#E96C2F]/50 bg-[#1C1F38] text-[#E4E6F2]"
                     : "border-transparent bg-transparent text-[#B8BCD4] hover:border-white/[0.08] hover:bg-[#1C1F38]/60 hover:text-[#E4E6F2]"
@@ -352,6 +356,10 @@ export function ProjectTabBar({
                     ) : isLibrary ? (
                       <FolderOpen
                         className={`h-4 w-4 ${active ? "text-[#8196F8]" : "text-[#8E93B8]"}`}
+                      />
+                    ) : isCheckpoints ? (
+                      <Milestone
+                        className={`h-4 w-4 ${active ? "text-[#FFB053]" : "text-[#8E93B8]"}`}
                       />
                     ) : (
                       <>
@@ -379,6 +387,12 @@ export function ProjectTabBar({
                         <FolderOpen
                           className={`h-3.5 w-3.5 ${
                             active ? "text-[#8196F8]" : "text-[#8E93B8]"
+                          }`}
+                        />
+                      ) : isCheckpoints ? (
+                        <Milestone
+                          className={`h-3.5 w-3.5 ${
+                            active ? "text-[#FFB053]" : "text-[#8E93B8]"
                           }`}
                         />
                       ) : (
@@ -433,20 +447,8 @@ export function ProjectTabBar({
                     </div>
 
                     {!isEditing && (
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            startRename(tab);
-                          }}
-                          aria-label={`Rename ${label}`}
-                          title="Rename tab"
-                          className="flex h-6 w-6 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-75 transition hover:border-[#FFB053] hover:text-[#FFB053] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
-                        >
-                          <Pencil className="h-2.5 w-2.5" />
-                        </button>
-                        {hasClose && (
+                      <div className="flex shrink-0 flex-col items-center justify-between gap-2 self-stretch">
+                        {hasClose ? (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -455,11 +457,27 @@ export function ProjectTabBar({
                             }}
                             aria-label={`Close ${label}`}
                             title={isHome ? t("tabs.closeHome") : t("tabs.closeTab")}
-                            className="flex h-6 w-6 items-center justify-center rounded border border-transparent text-[#8E93B8] opacity-75 transition hover:border-[#FF8A80] hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-[#8E93B8] opacity-75 transition-[color,background-color,opacity] duration-150 hover:bg-[#FF8A80]/15 hover:text-[#FF8A80] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8]"
                           >
-                            <X className="h-3 w-3" />
+                            <X className="h-3.5 w-3.5" />
                           </button>
+                        ) : (
+                          <span className="h-6 w-6" aria-hidden="true" />
                         )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startRename(tab);
+                          }}
+                          aria-label={`Rename ${label}`}
+                          title="Rename tab"
+                          className={`flex h-6 w-6 items-center justify-center rounded-md text-[#8E93B8] transition-[color,background-color,opacity] duration-150 hover:bg-white/[0.08] hover:text-[#FFB053] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8] ${
+                            active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 hover:opacity-100"
+                          }`}
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
                       </div>
                     )}
                   </>

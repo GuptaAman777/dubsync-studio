@@ -820,7 +820,7 @@ export function DualVideoPlayer({
             setCurMs(ms);
             onTimeUpdateMs(ms);
           }}
-          className="studio-range flex-1"
+          className="studio-range min-w-0 flex-1"
           style={{
             background: `linear-gradient(to right, #e96c2f ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%, rgba(180,183,214,0.18) ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%)`,
           }}
@@ -933,7 +933,7 @@ export function DualVideoPlayer({
                     type="button"
                     aria-pressed={panMode === opt.id}
                     onClick={() => handlePanClick(opt.id)}
-                    className={`min-h-[28px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    className={`min-h-[36px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition sm:min-h-[28px] ${
                       panMode === opt.id
                         ? "border-[#FFB053]/45 bg-[#FFB053]/[0.14] text-[#FFB053]"
                         : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"

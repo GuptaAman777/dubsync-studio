@@ -19,8 +19,8 @@ export function Footer({ models }: FooterProps) {
   const prism = models?.emotion === "sarvam-prism" ? models?.prism || "sarvam-prism" : null;
   const llm = models?.llm || "sarvam-105b";
   return (
-    <footer className="border-t border-white/[0.08] bg-[#121428] text-[#8E93B8]">
-      <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-5 py-6 text-xs sm:flex-row sm:items-center sm:justify-between">
+    <footer className="border-t border-white/[0.08] bg-[#121428] pb-[env(safe-area-inset-bottom)] text-[#8E93B8]">
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-4 py-5 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-6">
         <div className="space-y-1">
           <p className="text-[#E4E6F2]">
             <strong>DubSync Studio</strong> — {t("footer.poweredBy")}{" "}

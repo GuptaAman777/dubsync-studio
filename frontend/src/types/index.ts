@@ -378,6 +378,11 @@ export interface AppSettings {
   available_gpu_provider?: string | null;
   active_stem_device?: "gpu" | "cpu";
   stem_separator_available?: boolean;
+  stem_model_dir?: string;
+  stem_default_model_dir?: string;
+  stem_model_found?: boolean;
+  stem_gpu_lib_dir?: string;
+  stem_gpu_lib_valid?: boolean;
   max_upload_mb?: number;
   max_video_duration_sec?: number;
   session_ttl_hours?: number;
@@ -399,6 +404,15 @@ export interface AppSettings {
   };
 }
 
+export interface DirBrowseResponse {
+  current: string;
+  parent: string | null;
+  home: string;
+  directories: { name: string; path: string }[];
+  has_model: boolean;
+  has_gpu_libs: boolean;
+}
+
 export interface SettingsUpdatePayload {
   sarvam_api_key?: string;
   clear_api_key?: boolean;
@@ -417,6 +431,8 @@ export interface SettingsUpdatePayload {
   tts_max_concurrency?: number;
   enable_pro_streaming?: boolean;
   stem_device?: "gpu" | "cpu";
+  stem_model_dir?: string;
+  stem_gpu_lib_dir?: string;
   max_upload_mb?: number;
   max_video_duration_sec?: number;
   session_ttl_hours?: number;

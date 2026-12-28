@@ -7,6 +7,8 @@ import { PixelSelect } from "./PixelSelect";
 interface TopBarProps {
   health: HealthInfo | null;
   activeTtsModel?: string;
+  onToggleDryRun?: () => void;
+  togglingMode?: boolean;
   onExportFeedback: () => void;
   exportingFeedback?: boolean;
   feedbackExported?: boolean;
@@ -18,6 +20,8 @@ interface TopBarProps {
 export function TopBar({
   health,
   activeTtsModel,
+  onToggleDryRun,
+  togglingMode = false,
   onExportFeedback,
   exportingFeedback = false,
   feedbackExported = false,
@@ -50,15 +54,15 @@ export function TopBar({
   }));
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#121428]/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-5">
-        {/* Brand — crisp Sarvam pixel wave mark */}
+    <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#121428]/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm">
+      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-3 sm:px-5 sm:py-2.5">
+        {/* Brand — animated smooth pill equalizer mark */}
         <div
           title={`DubSync Studio · ${stackTooltip}`}
-          className="flex min-w-0 shrink-0 items-center gap-2.5 select-none"
+          className="logo-brand-mark group flex min-w-0 shrink-0 items-center gap-2.5 select-none"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.10] bg-[#E96C2F] sm:h-9 sm:w-9">
-            <PixelIcon kind="wave" className="h-5 w-5" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.12] bg-[#E96C2F] transition-shadow duration-300 group-hover:shadow-[0_0_16px_rgba(233,108,47,0.4)] sm:h-9 sm:w-9">
+            <PixelIcon kind="wave" animated className="h-5 w-5" />
           </div>
           <h1 className="hidden whitespace-nowrap text-[15px] font-semibold tracking-[-0.02em] text-[#E4E6F2] min-[430px]:block sm:text-[17px]">
             DubSync Studio
@@ -67,35 +71,73 @@ export function TopBar({
 
         {/* Status HUD, Language Selector & Actions (responsive down to 360px) */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {/* Unified telemetry pill (replaces duplicate LIVE badge + white box) */}
-          <div
-            className="font-mono-num flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-white/[0.09] bg-[#1C1F38] px-2.5 text-[11px] text-[#B8BCD4]"
+          {/* Unified 1-click LIVE / DRY segmented mode switch + telemetry pill */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!isDry}
+            data-mode={isDry ? "dry" : "live"}
+            aria-label={
+              isChecking
+                ? t("top.connecting")
+                : isDry
+                ? health?.has_api_key
+                  ? "DRY RUN mode — click to switch to LIVE"
+                  : "DRY RUN mode — click to add API key in Settings"
+                : "LIVE mode — click to switch to DRY RUN"
+            }
+            disabled={isChecking || togglingMode || !onToggleDryRun}
+            onClick={() => onToggleDryRun?.()}
+            className={`mode-switch-pill font-mono-num flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-1 text-[11px] text-[#B8BCD4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] disabled:cursor-wait disabled:opacity-80 sm:h-8 sm:px-1.5 ${
+              isChecking
+                ? "border-white/[0.09] bg-[#1C1F38] px-2.5"
+                : isDry
+                ? "cursor-pointer border-white/[0.09] bg-[#1C1F38] hover:border-[#6FD39C]/45"
+                : "cursor-pointer border-[#E96C2F]/45 bg-[#231A29] hover:border-[#E96C2F]/70"
+            }`}
             title={
               isChecking
                 ? t("top.connecting")
                 : `${isDry ? t("top.dryRun") : t("top.live")}${
                     ledger ? ` · ${ledger.live_calls}/${ledger.max_live_calls} live · ${ledger.cache_hits} cached` : ""
-                  }`
+                  } — click to switch to ${isDry ? (health?.has_api_key ? "LIVE" : "Settings") : "DRY RUN"}`
             }
           >
-            <span
-              className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
-                isChecking
-                  ? "bg-[#8196F8]"
-                  : isDry
-                  ? "bg-[#6FD39C]"
-                  : "bg-[#E96C2F]"
-              }`}
-            />
             {isChecking ? (
-              <span className="text-[#8E93B8]">{t("top.connecting")}</span>
+              <>
+                <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#8196F8]" />
+                <span className="text-[#8E93B8]">{t("top.connecting")}</span>
+              </>
             ) : (
               <>
-                <span className={isDry ? "text-[#6FD39C]" : "text-[#FFB053]"}>
-                  {isDry ? t("top.dry") : t("top.live")}
+                <span
+                  aria-hidden="true"
+                  className="relative grid h-[24px] w-[76px] shrink-0 grid-cols-2 items-center rounded-md border border-white/[0.08] bg-[#101223] p-[2px] sm:h-[22px] sm:w-[88px]"
+                >
+                  <span
+                    className={`mode-switch-thumb pointer-events-none absolute inset-y-[2px] start-[2px] w-[calc(50%-2px)] rounded-[4px] ${
+                      isDry ? "bg-[#6FD39C]" : "bg-[#E96C2F]"
+                    }`}
+                    data-active={isDry ? "dry" : "live"}
+                    data-saving={togglingMode ? "true" : undefined}
+                  />
+                  <span
+                    className={`mode-switch-label relative z-10 text-center text-[11px] font-semibold leading-none tracking-[0.02em] ${
+                      isDry ? "text-[#131313]" : "text-[#8E93B8]"
+                    }`}
+                  >
+                    {t("top.dry")}
+                  </span>
+                  <span
+                    className={`mode-switch-label relative z-10 text-center text-[11px] font-semibold leading-none tracking-[0.02em] ${
+                      isDry ? "text-[#8E93B8]" : "text-[#131313]"
+                    }`}
+                  >
+                    {t("top.live")}
+                  </span>
                 </span>
                 {ledger && (
-                  <span className="hidden items-center gap-1.5 xl:inline-flex">
+                  <span className="hidden items-center gap-1.5 pe-1 xl:inline-flex">
                     <span className="font-semibold text-[#E4E6F2]">{ledger.live_calls}</span>
                     <span className="text-[#8E93B8]">/{ledger.max_live_calls}</span>
                     <span className="text-white/15">|</span>
@@ -105,7 +147,7 @@ export function TopBar({
                 )}
               </>
             )}
-          </div>
+          </button>
 
           {/* UI Language Selector */}
           <div className="shrink-0" title={t("top.uiLang")}>
@@ -120,7 +162,7 @@ export function TopBar({
               searchPlaceholder="Search language..."
               menuMinWidth={230}
               leadingIcon={<Globe className="h-3.5 w-3.5 text-[#8196F8]" />}
-              className="w-[100px] sm:w-[132px]"
+              className="w-[126px] sm:w-[132px]"
             />
           </div>
 
@@ -130,7 +172,7 @@ export function TopBar({
             disabled={exportingFeedback}
             aria-label={t("top.exportFeedbackTitle")}
             title={t("top.exportFeedbackTitle")}
-            className={`studio-btn h-8 shrink-0 whitespace-nowrap px-3 text-xs disabled:cursor-wait disabled:opacity-60 ${
+            className={`studio-btn hidden h-8 shrink-0 whitespace-nowrap px-3 text-xs disabled:cursor-wait disabled:opacity-60 sm:inline-flex ${
               feedbackExported
                 ? "border border-[#6FD39C]/45 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
                 : "studio-btn-secondary"
@@ -153,7 +195,7 @@ export function TopBar({
             onClick={onToggleXRay}
             aria-label={t("top.xray")}
             title={t("top.xrayTitle")}
-            className={`studio-btn h-8 shrink-0 whitespace-nowrap px-3 text-xs ${
+            className={`studio-btn hidden h-8 shrink-0 whitespace-nowrap px-3 text-xs sm:inline-flex ${
               xrayOpen
                 ? "border border-[#FFB053]/45 bg-[#FFB053]/[0.12] text-[#FFB053]"
                 : "studio-btn-secondary"
@@ -169,7 +211,7 @@ export function TopBar({
             onClick={onOpenSettings}
             aria-label={t("top.settings")}
             title={t("top.settingsTitle")}
-            className="studio-btn studio-btn-secondary h-8 w-8 shrink-0 p-0"
+            className="studio-btn studio-btn-secondary h-9 w-9 shrink-0 p-0 sm:h-8 sm:w-8"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>

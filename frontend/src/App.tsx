@@ -19,7 +19,7 @@ import { SegmentTimeline } from "./components/SegmentTimeline";
 import { SettingsModal } from "./components/SettingsModal";
 import { SpeakerAssignModal } from "./components/SpeakerAssignModal";
 import { TopBar } from "./components/TopBar";
-import { UploadDropzone } from "./components/UploadDropzone";
+import { CheckpointsTabView, UploadDropzone } from "./components/UploadDropzone";
 import type {
   AppSettings,
   BugTicket,
@@ -61,6 +61,8 @@ function readInitialTabs(): TabItem[] {
               ? "project"
               : rec.kind === "library"
               ? "library"
+              : rec.kind === "checkpoints"
+              ? "checkpoints"
               : rec.kind === "home"
               ? "home"
               : null;
@@ -140,6 +142,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportingFeedback, setExportingFeedback] = useState(false);
   const [feedbackExported, setFeedbackExported] = useState(false);
+  const [togglingMode, setTogglingMode] = useState(false);
   const feedbackTimerRef = useRef<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [speakerModalOpen, setSpeakerModalOpen] = useState(false);
@@ -182,6 +185,7 @@ export default function App() {
   const stemSeparatorAvailable =
     appSettings?.stem_separator_available ?? health?.stem_separator_available;
   const stemsUnavailable = stemSeparatorAvailable === false;
+  const activeStemDevice = appSettings?.active_stem_device ?? health?.active_stem_device ?? "cpu";
 
   // Paced loading-screen playback so super-fast/cached steps still animate cleanly (~600ms/step)
   // before vanishing (750ms) to reveal the Video Studio Window. Never delays backend processing!
@@ -207,7 +211,7 @@ export default function App() {
       stages.push({
         key: "Separating",
         pct: 22,
-        label: `Separating Background Stems (MDX-Net · ${(health?.active_stem_device ?? "cpu").toUpperCase()})`,
+        label: `Separating Background Stems (MDX-Net · ${activeStemDevice.toUpperCase()})`,
       });
     }
     stages.push({ key: "Transcribing", pct: 30, label: `Transcribing (${activeSttModel})` });
@@ -234,7 +238,7 @@ export default function App() {
     preserveBgStems,
     stemsUnavailable,
     project?.mix_qa?.preserve_background_stems,
-    health?.active_stem_device,
+    activeStemDevice,
     activeSttModel,
     activeTranslateModel,
     activeEmotionEngine,
@@ -438,6 +442,7 @@ export default function App() {
           (tab) =>
             tab.kind === "home" ||
             tab.kind === "library" ||
+            tab.kind === "checkpoints" ||
             (tab.projectId && validIds.has(tab.projectId))
         );
         return cleaned.length > 0 ? cleaned : [makeHomeTab()];
@@ -519,10 +524,7 @@ export default function App() {
     const isTabHidden = () => document.visibilityState === "hidden";
 
     const tick = async () => {
-      if (cancelled || isTabHidden()) {
-        // Pause network polling while tab is hidden; visibilitychange resumes immediately
-        return;
-      }
+      if (cancelled) return;
       const results = await Promise.allSettled(
         processingIds.map((id) => api.getProject(id, controller.signal))
       );
@@ -571,8 +573,8 @@ export default function App() {
       if (anyFinished) {
         void refreshMeta();
       }
-      if (!cancelled && !isTabHidden()) {
-        timer = window.setTimeout(() => void tick(), 600);
+      if (!cancelled) {
+        timer = window.setTimeout(() => void tick(), isTabHidden() ? 2000 : 600);
       }
     };
 
@@ -580,7 +582,7 @@ export default function App() {
       if (cancelled || document.visibilityState === "hidden") {
         if (timer !== null) {
           window.clearTimeout(timer);
-          timer = null;
+          timer = window.setTimeout(() => void tick(), 2000);
         }
         return;
       }
@@ -589,9 +591,7 @@ export default function App() {
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (document.visibilityState !== "hidden") {
-      timer = window.setTimeout(() => void tick(), 600);
-    }
+    timer = window.setTimeout(() => void tick(), isTabHidden() ? 2000 : 600);
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -599,6 +599,24 @@ export default function App() {
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [processingIdsKey, refreshMeta]);
+
+  // Reflect active job progress in the browser tab title so background tabs stay visibly alive
+  useEffect(() => {
+    const defaultTitle = "DubSync Studio — Prosody-Preserving AI Video Dubbing";
+    const running = Object.values(projectsById).filter(
+      (p) => p.status === "processing" || p.cs_status === "processing"
+    );
+    if (running.length === 0) {
+      document.title = defaultTitle;
+      return;
+    }
+    const lead = running[0];
+    const pct = Math.max(0, Math.min(100, Math.round(lead.progress_pct ?? 0)));
+    document.title =
+      running.length === 1
+        ? `(${pct}%) DubSync Studio`
+        : `(${running.length} active · ${pct}%) DubSync Studio`;
+  }, [projectsById]);
 
   const stopAllAudio = useCallback(() => {
     setVideoPauseSignal((n) => n + 1);
@@ -665,6 +683,23 @@ export default function App() {
     }
     const nextTab: TabItem = { id: "library_all", kind: "library" };
     setTabs((prev) => [nextTab, ...prev]);
+    setActiveTabId(nextTab.id);
+    setPlayheadMs(0);
+  };
+
+  // Opens (or focuses) a dedicated tab showing build checkpoints
+  const handleOpenCheckpointsTab = () => {
+    stopAllAudio();
+    setError(null);
+    setSpeakerModalOpen(false);
+    const existing = tabs.find((t) => t.kind === "checkpoints");
+    if (existing) {
+      setActiveTabId(existing.id);
+      setPlayheadMs(0);
+      return;
+    }
+    const nextTab: TabItem = { id: "checkpoints_all", kind: "checkpoints" };
+    setTabs((prev) => [...prev, nextTab]);
     setActiveTabId(nextTab.id);
     setPlayheadMs(0);
   };
@@ -1227,7 +1262,7 @@ export default function App() {
     const nextDuck = nextOn ? (stemVolumeDraft > 0.01 ? stemVolumeDraft : 0.5) : 0.0;
     if (nextOn && stemVolumeDraft <= 0.01) setStemVolumeDraft(0.5);
     const needsFirstStemPass = nextOn && !project.has_stems;
-    const isGpu = (health?.active_stem_device ?? "cpu") === "gpu";
+    const isGpu = activeStemDevice === "gpu";
 
     const clearBusy = () => {
       setStemBusyByProj((prev) => {
@@ -1372,6 +1407,36 @@ export default function App() {
     }
   };
 
+  const handleToggleDryRun = async () => {
+    if (!health || togglingMode) return;
+    const nextDry = !health.dry_run;
+    if (!nextDry && !health.has_api_key) {
+      setSettingsOpen(true);
+      return;
+    }
+    setTogglingMode(true);
+    setError(null);
+    try {
+      const updated = await api.updateSettings({ dry_run: nextDry });
+      setAppSettings(updated);
+      setHealth((prev) =>
+        prev
+          ? {
+              ...prev,
+              dry_run: updated.dry_run,
+              has_api_key: updated.has_api_key,
+              ledger: updated.ledger,
+            }
+          : prev
+      );
+      refreshMeta();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to switch API mode");
+    } finally {
+      setTogglingMode(false);
+    }
+  };
+
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#101223] text-[#E4E6F2]">
       <a
@@ -1383,6 +1448,8 @@ export default function App() {
       <TopBar
         health={health}
         activeTtsModel={activeTtsModel}
+        onToggleDryRun={() => void handleToggleDryRun()}
+        togglingMode={togglingMode}
         onExportFeedback={() => void handleTopExportFeedback()}
         exportingFeedback={exportingFeedback}
         feedbackExported={feedbackExported}
@@ -1464,7 +1531,8 @@ export default function App() {
             preserveStems={stemsUnavailable ? false : preserveBgStems}
             onPreserveStemsChange={handleTogglePreserveStems}
             stemSeparatorAvailable={stemSeparatorAvailable}
-            activeStemDevice={appSettings?.active_stem_device ?? health?.active_stem_device ?? "cpu"}
+            activeStemDevice={activeStemDevice}
+            publicDemoMode={Boolean(appSettings?.public_demo_mode ?? health?.public_demo_mode)}
             stemBusyPct={stemBusyPct}
             stemVolume={stemVolumeDraft}
             onStemVolumeChange={handleStemVolumeChange}
@@ -1508,6 +1576,7 @@ export default function App() {
             onStartDub={handleStartDub}
             onOpenProject={handleOpenProject}
             onOpenAllSaved={handleOpenLibraryTab}
+            onOpenCheckpoints={handleOpenCheckpointsTab}
             onDeleteProject={(id) =>
               setConfirmState({
                 title: "Delete video?",
@@ -1517,6 +1586,8 @@ export default function App() {
               })
             }
           />
+        ) : activeTabObj?.kind === "checkpoints" ? (
+          <CheckpointsTabView />
         ) : activeTabObj?.kind === "library" ? (
           <SavedVideosLibrary
             projects={savedProjects}
@@ -1801,6 +1872,14 @@ export default function App() {
         <SettingsModal
           tabLayout={tabLayout}
           onTabLayoutChange={handleTabLayoutChange}
+          onExportFeedback={() => void handleTopExportFeedback()}
+          exportingFeedback={exportingFeedback}
+          feedbackExported={feedbackExported}
+          onToggleXRay={() => {
+            setXrayOpen((v) => !v);
+            refreshMeta();
+          }}
+          xrayOpen={xrayOpen}
           onClose={() => setSettingsOpen(false)}
           onSaved={() => {
             api.catalog().then((c) => {

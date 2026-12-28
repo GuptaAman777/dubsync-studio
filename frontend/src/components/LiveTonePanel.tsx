@@ -232,8 +232,10 @@ export function LiveTonePanel({
           <div
             role="group"
             aria-label="Audio processing mode"
-            className="inline-flex rounded-lg bg-[#101223] p-0.5 ring-1 ring-white/[0.08]"
+            data-index={advancedFilters ? "1" : "0"}
+            className="seg-switch"
           >
+            <span aria-hidden="true" className="seg-switch-thumb" />
             <button
               type="button"
               aria-pressed={!advancedFilters}
@@ -256,15 +258,18 @@ export function LiveTonePanel({
                 setDynamicDuck(preserveStems);
                 scheduleCommit(next, true);
               }}
-              className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              className={`relative z-10 inline-flex min-h-[28px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
                 !advancedFilters
-                  ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                  ? "text-[#E4E6F2]"
                   : "text-[#8E93B8] hover:text-[#B8BCD4]"
               }`}
             >
-              {!advancedFilters && (
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#6FD39C]" />
-              )}
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[#6FD39C] transition-opacity duration-200 ${
+                  !advancedFilters ? "opacity-100" : "opacity-30"
+                }`}
+              />
               <span>Exact Clean</span>
             </button>
             <button
@@ -287,15 +292,18 @@ export function LiveTonePanel({
                 setDynamicDuck(next.dynamicDuck);
                 scheduleCommit(next, true);
               }}
-              className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              className={`relative z-10 inline-flex min-h-[28px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
                 advancedFilters
-                  ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                  ? "text-[#E4E6F2]"
                   : "text-[#8E93B8] hover:text-[#B8BCD4]"
               }`}
             >
-              {advancedFilters && (
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E96C2F]" />
-              )}
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[#E96C2F] transition-opacity duration-200 ${
+                  advancedFilters ? "opacity-100" : "opacity-30"
+                }`}
+              />
               <span>Advanced</span>
             </button>
           </div>

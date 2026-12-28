@@ -4,7 +4,7 @@
 .env.*.local
 
 # Python
-.venv/
+.venv
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -16,7 +16,8 @@ frontend/dist/
 frontend/.vite/
 npm-debug.log*
 
-# Runtime media, SQLite DB & cache
+# Generated reports & runtime media, SQLite DB & cache
+FEEDBACK.md
 data/uploads/*
 data/cache/audio/*
 data/exports/*

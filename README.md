@@ -8,14 +8,14 @@
 
 ## Demo Videos (3-Step Walkthrough · English)
 
-**1280×720 · 60 fps H.264/AAC · English narration with `bulbul:v4-pro` (`aparna_en_companion`, `en-IN`)**
+**1920×1080 · 60 fps H.264/AAC · English narration with `bulbul:v4-pro` (`aparna_en_companion`, `en-IN`)**
 *(Inside the live app, the built-in demo player also streams synced walkthrough narration across **12 languages**.)*
 
 | Step | Video |
 | --- | --- |
-| **1 · Upload your clip** | [▶️ Watch / Download `step1-upload-en.mp4` (19.5s, 2.9 MB)](docs/demo/step1-upload-en.mp4) |
-| **2 · Fix just 1 line** | [▶️ Watch / Download `step2-fix-line-en.mp4` (19.5s, 3.3 MB)](docs/demo/step2-fix-line-en.mp4) |
-| **3 · Compare & export** | [▶️ Watch / Download `step3-compare-export-en.mp4` (19.5s, 3.0 MB)](docs/demo/step3-compare-export-en.mp4) |
+| **1 · Upload your clip** | [▶️ Watch / Download `step1-upload-en.mp4` (19.5s, 6.2 MB)](docs/demo/step1-upload-en.mp4) |
+| **2 · Fix just 1 line** | [▶️ Watch / Download `step2-fix-line-en.mp4` (19.5s, 5.9 MB)](docs/demo/step2-fix-line-en.mp4) |
+| **3 · Compare & export** | [▶️ Watch / Download `step3-compare-export-en.mp4` (19.5s, 5.6 MB)](docs/demo/step3-compare-export-en.mp4) |
 
 - Pre-configured server-side `SARVAM_API_KEY` (never exposed to the browser) with a `100`-call session cap, **`Max 50 MB · Max 120s`**, optional Fernet-encrypted BYOK override, and automatic session wipe on close.
 - **1-click `Try Sample Video`** bundled right on the home screen (`Andrew Bond — Sample Test Reel`, `73.7s`, `13.5 MB`) — or paste a **Video URL** (`yt-dlp`), or switch to **`DRY RUN`** in Settings for `0` credits.

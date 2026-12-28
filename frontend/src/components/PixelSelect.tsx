@@ -42,6 +42,7 @@ interface PixelSelectProps {
   align?: "left" | "right";
   menuMinWidth?: number;
   disabled?: boolean;
+  headerControls?: React.ReactNode;
   headerBanner?: React.ReactNode;
   footer?: React.ReactNode;
   framed?: boolean;
@@ -62,6 +63,7 @@ export function PixelSelect({
   align = "left",
   menuMinWidth,
   disabled = false,
+  headerControls,
   headerBanner,
   footer,
   framed = false,
@@ -147,7 +149,7 @@ export function PixelSelect({
     setOpen(true);
     const idx = Math.max(0, options.findIndex((o) => o.value === value && !o.disabled));
     setActiveIdx(idx);
-    if (searchable) {
+    if (searchable && !window.matchMedia?.("(pointer: coarse)").matches) {
       if (focusTimer.current) window.clearTimeout(focusTimer.current);
       focusTimer.current = window.setTimeout(() => {
         focusTimer.current = null;
@@ -358,13 +360,19 @@ export function PixelSelect({
             </div>
           )}
 
+          {headerControls && (
+            <div className="border-b border-white/[0.09] bg-[#121428] px-2.5 py-2">
+              {headerControls}
+            </div>
+          )}
+
           {headerBanner && (
             <div className="border-b border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-[11px] leading-snug text-[#FFB053]">
               {headerBanner}
             </div>
           )}
 
-          <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
+          <div ref={listRef} className="min-h-0 flex-1 touch-pan-y overflow-y-auto p-1.5 [-webkit-overflow-scrolling:touch]">
             {filtered.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-[#8E93B8]">
                 No matches found
@@ -400,14 +408,14 @@ export function PixelSelect({
                       onClick={() => {
                         if (!opt.disabled) handleSelect(opt.value);
                       }}
-                      className={`relative flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-all duration-100 ${
+                      className={`relative flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2.5 text-left transition-[color,background-color,border-color] duration-150 sm:py-2 ${
                         opt.disabled
-                          ? "cursor-not-allowed opacity-55 text-[#8E93B8]"
+                          ? "cursor-not-allowed border-transparent opacity-55 text-[#8E93B8]"
                           : isSelected
-                          ? "border border-[#E96C2F] bg-[#1C1F38] text-[#E4E6F2]"
+                          ? "border-[#E96C2F] bg-[#1C1F38] text-[#E4E6F2]"
                           : isHighlighted
-                          ? "translate-x-[2px] bg-[#232746] text-[#E4E6F2]"
-                          : "text-[#8E93B8] hover:text-[#E4E6F2]"
+                          ? "border-transparent bg-[#232746] text-[#E4E6F2]"
+                          : "border-transparent text-[#8E93B8] hover:text-[#E4E6F2]"
                       }`}
                     >
                       <div className="min-w-0 flex-1">

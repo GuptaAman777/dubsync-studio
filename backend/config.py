@@ -475,6 +475,10 @@ class Settings(BaseSettings):
     enable_pro_streaming: bool = Field(default=False, alias="ENABLE_PRO_STREAMING")
     # Local AI stem separation compute preference ("gpu" | "cpu"; empty = auto-detect)
     stem_device: str = Field(default="", alias="STEM_DEVICE")
+    # Optional custom model weights directory (empty = ~/.cache/dubsync/audio-separator-models)
+    stem_model_dir: str = Field(default="", alias="STEM_MODEL_DIR")
+    # Optional extra shared-library directory for ROCm / GPU ONNX provider libs (e.g. /mnt/dubsync-ml/rocm/lib)
+    stem_gpu_lib_dir: str = Field(default="", alias="STEM_GPU_LIB_DIR")
 
     @property
     def effective_stem_device(self) -> str:
@@ -484,6 +488,13 @@ class Settings(BaseSettings):
         if raw in ("gpu", "cpu"):
             return raw
         return default_stem_device()
+
+    @property
+    def effective_stem_model_dir(self) -> Path:
+        from backend.core.stem_separator import STEM_MODEL_DIR
+
+        raw = (self.stem_model_dir or "").strip()
+        return Path(raw).expanduser() if raw else STEM_MODEL_DIR
 
     # Upload & ephemeral-disk safety caps (Railway PUBLIC_DEMO_MODE only by default; 0 = unlimited locally)
     max_upload_mb: int = Field(default=0, alias="MAX_UPLOAD_MB")

@@ -587,9 +587,6 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
       {/* Voiceover Language Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#101223] px-3 py-2 text-[11px]">
         <div className="flex min-w-0 items-center gap-2 text-[#B8BCD4]">
-          <span className="font-mono-num rounded bg-[#8196F8]/[0.14] px-1.5 py-0.5 text-[11px] font-semibold text-[#8196F8]">
-            {manifest?.fps ?? 60} FPS
-          </span>
           <span className="truncate">
             Voice:{" "}
             <strong className="font-semibold text-[#E4E6F2]">

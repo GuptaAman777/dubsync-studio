@@ -510,7 +510,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
           </div>
           <div className="h-2.5 w-full overflow-hidden rounded border border-white/[0.09] bg-[#101223]">
             <div
-              className="h-full bg-[#8196F8] transition-all duration-300"
+              className="h-full bg-[#8196F8] transition-[width] duration-300 ease-out"
               style={{ width: `${Math.max(5, pct)}%` }}
             />
           </div>

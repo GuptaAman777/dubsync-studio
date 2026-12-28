@@ -79,9 +79,14 @@ from backend.core.security import (
 )
 from backend.core.stem_separator import (
     detect_gpu_provider,
+    get_gpu_lib_dir,
+    get_stem_model_status,
+    has_gpu_libs_in_dir,
     is_stem_separator_available,
     release_separator,
     resolve_active_stem_device,
+    set_gpu_lib_dir,
+    set_stem_model_dir,
 )
 from backend.db.database import init_db, open_db
 from backend.db.models import (
@@ -150,6 +155,10 @@ async def _recover_stranded_jobs(db_path: Path) -> None:
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.ensure_dirs()
+    if settings.stem_gpu_lib_dir:
+        set_gpu_lib_dir(settings.stem_gpu_lib_dir)
+    if settings.stem_model_dir:
+        set_stem_model_dir(settings.stem_model_dir)
     check_ffmpeg_binaries()
     await init_db(settings.db_path)
     await _recover_stranded_jobs(settings.db_path)
@@ -1911,6 +1920,8 @@ class SettingsUpdateRequest(BaseModel):
     tts_max_concurrency: Optional[int] = Field(default=None, ge=1, le=8)
     enable_pro_streaming: Optional[bool] = None
     stem_device: Optional[str] = None
+    stem_model_dir: Optional[str] = None
+    stem_gpu_lib_dir: Optional[str] = None
     max_upload_mb: Optional[int] = Field(default=None, ge=0, le=10000)
     max_video_duration_sec: Optional[int] = Field(default=None, ge=0, le=86400)
     session_ttl_hours: Optional[int] = Field(default=None, ge=0, le=8760)
@@ -2059,6 +2070,17 @@ async def _build_settings_response(owner_id: str = "legacy") -> Dict[str, Any]:
         "available_gpu_provider": detect_gpu_provider(),
         "active_stem_device": resolve_active_stem_device(eff.effective_stem_device),
         "stem_separator_available": is_stem_separator_available(),
+        **(
+            {
+                "stem_model_dir": get_stem_model_status()["path"],
+                "stem_default_model_dir": get_stem_model_status()["default_path"],
+                "stem_model_found": get_stem_model_status()["model_found"],
+                "stem_gpu_lib_dir": get_gpu_lib_dir(),
+                "stem_gpu_lib_valid": has_gpu_libs_in_dir(get_gpu_lib_dir()),
+            }
+            if not base.public_demo_mode
+            else {}
+        ),
         "max_upload_mb": base.effective_max_upload_mb,
         "max_video_duration_sec": base.effective_max_duration_sec,
         "session_ttl_hours": base.effective_session_ttl_hours,
@@ -2131,6 +2153,55 @@ async def lock_api_calls_cap(request: Request) -> Dict[str, Any]:
             cap_unlocked=False,
         )
     return await _build_settings_response(owner_id)
+
+
+@app.get("/api/fs/browse")
+async def browse_local_directories(path: Optional[str] = None) -> Dict[str, Any]:
+    """Local-only directory picker helper for selecting stem model and GPU library paths."""
+    base = get_settings()
+    if base.public_demo_mode:
+        raise HTTPException(status_code=403, detail="Directory browsing is disabled in hosted demo mode.")
+
+    raw = (path or "").strip()
+    if not raw:
+        target = Path.home()
+    else:
+        target = Path(raw).expanduser()
+        if not target.is_absolute():
+            target = Path.home() / target
+        if not target.is_dir():
+            target = target.parent if target.parent.is_dir() else Path.home()
+
+    try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+
+    dirs: List[Dict[str, Any]] = []
+    try:
+        for entry in sorted(resolved.iterdir(), key=lambda p: p.name.lower()):
+            if entry.name.startswith("."):
+                continue
+            try:
+                if entry.is_dir():
+                    dirs.append({"name": entry.name, "path": str(entry)})
+            except OSError:
+                continue
+            if len(dirs) >= 200:
+                break
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=f"Cannot read directory: {exc}")
+
+    parent = str(resolved.parent) if resolved.parent != resolved else None
+    model_status = get_stem_model_status(resolved)
+    return {
+        "current": str(resolved),
+        "parent": parent,
+        "home": str(Path.home()),
+        "directories": dirs,
+        "has_model": model_status["model_found"],
+        "has_gpu_libs": has_gpu_libs_in_dir(str(resolved)),
+    }
 
 
 @app.put("/api/settings")
@@ -2225,6 +2296,14 @@ async def update_app_settings(body: SettingsUpdateRequest, request: Request) -> 
     if body.stem_device is not None:
         updates["STEM_DEVICE"] = body.stem_device
         await asyncio.to_thread(release_separator)
+    if body.stem_model_dir is not None:
+        clean_model_dir = _validate_env_value("STEM_MODEL_DIR", body.stem_model_dir.strip())
+        updates["STEM_MODEL_DIR"] = clean_model_dir
+        await asyncio.to_thread(set_stem_model_dir, clean_model_dir)
+    if body.stem_gpu_lib_dir is not None:
+        clean_gpu_lib_dir = _validate_env_value("STEM_GPU_LIB_DIR", body.stem_gpu_lib_dir.strip())
+        updates["STEM_GPU_LIB_DIR"] = clean_gpu_lib_dir
+        await asyncio.to_thread(set_gpu_lib_dir, clean_gpu_lib_dir)
     if body.max_upload_mb is not None:
         updates["MAX_UPLOAD_MB"] = str(int(body.max_upload_mb))
     if body.max_video_duration_sec is not None:

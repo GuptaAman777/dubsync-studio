@@ -99,11 +99,11 @@ export function Modal({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
-      className="step-backdrop-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#101223]/85 p-3 backdrop-blur-sm sm:p-4"
+      className="step-backdrop-in fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#101223]/85 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center sm:p-4"
     >
       <div
         ref={dialogRef}
-        className={`studio-card border-white/[0.10] shadow-2xl shadow-black/60 step-scale-in flex max-h-[90vh] w-full flex-col ${maxWidthClass} ${
+        className={`studio-card border-white/[0.10] shadow-2xl shadow-black/60 step-scale-in flex max-h-[90dvh] w-full flex-col ${maxWidthClass} ${
           allowOverflowVisible ? "overflow-visible" : "overflow-hidden"
         }`}
       >

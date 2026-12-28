@@ -26,6 +26,7 @@ interface DubConfigBarProps {
   onPreserveStemsChange?: (next: boolean) => void;
   stemSeparatorAvailable?: boolean;
   activeStemDevice?: "gpu" | "cpu";
+  publicDemoMode?: boolean;
   stemBusyPct?: number | null;
   stemVolume?: number;
   onStemVolumeChange?: (val: number) => void;
@@ -108,6 +109,7 @@ export function DubConfigBar({
   activeStemDevice = "cpu",
   stemBusyPct = null,
   stemVolume = 0.5,
+  publicDemoMode = false,
   onStemVolumeChange,
   onOpenSettings,
   onTargetLangChange,
@@ -358,17 +360,7 @@ export function DubConfigBar({
           : ""
       } ${compact ? "mb-3 px-3.5 py-3" : "max-w-5xl px-4 py-3.5"}`}
     >
-      <div
-        className={`grid grid-cols-1 gap-3 md:grid-cols-2 ${
-          showRedubAction && onRedubVideo
-            ? onNumSpeakersChange
-              ? "xl:grid-cols-[minmax(148px,0.92fr)_minmax(158px,1.02fr)_minmax(235px,1.6fr)_auto_auto]"
-              : "lg:grid-cols-[minmax(160px,1fr)_minmax(175px,1.1fr)_minmax(265px,1.75fr)_auto]"
-            : onNumSpeakersChange
-            ? "lg:grid-cols-[minmax(150px,0.95fr)_minmax(160px,1.05fr)_minmax(235px,1.6fr)_auto]"
-            : "sm:grid-cols-[minmax(160px,1fr)_minmax(175px,1.1fr)_minmax(250px,1.65fr)]"
-        } xl:items-end lg:items-end lg:gap-3.5`}
-      >
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-end lg:gap-4">
         {/* 1. Target Language */}
         <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
           <div className="flex h-6 items-center">
@@ -447,7 +439,7 @@ export function DubConfigBar({
           </div>
         ) : (
         <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
-          <div className="flex h-7 items-center justify-between gap-2">
+          <div className="flex h-6 items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#8E93B8]">
               <span>{t("config.voiceModel")}</span>
               {!catalogLoading && (
@@ -462,40 +454,12 @@ export function DubConfigBar({
                   {speakerOptions.length}
                 </span>
               )}
+              {genderFilter !== "all" && (
+                <span className="font-mono-num rounded bg-[#8196F8]/15 px-1.5 py-px text-[11px] text-[#A8B8FF]">
+                  {genderFilter === "Male" ? "M" : "F"}
+                </span>
+              )}
             </span>
-
-            <div
-              role="group"
-              aria-label={t("config.voiceGender")}
-              className="inline-flex h-7 items-center rounded-md bg-[#101223] p-0.5 ring-1 ring-white/10"
-            >
-              {(
-                [
-                  { id: "all", short: "All", title: t("config.allVoices") },
-                  { id: "Male", short: "M", title: t("config.male") },
-                  { id: "Female", short: "F", title: t("config.female") },
-                ] as const
-              ).map((g) => {
-                const active = genderFilter === g.id;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    disabled={isProcessing}
-                    title={g.title}
-                    onClick={() => handleGenderClick(g.id)}
-                    aria-pressed={active}
-                    className={`h-6 min-w-[26px] rounded px-2 text-[11px] font-semibold transition disabled:cursor-not-allowed ${
-                      active
-                        ? "bg-[#232746] text-[#E4E6F2]"
-                        : "text-[#8E93B8] hover:text-[#B8BCD4]"
-                    }`}
-                  >
-                    {g.short}
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           <PixelSelect
@@ -508,95 +472,143 @@ export function DubConfigBar({
               onVoiceChange(nextSpeaker, modelId);
             }}
             placeholder={catalogLoading ? t("config.loadingVoices") : t("config.selectVoice")}
-            searchable={speakerOptions.length > 4}
+            searchable={speakerOptions.length > 4 || genderFilter !== "all"}
+            searchPlaceholder="Search voices..."
             align="right"
             menuMinWidth={430}
+            headerControls={
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label={t("config.voiceGender")}
+                  data-index={genderFilter === "Male" ? "1" : genderFilter === "Female" ? "2" : "0"}
+                  className="seg-switch seg-switch-3 h-8"
+                >
+                  <span aria-hidden="true" className="seg-switch-thumb" />
+                  {(
+                    [
+                      { id: "all", label: "All", title: t("config.allVoices") },
+                      { id: "Male", label: "Male", title: t("config.male") },
+                      { id: "Female", label: "Female", title: t("config.female") },
+                    ] as const
+                  ).map((g) => {
+                    const active = genderFilter === g.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        disabled={isProcessing}
+                        title={g.title}
+                        onClick={() => handleGenderClick(g.id)}
+                        aria-pressed={active}
+                        className={`relative z-10 h-6 whitespace-nowrap rounded-md px-3 text-[11px] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8] disabled:cursor-not-allowed ${
+                          active
+                            ? "text-[#E4E6F2]"
+                            : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!catalogLoading && (
+                  <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                    {speakerOptions.length === 1
+                      ? t("config.matchingVoiceOne")
+                      : t("config.matchingVoices", { count: speakerOptions.length })}
+                  </span>
+                )}
+              </div>
+            }
             headerBanner={fallbackNote}
             footer={crossToggleFooter}
           />
         </div>
         )}
 
-        {/* 3.5 Speakers Selector (1P / 2P / 3P / 4P) */}
-        {onNumSpeakersChange && (
-          <div className={`flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
-            <div className="flex h-6 items-center">
-              <span className="text-[11px] font-medium text-[#8E93B8]">Speakers</span>
-            </div>
-            <div
-              role="group"
-              aria-label="Number of speakers"
-              className="inline-flex h-9 items-center rounded-lg border border-white/[0.09] bg-[#101223] p-1"
-            >
-              {[1, 2, 3, 4].map((n) => {
-                const active = numSpeakers === n;
-                return (
-                  <button
-                    key={n}
-                    type="button"
-                    disabled={isProcessing}
-                    aria-pressed={active}
-                    onClick={() => onNumSpeakersChange(n)}
-                    title={
-                      n === 1
-                        ? "Single speaker (fast default flow)"
-                        : `Detect up to ${n} speakers via Batch diarization & assign voices`
-                    }
-                    className={`font-mono-num h-7 min-w-[30px] rounded-md px-2 text-[11px] font-semibold transition disabled:cursor-not-allowed ${
-                      active
-                        ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                        : "text-[#8E93B8] hover:text-[#B8BCD4]"
-                    }`}
-                  >
-                    {n}P
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {/* 3.5 Speakers Selector + Re-Dub Action (paired cleanly in the 2×2 grid) */}
+        {(onNumSpeakersChange || (showRedubAction && onRedubVideo)) && (
+          <div className="flex flex-wrap items-end gap-3 sm:flex-nowrap">
+            {onNumSpeakersChange && (
+              <div className={`flex min-w-0 flex-col gap-1.5 ${showRedubAction && onRedubVideo ? "shrink-0" : "flex-1"} ${isProcessing ? "opacity-65" : ""}`}>
+                <div className="flex h-6 items-center">
+                  <span className="text-[11px] font-medium text-[#8E93B8]">Speakers</span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Number of speakers"
+                  className="inline-flex h-9 items-center rounded-lg border border-white/[0.09] bg-[#101223] p-1"
+                >
+                  {[1, 2, 3, 4].map((n) => {
+                    const active = numSpeakers === n;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        disabled={isProcessing}
+                        aria-pressed={active}
+                        onClick={() => onNumSpeakersChange(n)}
+                        title={
+                          n === 1
+                            ? "Single speaker (fast default flow)"
+                            : `Detect up to ${n} speakers via Batch diarization & assign voices`
+                        }
+                        className={`font-mono-num h-7 min-w-[34px] rounded-md px-2 text-[11px] font-semibold transition-colors duration-150 disabled:cursor-not-allowed ${
+                          active
+                            ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                            : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                        }`}
+                      >
+                        {n}P
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-        {/* 4. Calm Action CTA with subtle progress fill when running */}
-        {showRedubAction && onRedubVideo && (
-          <div className="flex shrink-0 items-end">
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={onRedubVideo}
-              className={`studio-btn relative flex h-9 w-full min-w-[146px] items-center justify-center gap-2 overflow-hidden whitespace-nowrap px-4 text-xs font-semibold lg:w-auto ${
-                isProcessing
-                  ? "cursor-wait border border-[#E96C2F]/35 bg-[#1C1F38] text-[#B8BCD4]"
-                  : hasConfigChanged
-                  ? "studio-btn-primary shadow-sm"
-                  : "studio-btn-secondary"
-              }`}
-              title={
-                hasConfigChanged
-                  ? "Re-dub this entire video with updated settings (uses API credits in LIVE mode)"
-                  : "Re-dub this video with current settings"
-              }
-            >
-              {isProcessing && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 start-0 bg-[#E96C2F]/[0.18] transition-[width] duration-300"
-                  style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
-                />
-              )}
-              <span className="relative z-10 flex items-center gap-2">
-                {isProcessing ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 text-[#FFB053] motion-safe:animate-spin" />
-                    <span>{t("config.redubbing", { pct: progressPct })}</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>{hasConfigChanged ? t("config.redubVideo") : t("config.redub")}</span>
-                  </>
+            {/* 4. Calm Action CTA with subtle progress fill when running */}
+            {showRedubAction && onRedubVideo && (
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={onRedubVideo}
+                className={`studio-btn relative flex h-9 min-w-[140px] flex-1 items-center justify-center gap-2 overflow-hidden whitespace-nowrap px-4 text-xs font-semibold ${
+                  isProcessing
+                    ? "cursor-wait border border-[#E96C2F]/35 bg-[#1C1F38] text-[#B8BCD4]"
+                    : hasConfigChanged
+                    ? "studio-btn-primary shadow-sm"
+                    : "studio-btn-secondary"
+                }`}
+                title={
+                  hasConfigChanged
+                    ? "Re-dub this entire video with updated settings (uses API credits in LIVE mode)"
+                    : "Re-dub this video with current settings"
+                }
+              >
+                {isProcessing && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 start-0 bg-[#E96C2F]/[0.18] transition-[width] duration-300"
+                    style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
+                  />
                 )}
-              </span>
-            </button>
+                <span className="relative z-10 flex items-center gap-2">
+                  {isProcessing ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 text-[#FFB053] motion-safe:animate-spin" />
+                      <span>{t("config.redubbing", { pct: progressPct })}</span>
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>{hasConfigChanged ? t("config.redubVideo") : t("config.redub")}</span>
+                    </>
+                  )}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -700,7 +712,9 @@ export function DubConfigBar({
                   className="mt-0.5 text-xs text-[#8E93B8]"
                 >
                   {stemsUnavailable ? (
-                    "Unavailable on this shared CPU server — original music stays muted to keep dubbed vocals clean. See Settings for local GPU setup."
+                    publicDemoMode
+                      ? "Unavailable on this shared CPU server — original music stays muted to keep dubbed vocals clean. See Settings for local GPU setup."
+                      : "AI stem packages aren't installed or mounted in this Python environment — original music stays muted. See Settings for local setup & paths."
                   ) : stemBusy ? (
                     clampedPct >= 100
                       ? "Background stems mixed into audio track"
@@ -778,21 +792,12 @@ export function DubConfigBar({
                   {stemsUnavailable ? "LOCKED OFF" : effectivePreserveStems ? "ON" : "OFF"}
                 </span>
                 <span
-                  dir="ltr"
                   aria-hidden="true"
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
-                    effectivePreserveStems
-                      ? "border-[#6FD39C]/70 bg-[#6FD39C]"
-                      : "border-[#8E93B8]/60 bg-[#232746]"
-                  }`}
+                  data-on={effectivePreserveStems ? "true" : "false"}
+                  data-tone="ok"
+                  className="studio-switch studio-switch-lg"
                 >
-                  <span
-                    className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
-                      effectivePreserveStems
-                        ? "translate-x-[22px] bg-[#131313]"
-                        : "translate-x-[3px] bg-[#E4E6F2]"
-                    }`}
-                  />
+                  <span className="studio-switch-thumb" />
                 </span>
               </button>
             </div>

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Eye, EyeOff, HardDrive, KeyRound, Loader2, Lock, PanelLeft, PanelTop, Trash2, Unlock, X } from "lucide-react";
+import { Activity, ArrowUp, Check, ChevronDown, Eye, EyeOff, FileDown, Folder, FolderOpen, HardDrive, KeyRound, Loader2, Lock, PanelLeft, PanelTop, Trash2, Unlock, X } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
-import type { AppSettings } from "../types";
+import type { AppSettings, DirBrowseResponse } from "../types";
 import type { TabLayout } from "./ProjectTabBar";
 import { PixelIcon } from "./PixelIcon";
 import { PixelSelect } from "./PixelSelect";
@@ -11,6 +11,11 @@ import { Modal } from "./Modal";
 interface SettingsModalProps {
   tabLayout: TabLayout;
   onTabLayoutChange: (layout: TabLayout) => void;
+  onExportFeedback?: () => void;
+  exportingFeedback?: boolean;
+  feedbackExported?: boolean;
+  onToggleXRay?: () => void;
+  xrayOpen?: boolean;
   onClose: () => void;
   onSaved: (updated: AppSettings) => void;
 }
@@ -24,6 +29,11 @@ function fmtBytes(bytes: number): string {
 export function SettingsModal({
   tabLayout,
   onTabLayoutChange,
+  onExportFeedback,
+  exportingFeedback = false,
+  feedbackExported = false,
+  onToggleXRay,
+  xrayOpen = false,
   onClose,
   onSaved,
 }: SettingsModalProps) {
@@ -52,6 +62,12 @@ export function SettingsModal({
   const [enableStreaming, setEnableStreaming] = useState(false);
   const [stemDevice, setStemDevice] = useState<"gpu" | "cpu">("cpu");
   const [savingStemDevice, setSavingStemDevice] = useState(false);
+  const [stemModelDir, setStemModelDir] = useState("");
+  const [stemGpuLibDir, setStemGpuLibDir] = useState("");
+  const [browseTarget, setBrowseTarget] = useState<"model" | "gpu_lib" | null>(null);
+  const [browseData, setBrowseData] = useState<DirBrowseResponse | null>(null);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseErr, setBrowseErr] = useState<string | null>(null);
   const [ttsTimeout, setTtsTimeout] = useState(90);
   const [sttTimeout, setSttTimeout] = useState(60);
   const [llmTimeout, setLlmTimeout] = useState(90);
@@ -84,6 +100,8 @@ export function SettingsModal({
     );
     setEnableStreaming(s.enable_pro_streaming);
     setStemDevice(s.stem_device ?? "cpu");
+    setStemModelDir(s.stem_model_dir ?? "");
+    setStemGpuLibDir(s.stem_gpu_lib_dir ?? "");
     setTtsTimeout(s.sarvam_tts_timeout_sec);
     setSttTimeout(s.sarvam_stt_timeout_sec);
     setLlmTimeout(s.sarvam_llm_timeout_sec);
@@ -121,6 +139,36 @@ export function SettingsModal({
       }
     };
   }, []);
+
+  const openBrowser = async (target: "model" | "gpu_lib", startPath?: string) => {
+    setBrowseTarget(target);
+    setBrowseErr(null);
+    setBrowseLoading(true);
+    const seed =
+      startPath !== undefined
+        ? startPath
+        : target === "model"
+          ? stemModelDir || settings?.stem_default_model_dir || ""
+          : stemGpuLibDir || "/mnt";
+    try {
+      const res = await api.browseDirs(seed || undefined);
+      if (mountedRef.current) setBrowseData(res);
+    } catch (err) {
+      if (mountedRef.current) {
+        setBrowseErr(err instanceof Error ? err.message : "Could not browse directory");
+      }
+    } finally {
+      if (mountedRef.current) setBrowseLoading(false);
+    }
+  };
+
+  const applyBrowsedPath = (path: string) => {
+    if (browseTarget === "model") setStemModelDir(path);
+    else if (browseTarget === "gpu_lib") setStemGpuLibDir(path);
+    setBrowseTarget(null);
+    setBrowseData(null);
+    setBrowseErr(null);
+  };
 
   const handleStemDeviceChange = async (next: "gpu" | "cpu") => {
     if (savingStemDevice || !settings) return;
@@ -202,6 +250,8 @@ export function SettingsModal({
         ...(settings?.public_demo_mode
           ? {}
           : {
+              stem_model_dir: stemModelDir.trim(),
+              stem_gpu_lib_dir: stemGpuLibDir.trim(),
               max_upload_mb: Math.round(Number(maxUploadMb)),
               max_video_duration_sec: Math.round(Number(maxDurationSec)),
               session_ttl_hours: Math.round(Number(sessionTtlHours)),
@@ -348,6 +398,50 @@ export function SettingsModal({
             </div>
           ) : (
             <>
+              {/* Mobile Quick Tools (moved from TopBar below sm so language picker has room) */}
+              {(onExportFeedback || onToggleXRay) && (
+                <section className="grid grid-cols-2 gap-2.5 sm:hidden">
+                  {onExportFeedback && (
+                    <button
+                      type="button"
+                      onClick={onExportFeedback}
+                      disabled={exportingFeedback}
+                      className={`studio-btn h-10 w-full px-3 text-xs font-semibold disabled:cursor-wait disabled:opacity-60 ${
+                        feedbackExported
+                          ? "border border-[#6FD39C]/45 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
+                          : "studio-btn-secondary"
+                      }`}
+                    >
+                      {exportingFeedback ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFB053]" />
+                      ) : feedbackExported ? (
+                        <Check className="h-3.5 w-3.5 text-[#6FD39C]" />
+                      ) : (
+                        <FileDown className="h-3.5 w-3.5 text-[#FFB053]" />
+                      )}
+                      <span>{feedbackExported ? t("top.exported") : t("top.export")}</span>
+                    </button>
+                  )}
+                  {onToggleXRay && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleXRay();
+                        onClose();
+                      }}
+                      className={`studio-btn h-10 w-full px-3 text-xs font-semibold ${
+                        xrayOpen
+                          ? "border border-[#FFB053]/45 bg-[#FFB053]/[0.12] text-[#FFB053]"
+                          : "studio-btn-secondary"
+                      }`}
+                    >
+                      <Activity className={`h-3.5 w-3.5 ${xrayOpen ? "text-[#FFB053]" : "text-[#8196F8]"}`} />
+                      <span>{t("top.xrayShort")}</span>
+                    </button>
+                  )}
+                </section>
+              )}
+
               {/* 1. API Key & Credit Safety */}
               <section className="space-y-3 rounded-lg border border-white/[0.09] bg-[#101223] p-4">
                 <div className="flex items-center justify-between gap-2">
@@ -467,11 +561,11 @@ export function SettingsModal({
                       </div>
                     </div>
                     <span
-                      className={`flex h-5 w-9 items-center rounded-full border border-white/[0.10] p-0.5 transition ${
-                        dryRun ? "justify-start bg-white/[0.08]" : "justify-end bg-[#E96C2F]"
-                      }`}
+                      aria-hidden="true"
+                      data-on={!dryRun ? "true" : "false"}
+                      className="studio-switch"
                     >
-                      <span className="h-3.5 w-3.5 rounded-full bg-[#E4E6F2]" />
+                      <span className="studio-switch-thumb" />
                     </span>
                   </button>
 
@@ -784,8 +878,10 @@ export function SettingsModal({
                   <div
                     role="group"
                     aria-label="Stem Separation Compute"
-                    className="inline-flex shrink-0 rounded-lg bg-[#16182D] p-0.5 ring-1 ring-white/[0.09]"
+                    data-index={stemDevice === "cpu" ? "1" : "0"}
+                    className="seg-switch shrink-0"
                   >
+                    <span aria-hidden="true" className="seg-switch-thumb" />
                     {(["gpu", "cpu"] as const).map((dev) => {
                       const active = stemDevice === dev;
                       return (
@@ -795,20 +891,16 @@ export function SettingsModal({
                           disabled={savingStemDevice}
                           aria-pressed={active}
                           onClick={() => void handleStemDeviceChange(dev)}
-                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium uppercase transition disabled:opacity-60 ${
+                          className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium uppercase transition-colors duration-200 disabled:opacity-60 ${
                             active
-                              ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
+                              ? "text-[#E4E6F2]"
                               : "text-[#8E93B8] hover:text-[#B8BCD4]"
                           }`}
                         >
                           <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              active
-                                ? dev === "gpu"
-                                  ? "bg-[#6FD39C]"
-                                  : "bg-[#8196F8]"
-                                : "bg-transparent"
-                            }`}
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full transition-opacity duration-200 ${
+                              dev === "gpu" ? "bg-[#6FD39C]" : "bg-[#8196F8]"
+                            } ${active ? "opacity-100" : "opacity-30"}`}
                           />
                           <span className="font-mono-num">{dev}</span>
                         </button>
@@ -926,11 +1018,10 @@ export function SettingsModal({
                         </div>
                         <span
                           aria-hidden="true"
-                          className={`flex h-5 w-9 shrink-0 items-center rounded-full border border-white/[0.10] p-0.5 transition ${
-                            enableStreaming ? "justify-end bg-[#E96C2F]" : "justify-start bg-white/[0.08]"
-                          }`}
+                          data-on={enableStreaming ? "true" : "false"}
+                          className="studio-switch"
                         >
-                          <span className="h-3.5 w-3.5 rounded-full bg-[#E4E6F2]" />
+                          <span className="studio-switch-thumb" />
                         </span>
                       </button>
 
@@ -1041,6 +1132,234 @@ export function SettingsModal({
                           </label>
                         </div>
                       </div>
+
+                      {/* Local AI Stem Paths (local mode only) */}
+                      {!settings?.public_demo_mode && (
+                        <div className="space-y-3 border-t border-white/[0.09] pt-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono-num uppercase text-[#8196F8]">
+                              Local AI Stem Paths
+                            </span>
+                            <span className="text-[#8E93B8]">
+                              Applies immediately on save (no restart)
+                            </span>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {/* Model Weights Directory */}
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-[#B8BCD4]">
+                                  Model Weights Folder (<code>UVR-MDX-NET-Inst_HQ_3.onnx</code>)
+                                </span>
+                                <span
+                                  className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                    settings?.stem_model_found
+                                      ? "bg-[#6FD39C]/15 text-[#6FD39C]"
+                                      : "bg-[#FFB053]/15 text-[#FFB053]"
+                                  }`}
+                                >
+                                  {settings?.stem_model_found ? "Model found" : "Not found"}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={stemModelDir}
+                                  onChange={(e) => setStemModelDir(e.target.value)}
+                                  placeholder={settings?.stem_default_model_dir || "~/.cache/dubsync/audio-separator-models"}
+                                  className="pixel-select min-w-0 flex-1 px-2.5 py-1.5 font-mono text-[11px] text-[#E4E6F2]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void openBrowser("model")}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.12] bg-[#1C1F38] px-2.5 py-1.5 text-[11px] font-medium text-[#E4E6F2] transition hover:border-[#8196F8]/60 hover:bg-[#232746]"
+                                >
+                                  <FolderOpen className="h-3.5 w-3.5 text-[#8196F8]" />
+                                  Browse
+                                </button>
+                                {settings?.stem_default_model_dir &&
+                                  stemModelDir !== settings.stem_default_model_dir && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setStemModelDir(settings.stem_default_model_dir || "")}
+                                      title="Reset to default cache directory"
+                                      className="shrink-0 rounded-md border border-white/[0.09] px-2 py-1.5 text-[11px] text-[#8E93B8] transition hover:text-[#E4E6F2]"
+                                    >
+                                      Default
+                                    </button>
+                                  )}
+                              </div>
+                            </div>
+
+                            {/* ROCm / GPU Shared Library Directory */}
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-[#B8BCD4]">
+                                  ROCm / GPU Lib Folder (optional)
+                                </span>
+                                <span
+                                  className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                    !stemGpuLibDir.trim()
+                                      ? "bg-white/[0.06] text-[#8E93B8]"
+                                      : settings?.stem_gpu_lib_valid
+                                        ? "bg-[#6FD39C]/15 text-[#6FD39C]"
+                                        : "bg-[#FFB053]/15 text-[#FFB053]"
+                                  }`}
+                                >
+                                  {!stemGpuLibDir.trim()
+                                    ? "System default"
+                                    : settings?.stem_gpu_lib_valid
+                                      ? "GPU libs found"
+                                      : "No GPU libs"}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={stemGpuLibDir}
+                                  onChange={(e) => setStemGpuLibDir(e.target.value)}
+                                  placeholder="e.g. /mnt/dubsync-ml/rocm/lib"
+                                  className="pixel-select min-w-0 flex-1 px-2.5 py-1.5 font-mono text-[11px] text-[#E4E6F2]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void openBrowser("gpu_lib")}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.12] bg-[#1C1F38] px-2.5 py-1.5 text-[11px] font-medium text-[#E4E6F2] transition hover:border-[#8196F8]/60 hover:bg-[#232746]"
+                                >
+                                  <FolderOpen className="h-3.5 w-3.5 text-[#8196F8]" />
+                                  Browse
+                                </button>
+                                {stemGpuLibDir && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setStemGpuLibDir("")}
+                                    title="Clear custom GPU library folder"
+                                    className="shrink-0 rounded-md border border-white/[0.09] px-2 py-1.5 text-[11px] text-[#8E93B8] transition hover:text-[#E4E6F2]"
+                                  >
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Inline Local Directory Picker */}
+                            {browseTarget && (
+                              <div className="rounded-lg border border-[#8196F8]/35 bg-[#16182D] p-3">
+                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                  <div className="min-w-0 text-[11px] font-semibold text-[#E4E6F2]">
+                                    Select {browseTarget === "model" ? "Model Weights Folder" : "ROCm / GPU Lib Folder"}
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void openBrowser(browseTarget, "/")}
+                                      className="rounded border border-white/[0.09] px-1.5 py-0.5 font-mono text-[10px] text-[#B8BCD4] hover:border-[#8196F8]/50 hover:text-[#E4E6F2]"
+                                    >
+                                      /
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openBrowser(browseTarget, browseData?.home || "")}
+                                      className="rounded border border-white/[0.09] px-1.5 py-0.5 font-mono text-[10px] text-[#B8BCD4] hover:border-[#8196F8]/50 hover:text-[#E4E6F2]"
+                                    >
+                                      ~
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openBrowser(browseTarget, "/mnt")}
+                                      className="rounded border border-white/[0.09] px-1.5 py-0.5 font-mono text-[10px] text-[#B8BCD4] hover:border-[#8196F8]/50 hover:text-[#E4E6F2]"
+                                    >
+                                      /mnt
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!browseData?.parent || browseLoading}
+                                      onClick={() => browseData?.parent && void openBrowser(browseTarget, browseData.parent)}
+                                      className="inline-flex items-center gap-0.5 rounded border border-white/[0.09] px-1.5 py-0.5 text-[10px] text-[#B8BCD4] hover:border-[#8196F8]/50 hover:text-[#E4E6F2] disabled:opacity-40"
+                                    >
+                                      <ArrowUp className="h-3 w-3" />
+                                      Up
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setBrowseTarget(null)}
+                                      aria-label="Close directory browser"
+                                      className="ml-1 rounded p-0.5 text-[#8E93B8] hover:text-[#E4E6F2]"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="mb-2 flex items-center justify-between gap-2 rounded bg-[#101223] px-2.5 py-1.5 font-mono text-[11px] text-[#B8BCD4]">
+                                  <span className="truncate">{browseData?.current || "Loading…"}</span>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {browseData?.has_model && (
+                                      <span className="rounded bg-[#6FD39C]/15 px-1.5 py-0.5 font-mono-num text-[10px] text-[#6FD39C]">
+                                        .onnx
+                                      </span>
+                                    )}
+                                    {browseData?.has_gpu_libs && (
+                                      <span className="rounded bg-[#8196F8]/15 px-1.5 py-0.5 font-mono-num text-[10px] text-[#A8B8FF]">
+                                        GPU libs
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {browseErr && (
+                                  <p className="mb-2 text-[11px] text-[#FF8E8E]">{browseErr}</p>
+                                )}
+
+                                <div className="max-h-40 space-y-0.5 overflow-y-auto rounded bg-[#101223] p-1">
+                                  {browseLoading ? (
+                                    <div className="flex items-center justify-center gap-1.5 py-4 text-[11px] text-[#8E93B8]">
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      Reading folder…
+                                    </div>
+                                  ) : browseData && browseData.directories.length > 0 ? (
+                                    browseData.directories.map((d) => (
+                                      <button
+                                        key={d.path}
+                                        type="button"
+                                        onClick={() => void openBrowser(browseTarget, d.path)}
+                                        className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] text-[#E4E6F2] transition hover:bg-[#1C1F38]"
+                                      >
+                                        <Folder className="h-3.5 w-3.5 shrink-0 text-[#8E93B8]" />
+                                        <span className="truncate">{d.name}</span>
+                                      </button>
+                                    ))
+                                  ) : (
+                                    <div className="py-3 text-center text-[11px] text-[#8E93B8]">
+                                      No subfolders
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="mt-2 flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setBrowseTarget(null)}
+                                    className="rounded-md px-2.5 py-1 text-[11px] text-[#8E93B8] hover:text-[#E4E6F2]"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!browseData?.current || browseLoading}
+                                    onClick={() => browseData?.current && applyBrowsedPath(browseData.current)}
+                                    className="inline-flex items-center gap-1 rounded-md bg-[#8196F8] px-3 py-1 text-[11px] font-semibold text-[#0B0D18] transition hover:bg-[#9AA9FA] disabled:opacity-50"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                    Select This Folder
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       {/* Local Storage Breakdown (local mode only) */}
                       {settings?.storage && !settings.public_demo_mode && (

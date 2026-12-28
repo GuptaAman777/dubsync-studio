@@ -1,7 +1,7 @@
 {
   "fps": 60,
-  "width": 1280,
-  "height": 720,
+  "width": 1920,
+  "height": 1080,
   "video_duration_sec": 19.5,
   "supported_audio_langs": [
     "en",

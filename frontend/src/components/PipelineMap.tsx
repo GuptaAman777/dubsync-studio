@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckCircle2, Circle, Loader2, MinusCircle } from "lucide-react";
 import type { Project } from "../types";
 
@@ -190,6 +190,23 @@ export function PipelineMap({
 }: PipelineMapProps) {
   const isCompleted = allDone || (overrideStageKey === null && project?.status === "completed");
   const isProcessing = !isCompleted && (overrideStageKey !== null || project?.status === "processing");
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const startTimeRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    if (!isProcessing) {
+      setElapsedSec(0);
+      return;
+    }
+    startTimeRef.current = Date.now();
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startTimeRef.current) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isProcessing, project?.id]);
+
+  const elapsedLabel = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, "0")}`;
   const pct = isCompleted
     ? 100
     : Math.max(0, Math.min(100, overridePct ?? project?.progress_pct ?? 0));
@@ -590,6 +607,11 @@ export function PipelineMap({
               Step {stepNum} of {activeStageOrder.length}
             </span>
           )}
+          {isProcessing && (
+            <span className="font-mono-num shrink-0 rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] text-[#B8BCD4]" title="Elapsed time in active view">
+              {elapsedLabel}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-4">
           <div className="hidden items-center gap-3 text-[11px] text-[#8E93B8] md:flex">
@@ -706,7 +728,7 @@ export function PipelineMap({
                 : e.status === "active"
                 ? "url(#arrowActive)"
                 : "url(#arrowIdle)";
-            const showPacket = e.status === "active" || (isCompleted && e.status === "done");
+            const showPacket = e.status === "active" || e.status === "done";
             const packetDur = e.status === "active" ? (e.dur ?? 0.95) : 2.6;
             const packetColor = e.status === "active" ? "#FFB053" : "#6FD39C";
 
@@ -800,6 +822,7 @@ export function PipelineMap({
                     stroke="#E96C2F"
                     strokeWidth="3"
                     opacity="0.22"
+                    className="pipe-node-active"
                   />
                 )}
                 <rect

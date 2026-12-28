@@ -986,7 +986,7 @@ export function SegmentTimeline({
                         type="button"
                         onClick={() => toggleAudio(betaKey, seg.beta_audio_url)}
                         disabled={!seg.beta_audio_url}
-                        className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
+                        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-40 sm:min-h-[28px] ${
                           isBetaPlaying
                             ? "border-white/[0.10] bg-[#E96C2F] text-[#131313]"
                             : "border-white/[0.10] bg-[#1C1F38] text-[#E4E6F2] hover:bg-[#232746]"
@@ -1011,7 +1011,7 @@ export function SegmentTimeline({
                             ? `Line exceeds ${charLimit}-character limit`
                             : "Re-dubs only this line (uses cached result if unchanged)"
                         }
-                        className="studio-btn studio-btn-primary inline-flex min-h-[28px] items-center gap-1.5 px-3 py-1 text-[11px] disabled:opacity-50"
+                        className="studio-btn studio-btn-primary inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1 text-[11px] disabled:opacity-50 sm:min-h-[28px]"
                       >
                         {segBusy === "beta" ? (
                           <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
@@ -1028,7 +1028,7 @@ export function SegmentTimeline({
                             onClick={() => toggleAudio(baseKey, seg.baseline_audio_url)}
                             disabled={Boolean(segBusy)}
                             title={`Play cached ${resolvedBaseModel}${baseSpeaker ? ` · ${baseSpeaker}` : ""} · ${baseLang}`}
-                            className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 sm:min-h-[28px] ${
                               isBasePlaying
                                 ? "border-white/[0.10] bg-[#8196F8] text-[#131313]"
                                 : "border-[#8196F8]/45 bg-[#232746] text-[#E4E6F2] hover:bg-[#3133A3]"

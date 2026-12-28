@@ -6,6 +6,7 @@ import type {
   ProParams,
   Project,
   ProjectSummary,
+  DirBrowseResponse,
   SettingsUpdatePayload,
   TelemetrySummary,
 } from "../types";
@@ -475,4 +476,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  browseDirs: (path?: string) =>
+    req<DirBrowseResponse>(
+      `/api/fs/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`
+    ),
 };
