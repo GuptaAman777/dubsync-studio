@@ -525,7 +525,7 @@ html[data-theme="light"] .divide-hair\/\[0\.08\] > :not([hidden]) ~ :not([hidden
 }
 
 .tab-panel-enter {
-  animation: tab-panel-enter 200ms var(--ease-desk) both;
+  animation: tab-panel-enter 200ms var(--ease-desk) backwards;
 }
 
 @keyframes tab-item-enter {

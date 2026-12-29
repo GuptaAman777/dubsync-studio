@@ -532,27 +532,11 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
           )}
         </div>
 
-        {/* Sleek Transport Bar (dir=ltr keeps range thumb aligned with timecode in RTL) */}
-        <div dir="ltr" className="flex items-center gap-2 border-t border-hair/[0.08] bg-chrome px-3 py-2">
-          <button
-            type="button"
-            onClick={() => void handleTogglePlay()}
-            aria-label={playing ? "Pause walkthrough" : "Play walkthrough"}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-hair/[0.07] text-ink transition hover:bg-sig-or hover:text-sig-on-or"
-          >
-            {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="ms-0.5 h-3.5 w-3.5 fill-current" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRestart}
-            title="Restart"
-            aria-label="Restart walkthrough"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-mute transition hover:bg-hair/[0.06] hover:text-ink"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-
+        {/* Sleek Transport Bar (2-row on phones so seek bar stays full-width; 1-row on sm+) */}
+        <div
+          dir="ltr"
+          className="flex flex-col gap-2 border-t border-hair/[0.08] bg-chrome px-2.5 py-2.5 sm:flex-row sm:items-center sm:gap-2 sm:px-3 sm:py-2"
+        >
           <input
             type="range"
             min={0}
@@ -561,37 +545,66 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             value={Math.min(currentTime, totalDuration)}
             onChange={(e) => handleSeek(Number(e.target.value))}
             aria-label="Walkthrough seek bar"
-            className="studio-range min-w-0 flex-1"
+            className="studio-range h-5 w-full min-w-0 touch-pan-x sm:order-3 sm:h-auto sm:flex-1"
           />
 
-          <span className="font-mono-num shrink-0 text-[11px] text-mute">
-            {formatSec(currentTime)} / {formatSec(totalDuration)}
-          </span>
+          <div className="flex items-center justify-between gap-2 sm:contents">
+            <div className="flex min-w-0 items-center gap-1.5 sm:order-1 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => void handleTogglePlay()}
+                aria-label={playing ? "Pause walkthrough" : "Play walkthrough"}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-hair/[0.07] text-ink transition hover:bg-sig-or hover:text-sig-on-or focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-8 sm:w-8"
+              >
+                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="ms-0.5 h-3.5 w-3.5 fill-current" />}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? "Unmute walkthrough" : "Mute walkthrough"}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-2 transition hover:bg-hair/[0.06] hover:text-ink sm:h-7 sm:w-7"
-          >
-            {muted ? <VolumeX className="h-3.5 w-3.5 text-sig-no-ink" /> : <Volume2 className="h-3.5 w-3.5" />}
-          </button>
+              <button
+                type="button"
+                onClick={handleRestart}
+                title="Restart"
+                aria-label="Restart walkthrough"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-mute transition hover:bg-hair/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-8 sm:w-8"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
 
-          <button
-            type="button"
-            onClick={() => void toggleFullscreen()}
-            title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-2 transition hover:bg-hair/[0.06] hover:text-ink sm:h-7 sm:w-7"
-          >
-            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-          </button>
+              <span className="font-mono-num shrink-0 text-[11px] text-mute sm:hidden">
+                {formatSec(currentTime)} / {formatSec(totalDuration)}
+              </span>
+            </div>
+
+            <span className="font-mono-num hidden shrink-0 text-[11px] text-mute sm:order-4 sm:inline">
+              {formatSec(currentTime)} / {formatSec(totalDuration)}
+            </span>
+
+            <div className="flex shrink-0 items-center gap-1.5 sm:order-5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => setMuted((m) => !m)}
+                aria-label={muted ? "Unmute walkthrough" : "Mute walkthrough"}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-2 transition hover:bg-hair/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-7 sm:w-7"
+              >
+                {muted ? <VolumeX className="h-4 w-4 text-sig-no-ink sm:h-3.5 sm:w-3.5" /> : <Volume2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-2 transition hover:bg-hair/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-7 sm:w-7"
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" /> : <Maximize2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
       {/* Voiceover Language Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hair/[0.08] bg-canvas px-3 py-2 text-[11px]">
-        <div className="flex min-w-0 items-center gap-2 text-ink-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-ink-2">
           <span className="truncate">
             Voice:{" "}
             <strong className="font-semibold text-ink">
@@ -607,7 +620,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
           value={resolvedLang}
           onChange={(e) => setManualAudioLang(e.target.value)}
           aria-label="Demo voiceover language"
-          className="h-8 rounded border border-hair/[0.09] bg-panel px-1.5 text-[11px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-6"
+          className="min-h-[34px] max-w-full shrink-0 rounded-md border border-hair/[0.09] bg-panel px-2.5 py-1.5 text-xs leading-normal text-ink outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-[26px] sm:px-2 sm:py-0.5 sm:text-[11px]"
         >
           {langOptions.map((code) => (
             <option key={code} value={code}>

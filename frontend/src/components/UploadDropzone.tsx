@@ -1,4 +1,5 @@
 import React, { Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -1110,15 +1111,15 @@ export function UploadDropzone({
         </section>
       )}
 
-      {/* Expanded Step Guide Modal (scale up on open, scale down on close) */}
+      {/* Expanded Step Guide Modal (portaled to body so ancestor transforms never trap position:fixed) */}
       {activeStepModal !== null && (() => {
         const step = QUICK_STEPS[activeStepModal];
-        return (
+        return createPortal(
           <div
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) closeStepModal();
             }}
-            className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim/[0.78] backdrop-blur-[2px] p-4 ${
+            className={`fixed inset-0 z-50 flex items-end justify-center bg-scrim/[0.78] p-0 backdrop-blur-[2px] sm:items-center sm:p-4 ${
               closingStepModal ? "step-backdrop-out" : "step-backdrop-in"
             }`}
           >
@@ -1127,63 +1128,69 @@ export function UploadDropzone({
               role="dialog"
               aria-modal="true"
               aria-label={`${step.no}: ${step.title}`}
-              className={`studio-card border-hair/[0.10] shadow-[var(--shadow-modal)] flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden ${
+              className={`studio-card border-hair/[0.10] shadow-[var(--shadow-modal)] flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-b-none rounded-t-2xl sm:max-h-[90dvh] sm:rounded-[12px] ${
                 closingStepModal ? "step-scale-out" : "step-scale-in"
               }`}
             >
+              {/* Mobile sheet handle */}
+              <div
+                aria-hidden="true"
+                className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-hair/[0.22] sm:hidden"
+              />
+
               {/* Header */}
-              <div className="flex items-center justify-between gap-4 border-b border-hair/[0.09] bg-chrome px-6 py-4">
-                <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-hair/[0.09] bg-chrome px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
+                <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
                   <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-hair/[0.10]"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-hair/[0.10] sm:h-11 sm:w-11"
                     style={{ backgroundColor: step.bg }}
                   >
-                    <PixelIcon kind={step.icon} className="h-6 w-6" />
+                    <PixelIcon kind={step.icon} className="h-5 w-5 sm:h-6 sm:w-6" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-mono-num text-[11px] uppercase text-sig-am-ink">
-                      {step.no} OF 03 · HOW IT WORKS
+                    <h3 className="truncate text-base font-bold text-ink sm:text-lg">{step.title}</h3>
+                    <div className="font-mono-num text-[11px] text-mute">
+                      Step {activeStepModal + 1} / {QUICK_STEPS.length}
                     </div>
-                    <h3 className="truncate text-lg font-bold text-ink">{step.title}</h3>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={closeStepModal}
                   aria-label="Close guide"
-                  className="rounded-lg border border-hair/[0.09] bg-canvas p-1.5 text-mute transition hover:border-hair/[0.10] hover:text-ink"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-hair/[0.09] bg-canvas text-mute transition hover:border-hair/[0.18] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-8 sm:w-8"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Body: Detailed Indian English Guide (left) + Demo Video SOON Slot (right) */}
-              <div className="grid flex-1 gap-6 overflow-y-auto p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
-                {/* Left Column — Detailed Guide */}
-                <div className="space-y-4">
-                  <p className="rounded-lg border border-hair/[0.09] bg-canvas p-3.5 text-sm leading-relaxed text-ink">
+              {/* Body: Video first on mobile, side-by-side sticky right on lg+ */}
+              <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-5 overflow-y-auto overflow-x-hidden px-4 py-4 sm:gap-6 sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
+                {/* Guide Content */}
+                <div className="min-w-0 space-y-3.5 sm:space-y-4">
+                  <p className="rounded-lg border border-hair/[0.09] bg-canvas p-3 text-sm leading-relaxed text-ink sm:p-3.5">
                     {step.intro}
                   </p>
 
-                  <div className="space-y-3">
+                  <div className="space-y-2.5 sm:space-y-3">
                     {step.highlights.map((item) => (
                       <div
                         key={item.heading}
-                        className="rounded-lg border border-hair/[0.09] bg-canvas/70 p-3.5"
+                        className="rounded-lg border border-hair/[0.09] bg-canvas/70 p-3 sm:p-3.5"
                       >
                         <div className="flex items-center gap-2 text-sm font-semibold text-ink">
                           <span
                             className="inline-block h-2 w-2 shrink-0 rounded-full"
                             style={{ backgroundColor: step.accent }}
                           />
-                          {item.heading}
+                          <span className="min-w-0 break-words">{item.heading}</span>
                         </div>
                         <p className="mt-1.5 text-xs leading-relaxed text-mute">{item.body}</p>
                       </div>
                     ))}
                   </div>
 
-                  <div className="rounded-lg border border-sig-ok/25 bg-sig-ok/[0.07] p-3.5">
+                  <div className="rounded-lg border border-sig-ok/25 bg-sig-ok/[0.07] p-3 sm:p-3.5">
                     <div className="font-mono-num mb-2 text-[11px] uppercase text-sig-ok-ink">
                       Quick tips to keep in mind
                     </div>
@@ -1191,15 +1198,15 @@ export function UploadDropzone({
                       {step.tips.map((tip) => (
                         <li key={tip} className="flex items-start gap-2">
                           <span className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-sig-ok" />
-                          <span>{tip}</span>
+                          <span className="min-w-0 break-words">{tip}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
                 </div>
 
-                {/* Right Column — Reserved Demo Video Slot */}
-                <div className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
+                {/* Walkthrough Clip — shown first on mobile so users see the demo immediately */}
+                <div className="order-first flex min-w-0 flex-col gap-2.5 sm:gap-3 lg:order-last lg:sticky lg:top-0 lg:self-start">
                   <div className="font-mono-num text-[11px] uppercase text-mute">
                     Walkthrough Clip · {step.no}
                   </div>
@@ -1218,6 +1225,7 @@ export function UploadDropzone({
                       <video
                         src={step.demoVideoUrl}
                         controls
+                        playsInline
                         className="aspect-video w-full bg-canvas"
                       />
                     </div>
@@ -1239,31 +1247,32 @@ export function UploadDropzone({
               </div>
 
               {/* Footer Step Navigation */}
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t border-hair/[0.08] bg-chrome px-6 py-3">
+              <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-hair/[0.08] bg-chrome px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:gap-3 sm:px-6 sm:py-3">
                 <div className="justify-self-start">
                   {activeStepModal > 0 && (
                     <button
                       type="button"
                       onClick={() => setActiveStepModal(Math.max(0, activeStepModal - 1))}
-                      className="studio-btn studio-btn-ghost h-8 px-3.5 text-xs"
+                      aria-label="Previous step"
+                      className="studio-btn studio-btn-ghost h-10 shrink-0 whitespace-nowrap px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-8 sm:px-3.5"
                     >
                       <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
-                      Prev step
+                      <span className="hidden min-[400px]:inline">Prev step</span>
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-0.5 justify-self-center">
+                <div className="flex items-center justify-self-center sm:gap-0.5">
                   {QUICK_STEPS.map((s, i) => (
                     <button
                       key={s.no}
                       type="button"
                       onClick={() => setActiveStepModal(i)}
                       aria-label={`Jump to ${s.no}`}
-                      className="group flex min-h-[32px] min-w-[32px] items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
+                      className="group flex min-h-[36px] min-w-[26px] items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-[32px] sm:min-w-[32px]"
                     >
                       <span
                         className={`block h-2 rounded-full transition-[width,background-color] duration-200 ease-out ${
-                          i === activeStepModal ? "w-6 bg-sig-or/90" : "w-2 bg-hair/[0.16] group-hover:bg-hair/[0.32]"
+                          i === activeStepModal ? "w-5 bg-sig-or/90 sm:w-6" : "w-2 bg-hair/[0.16] group-hover:bg-hair/[0.32]"
                         }`}
                       />
                     </button>
@@ -1274,25 +1283,26 @@ export function UploadDropzone({
                     <button
                       type="button"
                       onClick={closeStepModal}
-                      className="studio-btn studio-btn-secondary h-8 px-3.5 text-xs"
+                      className="studio-btn studio-btn-secondary h-10 shrink-0 whitespace-nowrap px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-8 sm:px-3.5"
                     >
-                      Close
+                      <span>Close</span>
                       <X className="h-3.5 w-3.5" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setActiveStepModal(Math.min(QUICK_STEPS.length - 1, activeStepModal + 1))}
-                      className="studio-btn studio-btn-primary h-8 px-3.5 text-xs"
+                      className="studio-btn studio-btn-primary h-10 shrink-0 whitespace-nowrap px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-8 sm:px-3.5"
                     >
-                      {t("drop.nextStep")}
+                      <span>{t("drop.nextStep")}</span>
                       <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
                     </button>
                   )}
                 </div>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
     </div>
