@@ -86,11 +86,6 @@ LOCALIZATION_STYLES: Dict[str, str] = {
 # - Genders are omitted whenever unverified in Sarvam docs/OpenAPI (never guess).
 # - Dec 23, 2026 note: `pace=1.0` is now relative to each voice's natural speed.
 ALL_TTS_MODELS: Tuple[str, ...] = ("bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3")
-MODEL_ID_TO_KEY: Dict[str, str] = {
-    "bulbul:v4-pro": "pro",
-    "bulbul:v4-flash": "flash",
-    "bulbul:v3": "v3",
-}
 DEFAULT_ENABLED_TTS_MODELS = "bulbul:v4-pro,bulbul:v4-flash,bulbul:v3"
 SPEAKER_CATALOG: List[Dict[str, Any]] = [
     # Hindi (hi-IN)
@@ -274,18 +269,6 @@ def parse_enabled_tts_models(raw: str | List[str] | None) -> List[str]:
     return valid if valid else list(ALL_TTS_MODELS)
 
 
-def get_speaker_models(speaker_id: str) -> List[str]:
-    """Return compatible model keys (['pro', 'flash'], ['flash'], or ['v3']) for a known speaker ID."""
-    entry = SPEAKER_BY_ID.get(speaker_id)
-    if entry is not None:
-        return list(entry.get("models") or [])
-    if speaker_id in EXTRA_PRO_SPEAKER_IDS:
-        return ["pro", "flash"]
-    if speaker_id in V3_ONLY_SPEAKER_IDS:
-        return ["v3"]
-    return []
-
-
 def is_flash_only_speaker(speaker_id: str) -> bool:
     """True when a speaker is explicitly marked Flash-only (unsupported on bulbul:v4-pro)."""
     entry = SPEAKER_BY_ID.get(speaker_id)
@@ -422,9 +405,7 @@ DICT_ID_RE = re.compile(r"^p_[0-9a-f]{8}$")
 PRO_STREAM_SAMPLE_RATES = frozenset({8000, 16000, 22050, 24000})
 PRO_REST_SAMPLE_RATES = frozenset({8000, 16000, 22050, 24000, 32000, 44100, 48000})
 
-# Verified Sarvam Translate (POST /translate) & Sarvam Prism (POST /v2/systemone) options
-ALL_TRANSLATE_MODELS: Tuple[str, ...] = ("mayura:v1", "sarvam-translate:v1", "sarvam-105b")
-ALL_EMOTION_ENGINES: Tuple[str, ...] = ("sarvam-prism", "local_dsp", "sarvam-105b")
+# Verified Sarvam Translate (POST /translate) & Sarvam Prism (POST /v2/systemone) limits
 MAYURA_SUPPORTED_LANGUAGES = frozenset(SUPPORTED_LANGUAGES.keys())  # 11 languages
 MAYURA_MAX_CHARS = 1000
 SARVAM_TRANSLATE_MAX_CHARS = 2000
@@ -493,13 +474,6 @@ class Settings(BaseSettings):
         if raw in ("gpu", "cpu"):
             return raw
         return default_stem_device()
-
-    @property
-    def effective_stem_model_dir(self) -> Path:
-        from backend.core.stem_separator import STEM_MODEL_DIR
-
-        raw = (self.stem_model_dir or "").strip()
-        return Path(raw).expanduser() if raw else STEM_MODEL_DIR
 
     # Upload & ephemeral-disk safety caps (Railway PUBLIC_DEMO_MODE only by default; 0 = unlimited locally)
     max_upload_mb: int = Field(default=0, alias="MAX_UPLOAD_MB")

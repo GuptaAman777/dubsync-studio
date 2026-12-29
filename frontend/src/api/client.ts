@@ -120,21 +120,6 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(opts),
     }),
-  importFromUrl: (
-    url: string,
-    opts: {
-      target_language: string;
-      localization_style: string;
-      default_speaker_id: string;
-      default_tts_model?: string;
-      title?: string;
-    }
-  ) =>
-    req<Project>("/api/projects/from-url", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, ...opts }),
-    }),
   importFromUrlStream: async (
     url: string,
     opts: {

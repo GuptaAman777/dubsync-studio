@@ -187,51 +187,6 @@ def _approved_unicast(ip: Any) -> bool:
     return True
 
 
-def _direct_metadata_options() -> Dict[str, Any]:
-    """Use only with extract_info(..., download=False) on a dedicated instance."""
-    return {
-        "proxy": "",
-        "nocheckcertificate": False,
-        "enable_file_urls": False,
-        "noplaylist": True,
-        "socket_timeout": 10,
-        "retries": 1,
-        "extractor_retries": 1,
-        "skip_download": True,
-        "postprocessors": [],
-        "fixup": "never",
-        "external_downloader": {
-            "default": "native",
-            "http": "native",
-            "dash": "native",
-            "m3u8": "native",
-        },
-        "format": "best[protocol=https][vcodec!=none][acodec!=none]",
-    }
-
-
-def _require_direct_media(info: Dict[str, Any]) -> str:
-    """Return one validated direct HTTPS URL only (rejects playlists, manifests, fragments, live/DRM)."""
-    if (
-        info.get("_type", "video") != "video"
-        or info.get("protocol") != "https"
-        or info.get("is_live")
-        or info.get("has_drm")
-        or info.get("acodec") in (None, "none")
-        or info.get("vcodec") in (None, "none")
-        or any(
-            info.get(k)
-            for k in ("entries", "manifest_url", "fragments", "fragment_base_url", "requested_formats")
-        )
-    ):
-        raise UrlImportError("Only single, direct HTTPS media is supported.")
-    url = info.get("url")
-    if not isinstance(url, str) or not url.startswith("https://"):
-        raise UrlImportError("Missing direct HTTPS media.")
-    validate_public_http_url(url, resolve_dns=True)
-    return url
-
-
 def _install_safe_ydl_handlers(ydl: Any, cancel_event: Optional[threading.Event] = None) -> None:
     """
     Replace yt-dlp's request handlers with DNS-pinned, redirect-validated HTTP(S)

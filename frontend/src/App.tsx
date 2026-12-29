@@ -970,26 +970,30 @@ export default function App() {
         },
         (progress) => setUploadProgress(progress)
       );
-      // Invalidate any earlier in-flight refreshMeta() so it cannot strip the newly created project tab
-      metaReqIdRef.current += 1;
-      setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
-      setTabs((prev) => {
-        if (targetTabId && prev.some((t) => t.id === targetTabId)) {
-          return prev.map((t) =>
-            t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
-          );
-        }
-        return [{ id: `proj_${proj.id}`, kind: "project", projectId: proj.id }, ...prev];
-      });
-      if (targetTabId) setActiveTabId(targetTabId);
-      setPlayheadMs(0);
-      await refreshMeta();
+      await activateCreatedProject(proj, targetTabId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
       setUploading(false);
       setUploadProgress(null);
     }
+  };
+
+  const activateCreatedProject = async (proj: Project, targetTabId?: string) => {
+    // Invalidate any earlier in-flight refreshMeta() so it cannot strip the newly created project tab
+    metaReqIdRef.current += 1;
+    setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
+    setTabs((prev) => {
+      if (targetTabId && prev.some((t) => t.id === targetTabId)) {
+        return prev.map((t) =>
+          t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
+        );
+      }
+      return [{ id: `proj_${proj.id}`, kind: "project", projectId: proj.id }, ...prev];
+    });
+    if (targetTabId) setActiveTabId(targetTabId);
+    setPlayheadMs(0);
+    await refreshMeta();
   };
 
   const handleUseSampleVideo = async () => {
@@ -1003,19 +1007,7 @@ export default function App() {
         default_speaker_id: speakerId,
         default_tts_model: ttsModel,
       });
-      metaReqIdRef.current += 1;
-      setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
-      setTabs((prev) => {
-        if (targetTabId && prev.some((t) => t.id === targetTabId)) {
-          return prev.map((t) =>
-            t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
-          );
-        }
-        return [{ id: `proj_${proj.id}`, kind: "project", projectId: proj.id }, ...prev];
-      });
-      if (targetTabId) setActiveTabId(targetTabId);
-      setPlayheadMs(0);
-      await refreshMeta();
+      await activateCreatedProject(proj, targetTabId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load sample video");
     } finally {
@@ -1039,19 +1031,7 @@ export default function App() {
         },
         (progress) => setUrlProgress(progress)
       );
-      metaReqIdRef.current += 1;
-      setProjectsById((prev) => ({ ...prev, [proj.id]: proj }));
-      setTabs((prev) => {
-        if (targetTabId && prev.some((t) => t.id === targetTabId)) {
-          return prev.map((t) =>
-            t.id === targetTabId ? { ...t, kind: "project", projectId: proj.id } : t
-          );
-        }
-        return [{ id: `proj_${proj.id}`, kind: "project", projectId: proj.id }, ...prev];
-      });
-      if (targetTabId) setActiveTabId(targetTabId);
-      setPlayheadMs(0);
-      await refreshMeta();
+      await activateCreatedProject(proj, targetTabId);
     } catch (e) {
       // Inline urlError inside UploadDropzone displays this cleanly without duplicate top banners.
       throw e;

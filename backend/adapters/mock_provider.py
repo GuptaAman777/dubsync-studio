@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import math
 import wave
 from typing import Any, Dict, List, Optional
 

@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 
 from backend.config import get_settings
-from backend.core.cache import LiveBudgetExceededError, RequestCache
+from backend.core.cache import LiveBudgetExceededError
 from backend.core.cleanup import wipe_owner_session
 from backend.core.security import hash_client_ip, upsert_user_session
 from backend.db.database import init_db, open_db

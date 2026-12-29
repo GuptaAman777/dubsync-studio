@@ -240,8 +240,3 @@ async def open_db(db_path: Optional[Path] = None) -> AsyncIterator[aiosqlite.Con
         await db.execute("PRAGMA foreign_keys = ON")
         await db.execute("PRAGMA busy_timeout = 5000")
         yield db
-
-
-def get_db_connection(db_path: Optional[Path] = None) -> aiosqlite.Connection:
-    path = db_path or get_settings().db_path
-    return aiosqlite.connect(str(path))

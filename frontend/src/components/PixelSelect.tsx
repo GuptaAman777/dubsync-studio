@@ -46,7 +46,6 @@ interface PixelSelectProps {
   headerControls?: React.ReactNode;
   headerBanner?: React.ReactNode;
   footer?: React.ReactNode;
-  framed?: boolean;
   leadingIcon?: React.ReactNode;
   className?: string;
 }
@@ -68,7 +67,6 @@ export function PixelSelect({
   headerControls,
   headerBanner,
   footer,
-  framed = false,
   leadingIcon,
   className = "",
 }: PixelSelectProps) {
@@ -279,8 +277,6 @@ export function PixelSelect({
         } ${
           open && !closing
             ? "border-sig-ind/60 bg-elevated ring-1 ring-sig-ind/30"
-            : framed
-            ? "border-hair/[0.12] hover:border-hair/[0.20] hover:bg-elevated"
             : "border-hair/[0.09] hover:border-hair/[0.16] hover:bg-elevated"
         }`}
       >

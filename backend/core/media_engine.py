@@ -16,14 +16,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from backend.analysis.prosody import read_wav_frames_safely, read_wav_mono_float32
+from backend.analysis.prosody import read_wav_mono_float32
 from backend.core.audio_master import (
     DEFAULT_EQ_MATCH_STRENGTH,
     DEFAULT_MIN_GAP_MS,
     DEFAULT_TARGET_PEAK_DB,
     _vocal_suppressed_bed,
     build_atempo_chain,
-    build_rubberband_filter,
     build_stretch_filter,
     compress_internal_pauses,
     compute_dynamic_duck_envelope,
@@ -440,21 +439,6 @@ def _soft_peak_limit(samples: np.ndarray, ceiling: float = 0.891) -> np.ndarray:
         knee + span * np.tanh((mag - knee) / span),
     )
     return (np.sign(samples) * np.minimum(out_mag, ceiling)).astype(np.float32)
-
-
-def _normalize_segment_array(samples: np.ndarray, target_rms_dbfs: float = -16.5) -> np.ndarray:
-    """Gently align outlier segments without altering already-balanced studio TTS audio."""
-    if samples.size == 0:
-        return samples
-    rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
-    if rms <= 1e-6:
-        return samples
-    cur_db = 20.0 * math.log10(rms)
-    if abs(cur_db - target_rms_dbfs) <= 2.0:
-        return _soft_peak_limit(samples, ceiling=0.841)
-    gain_db = max(-6.0, min(4.0, target_rms_dbfs - cur_db))
-    norm = samples * (10.0 ** (gain_db / 20.0))
-    return _soft_peak_limit(norm, ceiling=0.841)
 
 
 def _write_wav_stereo_int16(path: Path, stereo: np.ndarray, sample_rate: int) -> None:

@@ -524,6 +524,26 @@ export function DualVideoPlayer({
     }
   }, []);
 
+  const resumeVideoWhenAudioReady = () => {
+    const v = videoRef.current;
+    const a = dubAudioRef.current;
+    if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
+    waitingOnAudioRef.current = false;
+    setBuffering(false);
+    if (v.paused && !v.ended) {
+      try {
+        if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
+          a.currentTime = v.currentTime;
+        }
+      } catch {
+        // ignore transient seek
+      }
+      void v.play().catch(() => {
+        setPlaying(false);
+      });
+    }
+  };
+
   return (
     <div
       ref={playerBoxRef}
@@ -696,64 +716,12 @@ export function DualVideoPlayer({
             }
           }}
           onProgress={() => {
-            const v = videoRef.current;
-            const a = dubAudioRef.current;
-            if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
-            if (a.readyState >= 3) {
-              waitingOnAudioRef.current = false;
-              setBuffering(false);
-              if (v.paused && !v.ended) {
-                try {
-                  if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
-                    a.currentTime = v.currentTime;
-                  }
-                } catch {
-                  // ignore transient seek
-                }
-                void v.play().catch(() => {
-                  setPlaying(false);
-                });
-              }
+            if ((dubAudioRef.current?.readyState ?? 0) >= 3) {
+              resumeVideoWhenAudioReady();
             }
           }}
-          onCanPlayThrough={() => {
-            const v = videoRef.current;
-            const a = dubAudioRef.current;
-            if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
-            waitingOnAudioRef.current = false;
-            setBuffering(false);
-            if (v.paused && !v.ended) {
-              try {
-                if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
-                  a.currentTime = v.currentTime;
-                }
-              } catch {
-                // ignore transient seek
-              }
-              void v.play().catch(() => {
-                setPlaying(false);
-              });
-            }
-          }}
-          onCanPlay={() => {
-            const v = videoRef.current;
-            const a = dubAudioRef.current;
-            if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v || !a) return;
-            waitingOnAudioRef.current = false;
-            setBuffering(false);
-            if (v.paused && !v.ended) {
-              try {
-                if (Math.abs(a.currentTime - v.currentTime) > 0.05) {
-                  a.currentTime = v.currentTime;
-                }
-              } catch {
-                // ignore transient seek
-              }
-              void v.play().catch(() => {
-                setPlaying(false);
-              });
-            }
-          }}
+          onCanPlayThrough={resumeVideoWhenAudioReady}
+          onCanPlay={resumeVideoWhenAudioReady}
           onPlaying={() => {
             const v = videoRef.current;
             if (!waitingOnAudioRef.current || reloadInFlightRef.current || !v) return;

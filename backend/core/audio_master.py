@@ -21,10 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
-import shutil
-import wave
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -773,13 +770,6 @@ def peak_4x_estimate(samples: np.ndarray) -> float:
             for kernel in kernels:
                 peak = max(peak, float(np.abs(np.correlate(v, kernel, "valid")).max()))
     return peak
-
-
-def aac_headroom(samples: np.ndarray, target_db: float = -2.0) -> Tuple[np.ndarray, float]:
-    """Optional AAC delivery copy headroom attenuation (never boosts)."""
-    peak = peak_4x_estimate(samples)
-    factor = min(1.0, 10.0 ** (target_db / 20.0) / max(peak, 1e-12))
-    return (samples if factor == 1.0 else (samples * factor).astype(np.float32)), 20.0 * math.log10(factor)
 
 
 def match_active_loudness(

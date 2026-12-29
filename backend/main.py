@@ -26,7 +26,6 @@ from urllib.parse import urlparse
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from backend.adapters.sarvam_content_studio import (
@@ -45,13 +44,11 @@ from backend.config import (
     PRO_EMOTION_TAGS,
     PRO_MAX_CHARS,
     PRO_SOUND_TAGS,
-    SPEAKER_CATALOG,
     SUPPORTED_LANGUAGES,
     check_ffmpeg_binaries,
     get_settings,
     is_flash_only_speaker,
     is_v3_only_speaker,
-    parse_enabled_tts_models,
     resolve_tts_model_for_speaker,
     sanitize_secret,
     supports_emotion_tags,
@@ -679,37 +676,43 @@ async def stream_demo_audio(step_id: str, lang: str, request: Request) -> Respon
     )
 
 
-@app.post("/api/projects/use-sample")
-async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str, Any]:
-    """Clone the bundled sample test video into the caller's isolated session."""
-    owner_id = _owner_id(request)
-    settings = get_settings()
-    info = await _get_sample_video_meta()
-    if not info.get("available"):
-        raise HTTPException(status_code=404, detail="Sample test video is not bundled.")
-
-    speaker = body.default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(body.target_language, "rehan_hi_social")
+async def _resolve_initial_tts_model(
+    settings: Any,
+    owner_id: str,
+    target_language: str,
+    speaker_id: str,
+    model_override: str,
+) -> tuple[str, str]:
+    speaker = speaker_id or DEFAULT_SPEAKER_BY_LANG.get(target_language, "rehan_hi_social")
     eff = await resolve_effective_settings(settings, owner_id)
     try:
         resolved_model = resolve_tts_model_for_speaker(
             speaker,
             target="beta",
-            model_override=body.default_tts_model or None,
+            model_override=model_override or None,
             beta_model=eff.sarvam_tts_beta_model,
             baseline_model=eff.sarvam_tts_baseline_model,
             enabled_models=eff.enabled_tts_models_list,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    return speaker, resolved_model
 
-    project_id = new_project_id()
-    video_path = settings.uploads_dir / f"{project_id}.mp4"
-    try:
-        await asyncio.to_thread(shutil.copy2, SAMPLE_VIDEO_PATH, video_path)
-    except OSError as exc:
-        video_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail=f"Failed to load sample video: {exc}")
 
+async def _insert_project_row(
+    settings: Any,
+    *,
+    project_id: str,
+    owner_id: str,
+    title: str,
+    video_path: Path,
+    meta: Dict[str, Any],
+    source_language: str,
+    target_language: str,
+    localization_style: str,
+    speaker: str,
+    resolved_model: str,
+) -> Dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     async with open_db(settings.db_path) as db:
         await db.execute(
@@ -718,20 +721,21 @@ async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str
                 id, owner_id, title, original_video_path, duration_ms, width, height, fps,
                 audio_sample_rate, source_language, target_language, localization_style,
                 default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, ?, ?, 0.5, 'uploaded', 'Uploaded', 0, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.5, 'uploaded', 'Uploaded', 0, ?)
             """,
             (
                 project_id,
                 owner_id,
-                SAMPLE_VIDEO_TITLE,
+                title,
                 str(video_path),
-                info["duration_ms"],
-                info["width"],
-                info["height"],
-                info["fps"],
-                info["audio_sample_rate"],
-                body.target_language,
-                body.localization_style,
+                meta["duration_ms"],
+                meta["width"],
+                meta["height"],
+                meta["fps"],
+                meta["audio_sample_rate"],
+                source_language,
+                target_language,
+                localization_style,
                 speaker,
                 resolved_model,
                 now,
@@ -741,24 +745,50 @@ async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str
     return await _serialize_project(project_id, owner_id)
 
 
+@app.post("/api/projects/use-sample")
+async def use_sample_video(body: UseSampleRequest, request: Request) -> Dict[str, Any]:
+    """Clone the bundled sample test video into the caller's isolated session."""
+    owner_id = _owner_id(request)
+    settings = get_settings()
+    info = await _get_sample_video_meta()
+    if not info.get("available"):
+        raise HTTPException(status_code=404, detail="Sample test video is not bundled.")
+
+    speaker, resolved_model = await _resolve_initial_tts_model(
+        settings, owner_id, body.target_language, body.default_speaker_id, body.default_tts_model
+    )
+
+    project_id = new_project_id()
+    video_path = settings.uploads_dir / f"{project_id}.mp4"
+    try:
+        await asyncio.to_thread(shutil.copy2, SAMPLE_VIDEO_PATH, video_path)
+    except OSError as exc:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"Failed to load sample video: {exc}")
+
+    return await _insert_project_row(
+        settings,
+        project_id=project_id,
+        owner_id=owner_id,
+        title=SAMPLE_VIDEO_TITLE,
+        video_path=video_path,
+        meta=info,
+        source_language="unknown",
+        target_language=body.target_language,
+        localization_style=body.localization_style,
+        speaker=speaker,
+        resolved_model=resolved_model,
+    )
+
+
 @app.post("/api/projects/from-url")
 async def import_project_from_url(body: FromUrlRequest, request: Request) -> Dict[str, Any]:
     """Download a single video from an http(s) URL via yt-dlp into the caller's session."""
     owner_id = _owner_id(request)
     settings = get_settings()
-    speaker = body.default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(body.target_language, "rehan_hi_social")
-    eff = await resolve_effective_settings(settings, owner_id)
-    try:
-        resolved_model = resolve_tts_model_for_speaker(
-            speaker,
-            target="beta",
-            model_override=body.default_tts_model or None,
-            beta_model=eff.sarvam_tts_beta_model,
-            baseline_model=eff.sarvam_tts_baseline_model,
-            enabled_models=eff.enabled_tts_models_list,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    speaker, resolved_model = await _resolve_initial_tts_model(
+        settings, owner_id, body.target_language, body.default_speaker_id, body.default_tts_model
+    )
 
     project_id = new_project_id()
     max_mb = settings.effective_max_upload_mb
@@ -816,39 +846,20 @@ async def _save_imported_url_project(
             ),
         )
 
-    now = datetime.now(timezone.utc).isoformat()
     proj_title = (body.title or dl.get("title") or "Imported Video").strip()[:120]
-
-    async with open_db(settings.db_path) as db:
-        await db.execute(
-            """
-            INSERT INTO projects (
-                id, owner_id, title, original_video_path, duration_ms, width, height, fps,
-                audio_sample_rate, source_language, target_language, localization_style,
-                default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.5, 'uploaded', 'Uploaded', 0, ?)
-            """,
-            (
-                project_id,
-                owner_id,
-                proj_title,
-                str(video_path),
-                meta["duration_ms"],
-                meta["width"],
-                meta["height"],
-                meta["fps"],
-                meta["audio_sample_rate"],
-                body.source_language or "unknown",
-                body.target_language,
-                body.localization_style,
-                speaker,
-                resolved_model,
-                now,
-            ),
-        )
-        await db.commit()
-
-    return await _serialize_project(project_id, owner_id)
+    return await _insert_project_row(
+        settings,
+        project_id=project_id,
+        owner_id=owner_id,
+        title=proj_title,
+        video_path=video_path,
+        meta=meta,
+        source_language=body.source_language or "unknown",
+        target_language=body.target_language,
+        localization_style=body.localization_style,
+        speaker=speaker,
+        resolved_model=resolved_model,
+    )
 
 
 @app.post("/api/projects/from-url/stream")
@@ -856,19 +867,9 @@ async def import_project_from_url_stream(body: FromUrlRequest, request: Request)
     """Download a video URL via yt-dlp and stream real-time SSE progress events."""
     owner_id = _owner_id(request)
     settings = get_settings()
-    speaker = body.default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(body.target_language, "rehan_hi_social")
-    eff = await resolve_effective_settings(settings, owner_id)
-    try:
-        resolved_model = resolve_tts_model_for_speaker(
-            speaker,
-            target="beta",
-            model_override=body.default_tts_model or None,
-            beta_model=eff.sarvam_tts_beta_model,
-            baseline_model=eff.sarvam_tts_baseline_model,
-            enabled_models=eff.enabled_tts_models_list,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    speaker, resolved_model = await _resolve_initial_tts_model(
+        settings, owner_id, body.target_language, body.default_speaker_id, body.default_tts_model
+    )
 
     project_id = new_project_id()
     max_mb = settings.effective_max_upload_mb
@@ -1031,53 +1032,27 @@ async def upload_project(
             ),
         )
 
-    speaker = default_speaker_id or DEFAULT_SPEAKER_BY_LANG.get(target_language, "rehan_hi_social")
-    eff = await resolve_effective_settings(settings, owner_id)
     try:
-        resolved_model = resolve_tts_model_for_speaker(
-            speaker,
-            target="beta",
-            model_override=default_tts_model or None,
-            beta_model=eff.sarvam_tts_beta_model,
-            baseline_model=eff.sarvam_tts_baseline_model,
-            enabled_models=eff.enabled_tts_models_list,
+        speaker, resolved_model = await _resolve_initial_tts_model(
+            settings, owner_id, target_language, default_speaker_id, default_tts_model
         )
-    except ValueError as exc:
+    except HTTPException:
         video_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=400, detail=str(exc))
-    now = datetime.now(timezone.utc).isoformat()
+        raise
     proj_title = (title or Path(file.filename or "Untitled Video").stem).strip()
-
-    async with open_db(settings.db_path) as db:
-        await db.execute(
-            """
-            INSERT INTO projects (
-                id, owner_id, title, original_video_path, duration_ms, width, height, fps,
-                audio_sample_rate, source_language, target_language, localization_style,
-                default_speaker_id, default_tts_model, original_duck_volume, status, progress_step, progress_pct, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.5, 'uploaded', 'Uploaded', 0, ?)
-            """,
-            (
-                project_id,
-                owner_id,
-                proj_title,
-                str(video_path),
-                meta["duration_ms"],
-                meta["width"],
-                meta["height"],
-                meta["fps"],
-                meta["audio_sample_rate"],
-                source_language,
-                target_language,
-                localization_style,
-                speaker,
-                resolved_model,
-                now,
-            ),
-        )
-        await db.commit()
-
-    return await _serialize_project(project_id, owner_id)
+    return await _insert_project_row(
+        settings,
+        project_id=project_id,
+        owner_id=owner_id,
+        title=proj_title,
+        video_path=video_path,
+        meta=meta,
+        source_language=source_language,
+        target_language=target_language,
+        localization_style=localization_style,
+        speaker=speaker,
+        resolved_model=resolved_model,
+    )
 
 
 @app.post("/api/projects/{project_id}/trim")

@@ -148,7 +148,13 @@ export function ProjectTabBar({
     return proj ? `${proj.target_language} · ${formatTimecodeMs(proj.duration_ms, true)}` : null;
   };
 
-  const renderLeadingIcon = (tab: TabItem, proj: ProjectSummary | undefined, active: boolean, iconCls = "h-3.5 w-3.5") => {
+  const renderLeadingIcon = (
+    tab: TabItem,
+    proj: ProjectSummary | undefined,
+    active: boolean,
+    iconCls = "h-3.5 w-3.5",
+    showFilmIcon = false,
+  ) => {
     if (tab.kind === "home") {
       return <Home className={`${iconCls} shrink-0 ${active ? "text-sig-or-ink" : "text-mute"}`} />;
     }
@@ -159,13 +165,41 @@ export function ProjectTabBar({
       return <Milestone className={`${iconCls} shrink-0 ${active ? "text-sig-am-ink" : "text-mute"}`} />;
     }
     return (
-      <span
-        className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-          proj ? statusDotClass(proj.status) : "bg-sig-ind"
-        }`}
-      />
+      <>
+        <span
+          className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+            proj ? statusDotClass(proj.status) : "bg-sig-ind"
+          }`}
+        />
+        {showFilmIcon && (
+          <Film className={`${iconCls} shrink-0 ${active ? "text-sig-am-ink" : "text-mute"}`} />
+        )}
+      </>
     );
   };
+
+  const renderRenameInput = (
+    tab: TabItem,
+    isHome: boolean,
+    proj: ProjectSummary | undefined,
+    className: string,
+  ) => (
+    <input
+      ref={inputRef}
+      type="text"
+      maxLength={60}
+      value={draftTitle}
+      onChange={(e) => setDraftTitle(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commitRename(tab.id);
+        else if (e.key === "Escape") cancelRename();
+      }}
+      onBlur={() => commitRename(tab.id)}
+      placeholder={isHome ? t("tabs.home") : proj?.title || t("tabs.video")}
+      aria-label={t("tabs.renamePlaceholder")}
+      className={className}
+    />
+  );
 
   const closeMobileDrawer = () => {
     if (editingIdRef.current) cancelRename();
@@ -210,21 +244,12 @@ export function ProjectTabBar({
             >
               {isEditing ? (
                 <div className="flex h-full items-center px-2.5">
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    maxLength={60}
-                    value={draftTitle}
-                    onChange={(e) => setDraftTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") commitRename(tab.id);
-                      else if (e.key === "Escape") cancelRename();
-                    }}
-                    onBlur={() => commitRename(tab.id)}
-                    placeholder={isHome ? t("tabs.home") : proj?.title || t("tabs.video")}
-                    aria-label={t("tabs.renamePlaceholder")}
-                    className="w-[128px] rounded-md border border-sig-am bg-canvas px-2 py-1 text-base font-medium text-ink outline-none sm:w-[160px] sm:text-xs"
-                  />
+                  {renderRenameInput(
+                    tab,
+                    isHome,
+                    proj,
+                    "w-[128px] rounded-md border border-sig-am bg-canvas px-2 py-1 text-base font-medium text-ink outline-none sm:w-[160px] sm:text-xs",
+                  )}
                 </div>
               ) : (
                 <>
@@ -236,38 +261,7 @@ export function ProjectTabBar({
                     className="flex h-full min-w-0 flex-1 items-center justify-start gap-2 self-stretch rounded-tl-lg ps-3.5 pe-2 text-start focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-sig-ind"
                     title={canRename ? `${label} (double-click to rename)` : label}
                   >
-                    {isHome ? (
-                      <Home
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          active ? "text-sig-or-ink" : "text-mute"
-                        }`}
-                      />
-                    ) : isLibrary ? (
-                      <FolderOpen
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          active ? "text-sig-ind-ink" : "text-mute"
-                        }`}
-                      />
-                    ) : isCheckpoints ? (
-                      <Milestone
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          active ? "text-sig-am-ink" : "text-mute"
-                        }`}
-                      />
-                    ) : (
-                      <>
-                        <span
-                          className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                            proj ? statusDotClass(proj.status) : "bg-sig-ind"
-                          }`}
-                        />
-                        <Film
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            active ? "text-sig-am-ink" : "text-mute"
-                          }`}
-                        />
-                      </>
-                    )}
+                    {renderLeadingIcon(tab, proj, active, "h-3.5 w-3.5", true)}
                     <span className="truncate leading-none">{label}</span>
                   </button>
 
@@ -450,21 +444,12 @@ export function ProjectTabBar({
                         <span className="flex shrink-0 items-center">
                           {renderLeadingIcon(tab, proj, active, "h-4 w-4")}
                         </span>
-                        <input
-                          ref={inputRef}
-                          type="text"
-                          maxLength={60}
-                          value={draftTitle}
-                          onChange={(e) => setDraftTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitRename(tab.id);
-                            else if (e.key === "Escape") cancelRename();
-                          }}
-                          onBlur={() => commitRename(tab.id)}
-                          placeholder={isHome ? t("tabs.home") : proj?.title || t("tabs.video")}
-                          aria-label={t("tabs.renamePlaceholder")}
-                          className="min-w-0 flex-1 rounded-lg border border-sig-am bg-canvas px-2.5 py-2 text-base font-medium text-ink outline-none"
-                        />
+                        {renderRenameInput(
+                          tab,
+                          isHome,
+                          proj,
+                          "min-w-0 flex-1 rounded-lg border border-sig-am bg-canvas px-2.5 py-2 text-base font-medium text-ink outline-none",
+                        )}
                       </div>
                     ) : (
                       <>
@@ -668,21 +653,12 @@ export function ProjectTabBar({
 
                     <div className="min-w-0 flex-1">
                       {isEditing ? (
-                        <input
-                          ref={inputRef}
-                          type="text"
-                          maxLength={60}
-                          value={draftTitle}
-                          onChange={(e) => setDraftTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitRename(tab.id);
-                            else if (e.key === "Escape") cancelRename();
-                          }}
-                          onBlur={() => commitRename(tab.id)}
-                          placeholder={isHome ? t("tabs.home") : proj?.title || t("tabs.video")}
-                          aria-label={t("tabs.renamePlaceholder")}
-                          className="w-full rounded border border-sig-am bg-canvas px-1.5 py-0.5 text-xs font-medium text-ink outline-none"
-                        />
+                        renderRenameInput(
+                          tab,
+                          isHome,
+                          proj,
+                          "w-full rounded border border-sig-am bg-canvas px-1.5 py-0.5 text-xs font-medium text-ink outline-none",
+                        )
                       ) : (
                         <button
                           type="button"
