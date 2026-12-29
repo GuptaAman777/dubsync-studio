@@ -284,18 +284,24 @@ export function PixelSelect({
         onClick={toggle}
         onKeyDown={handleKeyDown}
         title={compactMobile && selected ? `${ariaLabel ? `${ariaLabel}: ` : ""}${selected.label}` : undefined}
-        className={`group flex w-full items-center gap-2 rounded-lg border bg-inset text-start transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind ${
-          compactMobile ? "justify-center sm:justify-between" : "justify-between"
+        className={`group flex w-full items-center gap-2 rounded-lg border text-start transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind ${
+          compactMobile
+            ? "studio-btn studio-btn-secondary justify-center p-0 sm:justify-between sm:px-2.5"
+            : "justify-between bg-inset"
         } ${
           isSm
             ? compactMobile
-              ? "h-9 px-0 text-[11px] sm:h-8 sm:px-2.5"
+              ? "h-9 text-[11px] sm:h-8 sm:min-h-0 sm:w-full"
               : "h-8 px-2.5 text-[11px]"
             : "h-9 px-3 text-xs"
         } ${
           open && !closing
-            ? "border-sig-ind/60 bg-elevated ring-1 ring-sig-ind/30"
-            : "border-hair/[0.09] hover:border-hair/[0.16] hover:bg-elevated"
+            ? compactMobile
+              ? "!border-sig-ind/60 !bg-elevated ring-1 ring-sig-ind/30"
+              : "border-sig-ind/60 bg-elevated ring-1 ring-sig-ind/30"
+            : compactMobile
+              ? ""
+              : "border-hair/[0.09] hover:border-hair/[0.16] hover:bg-elevated"
         }`}
       >
         <span className={`flex min-w-0 items-center ${compactMobile ? "sm:gap-1.5" : "gap-1.5"}`}>
