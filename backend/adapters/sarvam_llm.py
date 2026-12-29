@@ -284,6 +284,9 @@ class SarvamLLMAdapter:
         tts_model: str = "bulbul:v4-pro",
         translated_drafts: Optional[Dict[str, str]] = None,
         skip_emotion_selection: bool = False,
+        full_source_script_override: Optional[str] = None,
+        previous_context: Optional[List[str]] = None,
+        next_context: Optional[List[str]] = None,
     ) -> List[Dict[str, str]]:
         lang_name = ALL_INDIC_LANGUAGES.get(target_language, target_language)
         src_name = (
@@ -362,9 +365,9 @@ class SarvamLLMAdapter:
         use_tags = supports_emotion_tags(tts_model)
         if skip_emotion_selection:
             tag_rules = (
-                "4. EMOTION NOTE: A separate calibrated classifier (Sarvam Prism) selects `emotion_tag` and `sound_tags`. "
-                "Focus strictly on concise, natural phrasing that matches `duration_ms` and `max_words`. "
-                "Set `emotion_tag` to null and `sound_tags` to [] (leave `pace`/`pitch`/`loudness` neutral).\n"
+                "4. EMOTION NOTE: A separate calibrated classifier (Sarvam Prism) selects TTS `emotion_tag` and `sound_tags`. "
+                "Set `emotion_tag` to null and `sound_tags` to [] (leave `pace`/`pitch`/`loudness` neutral) — "
+                "but STILL preserve the source line's full emotion, urgency, humor, attitude, and conversational punch inside `dub_text` itself.\n"
                 "5. NEVER embed any `<happy>`, `<angry>`, `[LAUGH]`, `[SIGH]`, or stage directions inside `dub_text`.\n"
             )
         elif use_tags:
@@ -383,15 +386,38 @@ class SarvamLLMAdapter:
                 "5. NEVER embed any `<happy>`, `<angry>`, `[LAUGH]`, `[SIGH]`, or stage directions inside `dub_text`.\n"
             )
 
-        draft_rule = (
-            "0. FULL-SCRIPT MEANING CHECK: Read `full_source_script` first so you understand the entire video's flow and idioms. "
-            "Treat each segment's `translated_draft` (from Mayura / Sarvam Translate) ONLY as a starting reference — "
-            "if it is literal, awkward, mis-translated (e.g. an idiom, number increment, or slang word translated literally), "
-            f"or breaks grammar across sentences, FIX it accurately into natural spoken {lang_name} that flows smoothly into the next line.\n"
-            if translated_drafts
-            else f"0. FULL-SCRIPT FLOW: Read `full_source_script` first so every segment reads accurately and flows naturally into the next line in spoken {lang_name}.\n"
+        has_boundary_ctx = bool(previous_context or next_context)
+        boundary_note = (
+            " Use read-only `previous_context` and `next_context` lines (when present) to keep pronouns, tone, and sentence flow seamless across chunk boundaries — NEVER output or merge them into `segments`."
+            if has_boundary_ctx
+            else ""
         )
-        full_source_script = " ".join(str(s.get("source_text") or "").strip() for s in segments).strip()
+        draft_ref_line = (
+            f"Treat each segment's `translated_draft` (from Mayura / Sarvam Translate) ONLY as a rough starting reference — if it is literal, awkward, mis-translated, or breaks cross-line grammar, rewrite it naturally in spoken {lang_name}. "
+            if translated_drafts
+            else ""
+        )
+        draft_rule = (
+            "0. FULL-SCRIPT MEANING CHECK & CONTEXT-AWARE TRANSCREATION: Read `full_source_script` first to understand the entire video's meaning, intent, tone arc, callbacks, and idioms."
+            f"{boundary_note} "
+            f"{draft_ref_line}"
+            f"Speak the way a native {lang_name} creator actually talks aloud to an audience — adapt idioms, humor, sarcasm, hooks, and rhetorical questions by INTENDED MEANING, never word-for-word. "
+            "Preserve emotional intensity and attitude (excited, skeptical, deadpan, empathetic, frustrated, playful, urgent) signaled by `prosody_hint` and punctuation (`!`, `?`, `...`); when condensing for `max_chars`, trim filler words first and NEVER flatten the hook, punchline, or emotional beat. "
+            "Keep conversational connectors, contractions, honorifics/pronoun register (e.g., Hindi `आप`/`तुम`/`तू`), and recurring terms/names consistent across lines instead of stiff textbook phrasing.\n"
+        )
+        full_source_script = (
+            full_source_script_override.strip()
+            if full_source_script_override and full_source_script_override.strip()
+            else " ".join(str(s.get("source_text") or "").strip() for s in segments).strip()
+        )
+        user_payload: Dict[str, Any] = {
+            "full_source_script": full_source_script,
+            "segments": payload_segs,
+        }
+        if previous_context:
+            user_payload["previous_context"] = [c for c in previous_context if c]
+        if next_context:
+            user_payload["next_context"] = [c for c in next_context if c]
         has_multi_speakers = len({str(s.get("source_speaker_label") or "") for s in segments if s.get("source_speaker_label")}) > 1
         speaker_rule = (
             "10. MULTI-SPEAKER DIALOGUE & GENDER: Each segment includes `source_speaker_label`, its assigned `speaker_id`, "
@@ -433,10 +459,7 @@ class SarvamLLMAdapter:
             {"role": "system", "content": system_prompt},
             {
                 "role": "user",
-                "content": json.dumps(
-                    {"full_source_script": full_source_script, "segments": payload_segs},
-                    ensure_ascii=False,
-                ),
+                "content": json.dumps(user_payload, ensure_ascii=False),
             },
         ]
 
@@ -516,12 +539,27 @@ class SarvamLLMAdapter:
 
         chunk_size = 12
         if len(segments) > chunk_size:
+            full_script = " ".join(
+                str(s.get("source_text") or "").strip() for s in segments
+            ).strip()
+            if len(full_script) > 6000:
+                full_script = full_script[:6000].rsplit(" ", 1)[0]
             merged_segs: List[Dict[str, Any]] = []
             all_cache_hit = True
             any_mock = False
             last_meta: Dict[str, Any] = {}
             for start in range(0, len(segments), chunk_size):
                 sub = segments[start : start + chunk_size]
+                prev_ctx = [
+                    str(s.get("source_text") or "").strip()
+                    for s in segments[max(0, start - 2) : start]
+                    if str(s.get("source_text") or "").strip()
+                ]
+                next_ctx = [
+                    str(s.get("source_text") or "").strip()
+                    for s in segments[start + chunk_size : start + chunk_size + 2]
+                    if str(s.get("source_text") or "").strip()
+                ]
                 sub_ids = {str(s["id"]) for s in sub}
                 sub_drafts = (
                     {k: v for k, v in translated_drafts.items() if k in sub_ids}
@@ -537,6 +575,9 @@ class SarvamLLMAdapter:
                     tts_model=tts_model,
                     translated_drafts=sub_drafts,
                     skip_emotion_selection=skip_emotion_selection,
+                    full_source_script_override=full_script,
+                    previous_context=prev_ctx or None,
+                    next_context=next_ctx or None,
                 )
                 merged_segs.extend(part.get("segments") or [])
                 all_cache_hit = all_cache_hit and bool(part.get("cache_hit"))
@@ -570,6 +611,9 @@ class SarvamLLMAdapter:
         tts_model: str = "bulbul:v4-pro",
         translated_drafts: Optional[Dict[str, str]] = None,
         skip_emotion_selection: bool = False,
+        full_source_script_override: Optional[str] = None,
+        previous_context: Optional[List[str]] = None,
+        next_context: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Single batched call to Sarvam-105B (/v2/chat/completions) with strict 1:1 ID bijection."""
 
@@ -588,11 +632,14 @@ class SarvamLLMAdapter:
             tts_model=tts_model,
             translated_drafts=translated_drafts,
             skip_emotion_selection=skip_emotion_selection,
+            full_source_script_override=full_source_script_override,
+            previous_context=previous_context,
+            next_context=next_context,
         )
         req_payload: Dict[str, Any] = {
             "model": model,
             "messages": messages,
-            "temperature": 0.3,
+            "temperature": 0.45,
             "max_tokens": 8192,
         }
         # Per docs.sarvam.ai: sarvam-105b defaults to reasoning_effort="medium", which can
@@ -743,6 +790,16 @@ class SarvamLLMAdapter:
                 right_ids = {str(s["id"]) for s in segments[mid:]}
                 left_drafts = {k: v for k, v in translated_drafts.items() if k in left_ids} if translated_drafts else None
                 right_drafts = {k: v for k, v in translated_drafts.items() if k in right_ids} if translated_drafts else None
+                left_next_ctx = [
+                    str(s.get("source_text") or "").strip()
+                    for s in segments[mid : mid + 2]
+                    if str(s.get("source_text") or "").strip()
+                ] or next_context
+                right_prev_ctx = [
+                    str(s.get("source_text") or "").strip()
+                    for s in segments[max(0, mid - 2) : mid]
+                    if str(s.get("source_text") or "").strip()
+                ] or previous_context
                 left_res = await self._localize_single_batch(
                     segments[:mid],
                     target_language=target_language,
@@ -752,6 +809,9 @@ class SarvamLLMAdapter:
                     tts_model=tts_model,
                     translated_drafts=left_drafts,
                     skip_emotion_selection=skip_emotion_selection,
+                    full_source_script_override=full_source_script_override,
+                    previous_context=previous_context,
+                    next_context=left_next_ctx or None,
                 )
                 right_res = await self._localize_single_batch(
                     segments[mid:],
@@ -762,6 +822,9 @@ class SarvamLLMAdapter:
                     tts_model=tts_model,
                     translated_drafts=right_drafts,
                     skip_emotion_selection=skip_emotion_selection,
+                    full_source_script_override=full_source_script_override,
+                    previous_context=right_prev_ctx or None,
+                    next_context=next_context,
                 )
                 return {
                     **{k: v for k, v in right_res.items() if k not in ("segments", "cache_hit", "is_mock")},
@@ -953,7 +1016,7 @@ class SarvamLLMAdapter:
             "STRICT RULES:\n"
             f"1. {script_rule}\n"
             "2. Rewrite each `current_dub_text` STRICTLY SHORTER so it fits inside `target_slot_ms` — stay at or BELOW `target_max_chars` characters and `target_max_words` words.\n"
-            "3. Cut filler words, wordy clauses, and redundant pronouns, but KEEP the core fact, names, numbers, and natural spoken rhythm.\n"
+            "3. Cut filler words, wordy clauses, and redundant pronouns, but KEEP the core fact, names, numbers, emotional punch, and natural conversational flow.\n"
             "4. NEVER embed emotion tags (<happy>, <sad>, [LAUGH], etc.) or explanations.\n"
             "5. Keep the exact same `id` for every item.\n"
             'Return STRICT VALID RFC 8259 JSON ONLY: {"segments": [{"id": "seg_000", "dub_text": "..."}]}'

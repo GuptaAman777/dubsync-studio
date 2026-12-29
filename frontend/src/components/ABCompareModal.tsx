@@ -24,6 +24,7 @@ interface ABCompareModalProps {
   catalog: ConfigCatalog | null;
   defaultTargetLanguage: string;
   defaultBaselineModel: string;
+  isLiveMode?: boolean;
   onClose: () => void;
   onRunCompare: (opts: {
     tts_model: string;
@@ -37,6 +38,7 @@ export function ABCompareModal({
   catalog,
   defaultTargetLanguage,
   defaultBaselineModel,
+  isLiveMode = false,
   onClose,
   onRunCompare,
 }: ABCompareModalProps) {
@@ -181,7 +183,7 @@ export function ABCompareModal({
         <div className="flex items-center justify-between rounded-t-[6px] border-b border-hair/[0.09] bg-chrome px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-hair/[0.10] bg-sig-ind">
-              <GitCompare className="h-4 w-4 text-[#131313]" />
+              <GitCompare className="h-4 w-4 text-sig-on-ind" />
             </div>
             <div>
               <div className="font-mono-num text-[11px] uppercase text-sig-am-ink">
@@ -206,7 +208,7 @@ export function ABCompareModal({
             <div className="font-mono-num mb-1 text-[11px] font-semibold uppercase tracking-wide text-sig-ind-ink">
               Comparing against current take ({mainModel} · {segment.speaker_id})
             </div>
-            <p className="truncate text-ink">{segment.dub_text}</p>
+            <p dir="auto" className="truncate text-ink">{segment.dub_text}</p>
           </div>
 
           {err && (
@@ -228,7 +230,7 @@ export function ABCompareModal({
                     type="button"
                     onClick={() => setSelectedModel(m)}
                     aria-pressed={active}
-                    className={`rounded-lg border px-2.5 py-2 text-center font-mono text-[11px] font-bold transition ${
+                    className={`font-mono-num rounded-lg border px-2.5 py-2 text-center text-[11px] font-bold transition ${
                       active
                         ? m === "bulbul:v4-pro"
                           ? "border-sig-or bg-sig-or/[0.14] text-sig-am-ink"
@@ -280,7 +282,7 @@ export function ABCompareModal({
                   aria-pressed={genderFilter === g.id}
                   className={`rounded-lg border px-3 py-2 text-center text-xs font-bold transition ${
                     genderFilter === g.id
-                      ? "border-sig-or bg-sig-or text-[#131313]"
+                      ? "border-sig-or bg-sig-or text-sig-on-or"
                       : "border-hair/[0.09] bg-inset text-ink/80 hover:border-hair/[0.14] hover:text-ink"
                   }`}
                 >
@@ -298,7 +300,7 @@ export function ABCompareModal({
             />
           </div>
 
-          <p className="rounded-lg border border-hair/[0.09] bg-inset px-3 py-2 text-[11px] text-mute">
+          <p className="rounded-lg border border-hair/[0.09] bg-inset px-3 py-2 text-xs text-mute">
             {supportsTags
               ? "Emotion & sound tags are sent on bulbul:v4-pro."
               : `Tags are automatically stripped on ${selectedModel} so they are never read aloud.`}
@@ -321,8 +323,11 @@ export function ABCompareModal({
             onClick={handleSubmit}
             className="studio-btn studio-btn-primary flex items-center gap-1.5 px-4 py-1.5 text-xs disabled:opacity-50"
           >
-            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <GitCompare className="h-3.5 w-3.5" />}
-            {t("ab.generate")}
+            {running ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <GitCompare className="h-3.5 w-3.5" />}
+            <span>{t("ab.generate")}</span>
+            <span className="font-mono-num rounded border border-current/25 px-1.5 py-0.5 text-[11px] leading-none">
+              {isLiveMode ? "LIVE" : "0 cr"}
+            </span>
           </button>
         </div>
       </div>

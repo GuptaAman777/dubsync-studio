@@ -8,35 +8,36 @@ interface ModalProps {
   allowOverflowVisible?: boolean;
 }
 
-// Simple global stack so pressing Escape closes ONLY the topmost open modal,
-// and body overflow is captured once (0 -> 1) and restored once (1 -> 0) even if modals close out of order.
+// Shared global dialog stack so pressing Escape closes ONLY the topmost open modal/drawer,
+// and body overflow is captured once (0 -> 1) and restored once (1 -> 0) even if closed out of order.
 const modalStack: symbol[] = [];
 let savedBodyOverflow: string | null = null;
 
-export function Modal({
-  ariaLabel,
-  onClose,
-  maxWidthClass = "max-w-lg",
-  children,
-  allowOverflowVisible = false,
-}: ModalProps) {
-  const tokenRef = useRef<symbol>(Symbol("modal"));
+export function useDialogFocusTrap(
+  active: boolean,
+  containerRef: React.RefObject<HTMLElement | null>,
+  onClose: () => void,
+  options?: { ignoreArrowInsideInputs?: boolean }
+) {
+  const tokenRef = useRef<symbol>(Symbol("dialog"));
   const prevFocusRef = useRef<HTMLElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const ignoreArrows = options?.ignoreArrowInsideInputs ?? false;
 
   useEffect(() => {
+    if (!active) return;
     const token = tokenRef.current;
     if (modalStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
     }
     modalStack.push(token);
-    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    prevFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const focusTimer = window.setTimeout(() => {
-      const container = dialogRef.current;
+      const container = containerRef.current;
       if (!container) return;
       if (!container.contains(document.activeElement)) {
         const target = container.querySelector<HTMLElement>(
@@ -53,8 +54,14 @@ export function Modal({
         onCloseRef.current();
         return;
       }
+      if (ignoreArrows && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) {
+          return;
+        }
+      }
       if (e.key === "Tab") {
-        const container = dialogRef.current;
+        const container = containerRef.current;
         if (!container) return;
         const focusables = Array.from(
           container.querySelectorAll<HTMLElement>(
@@ -64,13 +71,13 @@ export function Modal({
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
+        const current = document.activeElement as HTMLElement | null;
         if (e.shiftKey) {
-          if (!active || active === first || !container.contains(active)) {
+          if (!current || current === first || !container.contains(current)) {
             e.preventDefault();
             last.focus();
           }
-        } else if (!active || active === last || !container.contains(active)) {
+        } else if (!current || current === last || !container.contains(current)) {
           e.preventDefault();
           first.focus();
         }
@@ -91,13 +98,24 @@ export function Modal({
         prevFocusRef.current.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [active, containerRef, ignoreArrows]);
+}
+
+export function Modal({
+  ariaLabel,
+  onClose,
+  maxWidthClass = "max-w-lg",
+  children,
+  allowOverflowVisible = false,
+}: ModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useDialogFocusTrap(true, dialogRef, onClose);
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={ariaLabel}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
@@ -105,7 +123,10 @@ export function Modal({
     >
       <div
         ref={dialogRef}
-        className={`studio-card border-hair/[0.10] shadow-2xl shadow-black/60 step-scale-in flex max-h-[90dvh] w-full flex-col ${maxWidthClass} ${
+        role="dialog"
+        aria-modal="true"
+        aria-label={ariaLabel}
+        className={`studio-card border-hair/[0.10] shadow-[var(--shadow-modal)] step-scale-in flex max-h-[90dvh] w-full flex-col ${maxWidthClass} ${
           allowOverflowVisible ? "overflow-visible" : "overflow-hidden"
         }`}
       >

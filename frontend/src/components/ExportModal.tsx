@@ -1,5 +1,16 @@
 import { useState } from "react";
-import { Download, FileAudio, FileText, Film, Loader2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Download,
+  FileAudio,
+  FileText,
+  Film,
+  Loader2,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { useI18n } from "../i18n";
 import type { Project } from "../types";
 import { Modal } from "./Modal";
@@ -22,15 +33,34 @@ interface ExportModalProps {
 
 export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
   const { t } = useI18n();
-  const preserveStems = Boolean(project.mix_qa?.preserve_background_stems);
-  const [advancedFilters, setAdvancedFilters] = useState(Boolean(project.mix_qa?.advanced_filters));
-  const [duckVolume, setDuckVolume] = useState(project.original_duck_volume ?? (preserveStems ? 0.5 : 0.0));
-  const [srtMode, setSrtMode] = useState<"dub" | "bilingual">(project.last_srt_mode ?? "dub");
-  const [eqMatch, setEqMatch] = useState(project.mix_qa?.eq_match_strength ?? 0.0);
-  const [vocalSuppress, setVocalSuppress] = useState(Boolean(project.mix_qa?.vocal_suppress_bed));
-  const [dynamicDuck, setDynamicDuck] = useState(Boolean(project.mix_qa?.dynamic_ducking));
+  const mixQa = project.mix_qa;
+  const preserveStems = Boolean(mixQa?.preserve_background_stems);
+  const initialDuck = project.original_duck_volume ?? (preserveStems ? 0.5 : 0.0);
+  const initialSrtMode = project.last_srt_mode ?? "dub";
+  const initialAdvanced = Boolean(mixQa?.advanced_filters);
+  const initialEq = mixQa?.eq_match_strength ?? 0.0;
+  const initialSuppress = Boolean(mixQa?.vocal_suppress_bed);
+  const initialDynamic = Boolean(mixQa?.dynamic_ducking);
+
+  const [advancedFilters, setAdvancedFilters] = useState(initialAdvanced);
+  const [showAudioOptions, setShowAudioOptions] = useState(initialAdvanced);
+  const [duckVolume, setDuckVolume] = useState(initialDuck);
+  const [srtMode, setSrtMode] = useState<"dub" | "bilingual">(initialSrtMode);
+  const [eqMatch, setEqMatch] = useState(initialEq);
+  const [vocalSuppress, setVocalSuppress] = useState(initialSuppress);
+  const [dynamicDuck, setDynamicDuck] = useState(initialDynamic);
   const [building, setBuilding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const handleReset = () => {
+    setAdvancedFilters(initialAdvanced);
+    setDuckVolume(initialDuck);
+    setSrtMode(initialSrtMode);
+    setEqMatch(initialEq);
+    setVocalSuppress(initialSuppress);
+    setDynamicDuck(initialDynamic);
+    setErr(null);
+  };
 
   const handleRebuild = async () => {
     setBuilding(true);
@@ -41,8 +71,8 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
         advanced_filters: advancedFilters,
         preserve_background_stems: preserveStems,
         eq_match_strength: advancedFilters ? eqMatch : 0.0,
-        vocal_suppress_bed: advancedFilters ? vocalSuppress : false,
-        dynamic_ducking: advancedFilters ? dynamicDuck : preserveStems,
+        vocal_suppress_bed: advancedFilters && !preserveStems ? vocalSuppress : false,
+        dynamic_ducking: advancedFilters ? (preserveStems ? true : dynamicDuck) : preserveStems,
       });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to rebuild export.");
@@ -51,240 +81,403 @@ export function ExportModal({ project, onClose, onRebuild }: ExportModalProps) {
     }
   };
 
-  const mixQa = project.mix_qa;
   const revQuery = mixQa?.revision ? `?v=${encodeURIComponent(mixQa.revision)}` : "";
+  const isDirty =
+    srtMode !== initialSrtMode ||
+    advancedFilters !== initialAdvanced ||
+    ((advancedFilters || preserveStems) && Math.abs(duckVolume - initialDuck) > 0.005) ||
+    (advancedFilters &&
+      (Math.abs(eqMatch - initialEq) > 0.005 ||
+        (!preserveStems &&
+          (vocalSuppress !== initialSuppress || dynamicDuck !== initialDynamic))));
+  const hasAnyExport = Boolean(
+    project.exported_mp4_url || project.dubbed_audio_url || project.exported_srt_url
+  );
+  const isStale = Boolean(mixQa?.export_stale) || isDirty;
+  const needsBuild = isStale || !project.exported_mp4_url;
+
+  const mixSummaryLabel = advancedFilters
+    ? "Custom mix"
+    : preserveStems
+    ? "Clean voice + bed"
+    : "Clean voice";
+
+  const activeSrtShort = srtMode === "bilingual" ? "Dub + Original" : "Localized";
+  const audioSubLabel = preserveStems ? "Dub + background" : "Voice only";
+  const specBits: string[] = [];
+  if (mixQa?.sample_rate != null) {
+    specBits.push(`${(mixQa.sample_rate / 1000).toFixed(mixQa.sample_rate % 1000 === 0 ? 0 : 1)} kHz`);
+  }
+  if (mixQa?.master_peak_dbfs != null) {
+    specBits.push(`${mixQa.master_peak_dbfs.toFixed(1)} dB peak`);
+  }
 
   return (
-    <Modal ariaLabel={t("export.title")} onClose={onClose} maxWidthClass="max-w-lg">
-      <div className="overflow-y-auto p-6">
-        <div className="mb-5 flex items-center justify-between border-b border-hair/[0.09] pb-3">
-          <div>
-            <div className="font-mono-num text-[11px] uppercase text-sig-or-ink">
-              {t("export.kicker")}
+    <Modal ariaLabel={t("export.title")} onClose={onClose} maxWidthClass="max-w-md">
+      <div className="overflow-y-auto px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6">
+        {/* Mobile sheet handle */}
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-3 h-1 w-10 rounded-full bg-hair/[0.20] sm:hidden"
+        />
+
+        {/* Header — no eyebrow kicker, compact audio spec */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-[18px] font-semibold tracking-[-0.015em] text-ink sm:text-[17px]">
+              {t("export.title")}
+            </h3>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-mute">
+              <span>{t("export.subtitle")}</span>
+              {specBits.length > 0 && (
+                <>
+                  <span aria-hidden="true" className="opacity-45">
+                    ·
+                  </span>
+                  <span className="font-mono-num text-[11px]">{specBits.join(" · ")}</span>
+                </>
+              )}
             </div>
-            <h3 className="text-lg font-bold text-ink">{t("export.title")}</h3>
-            <p className="text-xs text-mute">{t("export.subtitle")}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close export dialog"
-            className="rounded-lg border border-hair/[0.09] bg-canvas p-1.5 text-mute hover:border-hair/[0.10] hover:text-ink"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-hair/[0.09] bg-canvas text-mute transition hover:border-hair/[0.18] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-5">
+        {/* Alerts */}
+        <div className="mt-4 space-y-4 sm:mt-5">
           {err && (
-            <div role="alert" className="rounded-lg border border-sig-no bg-sig-no/10 px-3 py-2 text-xs text-sig-no-ink">
+            <div
+              role="alert"
+              className="rounded-lg border border-sig-no/60 bg-sig-no/10 px-3 py-2.5 text-xs leading-snug text-sig-no-ink sm:py-2"
+            >
               {err}
             </div>
           )}
 
-          <div>
-            <div className="mb-2 text-xs font-semibold text-ink">{t("export.srtMode")}</div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                aria-pressed={srtMode === "dub"}
-                onClick={() => setSrtMode("dub")}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                  srtMode === "dub"
-                    ? "border-sig-or bg-inset text-sig-am-ink"
-                    : "border-hair/[0.09] bg-canvas text-mute hover:border-hair/[0.10]"
-                }`}
-              >
-                {t("export.srtDub")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={srtMode === "bilingual"}
-                onClick={() => setSrtMode("bilingual")}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                  srtMode === "bilingual"
-                    ? "border-sig-ind bg-elevated text-ink"
-                    : "border-hair/[0.09] bg-canvas text-mute hover:border-hair/[0.10]"
-                }`}
-              >
-                {t("export.srtBilingual")}
-              </button>
-            </div>
-          </div>
-
-          {mixQa && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-sig-ok/50 bg-sig-ok/10 px-3 py-2 text-[11px]">
-              <span className="font-mono-num rounded border border-sig-ok/50 bg-canvas px-1.5 py-0.5 text-[11px] leading-none text-sig-ok-ink">
-                {mixQa.advanced_filters ? "FILTERS ON" : "0 FILTERS · RAW"}
-              </span>
-              {mixQa.sample_rate != null && (
-                <span className="font-mono text-ink">
-                  {(mixQa.sample_rate / 1000).toFixed(mixQa.sample_rate % 1000 === 0 ? 0 : 1)} kHz
+          {isStale && hasAnyExport && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sig-am/45 bg-sig-am/10 px-3 py-2.5 text-xs text-sig-am-ink sm:flex-nowrap sm:py-2">
+              <div className="flex min-w-0 items-start gap-2 sm:items-center">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 sm:mt-0" />
+                <span className="leading-snug">
+                  {isDirty
+                    ? "Options changed — rebuild to update files."
+                    : "Audio updated — rebuild before saving."}
                 </span>
-              )}
-              {mixQa.master_peak_dbfs != null && (
-                <span className="font-mono text-mute">
-                  Peak: {mixQa.master_peak_dbfs.toFixed(1)} dB
-                </span>
-              )}
-              {mixQa.export_stale && (
-                <span className="ml-auto rounded border border-sig-am/45 bg-sig-am/15 px-1.5 py-0.5 text-[11px] font-semibold text-sig-am-ink">
-                  Audio updated — rebuild MP4/SRT
-                </span>
+              </div>
+              {isDirty && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold text-sig-am-ink transition hover:bg-sig-am/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-0 sm:px-1.5 sm:py-0.5 sm:text-[11px]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                  Reset
+                </button>
               )}
             </div>
           )}
 
-          {/* Advanced Audio Processing (OFF by default — pure unmodified Bulbul voice!) */}
-          <div className="space-y-3 rounded-lg border border-hair/[0.09] bg-canvas p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-mono-num text-[11px] uppercase text-sig-ok-ink">
-                {advancedFilters ? "Advanced Audio Processing" : "Exact Clean Voice (0 filters)"}
-              </span>
+          {/* Primary Save Action */}
+          <div className="space-y-2.5">
+            {needsBuild ? (
               <button
                 type="button"
-                aria-pressed={advancedFilters}
-                onClick={() => setAdvancedFilters((v) => !v)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                  advancedFilters
-                    ? "border-sig-am bg-sig-am/[0.12] text-sig-am-ink"
-                    : "border-hair/[0.09] bg-inset text-mute hover:border-sig-ind hover:text-ink"
-                }`}
+                onClick={handleRebuild}
+                disabled={building}
+                className="studio-btn studio-btn-primary flex h-12 w-full items-center justify-center gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind disabled:opacity-50 sm:h-11"
               >
-                {advancedFilters ? "Advanced: ON" : "Advanced: OFF"}
+                {building ? (
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
+                ) : (
+                  <Film className="h-4 w-4" />
+                )}
+                {building
+                  ? "Building files…"
+                  : isStale
+                  ? "Apply & Rebuild Files"
+                  : t("export.rebuild")}
               </button>
-            </div>
-            {!advancedFilters ? (
-              <p className="text-[11px] text-mute">
-                {preserveStems
-                  ? "Exports unmodified Bulbul voice mixed with your AI-separated background stem (−4.5 dB lookahead ducking)."
-                  : "Exports unmodified generated Bulbul audio directly — zero EQ, trimming, time-stretch, limiting, or bed mixing."}
-              </p>
             ) : (
-              <>
-                <div>
-                  <div className="mb-2 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-ink">{t("export.ducking")}</span>
-                    <span className="font-mono-num text-sm tabular-nums text-sig-or-ink">{Math.round(duckVolume * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label={t("export.ducking")}
-                    min={0}
-                    max={0.5}
-                    step={0.01}
-                    value={duckVolume}
-                    onChange={(e) => setDuckVolume(Number(e.target.value))}
-                    className="studio-range w-full"
-                  />
-                  <div className="mt-1.5 flex justify-between text-[11px] text-mute">
-                    <span>{t("export.duck0")}</span>
-                    <span>{t("export.duck8")}</span>
-                    <span>50%</span>
-                  </div>
-                </div>
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-[11px] text-mute">
-                    <span>Mic &amp; Room Tone Match (FIR EQ)</span>
-                    <span className="font-mono text-ink">{eqMatch === 0 ? "Off" : `${Math.round(eqMatch * 100)}%`}</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Mic and Room Tone Match"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={eqMatch}
-                    onChange={(e) => setEqMatch(Number(e.target.value))}
-                    className="studio-range w-full"
-                  />
-                </label>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    aria-pressed={vocalSuppress}
-                    onClick={() => setVocalSuppress((v) => !v)}
-                    className={`rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
-                      vocalSuppress
-                        ? "border-sig-ok bg-sig-ok/10 text-sig-ok-ink"
-                        : "border-hair/[0.09] bg-inset text-mute"
-                    }`}
-                  >
-                    {vocalSuppress ? "✓ " : ""}Cut Original Ghost Voice
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={dynamicDuck}
-                    onClick={() => setDynamicDuck((v) => !v)}
-                    className={`rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition ${
-                      dynamicDuck
-                        ? "border-sig-ind bg-sig-ind/[0.12] text-sig-ind-soft"
-                        : "border-hair/[0.09] bg-inset text-mute"
-                    }`}
-                  >
-                    {dynamicDuck ? "✓ " : ""}Dynamic Speech Ducking
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleRebuild}
-            disabled={building}
-            className="studio-btn studio-btn-primary flex w-full items-center justify-center gap-2 py-2.5 text-sm disabled:opacity-50"
-          >
-            {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
-            {t("export.rebuild")}
-          </button>
-
-          <div className="grid gap-2.5 border-t border-hair/[0.09] pt-4 sm:grid-cols-3">
-            {project.exported_mp4_url ? (
               <a
                 href={`${project.exported_mp4_url}${revQuery}`}
                 download
-                className="flex flex-col items-center gap-1.5 rounded-lg border border-hair/[0.10] bg-elevated p-3 text-center text-xs font-semibold text-ink transition hover:bg-sig-ind-deep"
+                className="studio-btn studio-btn-primary flex h-12 w-full items-center justify-center gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:h-11"
               >
-                <Download className="h-4 w-4 text-sig-or-ink" />
-                {t("export.mp4")}
-              </a>
-            ) : (
-              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-hair/[0.09] bg-canvas p-3 text-center text-xs font-semibold text-mute/50">
                 <Download className="h-4 w-4" />
-                {t("export.mp4")}
-              </span>
-            )}
-            {project.dubbed_audio_url ? (
-              <a
-                href={`/api/projects/${project.id}/export/wav${revQuery}`}
-                download
-                className="flex flex-col items-center gap-1.5 rounded-lg border border-hair/[0.10] bg-elevated p-3 text-center text-xs font-semibold text-ink transition hover:bg-sig-ind-deep"
-              >
-                <FileAudio className="h-4 w-4 text-sig-ind-ink" />
-                {t("export.wav")}
+                <span>Download {t("export.mp4")}</span>
               </a>
-            ) : (
-              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-hair/[0.09] bg-canvas p-3 text-center text-xs font-semibold text-mute/50">
-                <FileAudio className="h-4 w-4" />
-                {t("export.wav")}
-              </span>
             )}
-            {project.exported_srt_url ? (
-              <a
-                href={`${project.exported_srt_url}${revQuery}`}
-                download
-                className="flex flex-col items-center gap-1.5 rounded-lg border border-hair/[0.10] bg-elevated p-3 text-center text-xs font-semibold text-ink transition hover:bg-sig-ind-deep"
+
+            {/* Secondary Formats — stack cleanly on narrow phones, 2-col on wider screens */}
+            <div className="grid grid-cols-1 gap-2 min-[430px]:grid-cols-2">
+              {project.dubbed_audio_url && !isStale ? (
+                <a
+                  href={`/api/projects/${project.id}/export/wav${revQuery}`}
+                  download
+                  className="flex min-h-[52px] items-center gap-3 rounded-lg border border-hair/[0.10] bg-elevated px-3.5 py-2.5 text-start transition hover:border-sig-ind/60 hover:bg-inset active:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-[48px] sm:gap-2.5 sm:px-3"
+                >
+                  <FileAudio className="h-4 w-4 shrink-0 text-sig-ind-ink" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-ink sm:text-xs">
+                      {t("export.wav")}
+                    </span>
+                    <span className="block truncate text-xs text-mute sm:text-[11px]">
+                      {audioSubLabel}
+                    </span>
+                  </span>
+                  <Download className="h-3.5 w-3.5 shrink-0 text-mute min-[430px]:hidden" />
+                </a>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  className="flex min-h-[52px] cursor-not-allowed items-center gap-3 rounded-lg border border-hair/[0.07] bg-canvas px-3.5 py-2.5 text-start text-mute sm:min-h-[48px] sm:gap-2.5 sm:px-3"
+                >
+                  <FileAudio className="h-4 w-4 shrink-0 opacity-50" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold sm:text-xs">
+                      {t("export.wav")}
+                    </span>
+                    <span className="block truncate text-xs sm:text-[11px]">
+                      {isStale ? "Rebuild first" : audioSubLabel}
+                    </span>
+                  </span>
+                </span>
+              )}
+
+              {project.exported_srt_url && !isStale ? (
+                <a
+                  href={`${project.exported_srt_url}${revQuery}`}
+                  download
+                  className="flex min-h-[52px] items-center gap-3 rounded-lg border border-hair/[0.10] bg-elevated px-3.5 py-2.5 text-start transition hover:border-sig-ok/60 hover:bg-inset active:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-[48px] sm:gap-2.5 sm:px-3"
+                >
+                  <FileText className="h-4 w-4 shrink-0 text-sig-ok-ink" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-ink sm:text-xs">
+                      {t("export.srt")}
+                    </span>
+                    <span className="block truncate text-xs text-mute sm:text-[11px]">
+                      {activeSrtShort}
+                    </span>
+                  </span>
+                  <Download className="h-3.5 w-3.5 shrink-0 text-mute min-[430px]:hidden" />
+                </a>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  className="flex min-h-[52px] cursor-not-allowed items-center gap-3 rounded-lg border border-hair/[0.07] bg-canvas px-3.5 py-2.5 text-start text-mute sm:min-h-[48px] sm:gap-2.5 sm:px-3"
+                >
+                  <FileText className="h-4 w-4 shrink-0 opacity-50" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold sm:text-xs">
+                      {t("export.srt")}
+                    </span>
+                    <span className="block truncate text-xs sm:text-[11px]">
+                      {isStale ? "Rebuild first" : activeSrtShort}
+                    </span>
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Options — flat hairline section, progressive disclosure for audio */}
+          <div className="space-y-3 border-t border-hair/[0.09] pt-4">
+            {/* Subtitles Mode Row — stacked full-width on mobile, inline on sm+ */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <span className="text-[13px] font-medium text-ink-2 sm:text-xs">
+                {t("export.srtMode")}
+              </span>
+              <div
+                role="group"
+                aria-label={t("export.srtMode")}
+                className="grid grid-cols-2 rounded-lg border border-hair/[0.09] bg-canvas p-0.5 sm:inline-flex"
               >
-                <FileText className="h-4 w-4 text-sig-ok-ink" />
-                {t("export.srt")}
-              </a>
-            ) : (
-              <span className="flex cursor-not-allowed flex-col items-center gap-1.5 rounded-lg border border-hair/[0.09] bg-canvas p-3 text-center text-xs font-semibold text-mute/50">
-                <FileText className="h-4 w-4" />
-                {t("export.srt")}
-              </span>
-            )}
+                <button
+                  type="button"
+                  aria-pressed={srtMode === "dub"}
+                  onClick={() => setSrtMode("dub")}
+                  className={`min-h-[40px] rounded-md px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[11px] ${
+                    srtMode === "dub"
+                      ? "bg-elevated text-ink shadow-sm"
+                      : "text-mute hover:text-ink"
+                  }`}
+                >
+                  {t("export.srtDub")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={srtMode === "bilingual"}
+                  onClick={() => setSrtMode("bilingual")}
+                  className={`min-h-[40px] rounded-md px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[11px] ${
+                    srtMode === "bilingual"
+                      ? "bg-elevated text-ink shadow-sm"
+                      : "text-mute hover:text-ink"
+                  }`}
+                >
+                  {t("export.srtBilingual")}
+                </button>
+              </div>
+            </div>
+
+            {/* Collapsible Audio Mix Row */}
+            <div>
+              <button
+                type="button"
+                aria-expanded={showAudioOptions}
+                onClick={() => setShowAudioOptions((v) => !v)}
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg py-1.5 text-start transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-[32px] sm:py-1"
+              >
+                <span className="text-[13px] font-medium text-ink-2 sm:text-xs">Audio mix</span>
+                <span className="flex items-center gap-1.5 text-xs text-mute sm:text-[11px]">
+                  <span
+                    className={`font-medium ${
+                      advancedFilters ? "text-sig-am-ink" : "text-sig-ok-ink"
+                    }`}
+                  >
+                    {mixSummaryLabel}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform duration-150 sm:h-3.5 sm:w-3.5 ${
+                      showAudioOptions ? "rotate-180" : ""
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {showAudioOptions && (
+                <div className="mt-2 space-y-4 border-t border-hair/[0.06] pt-3 sm:mt-2.5 sm:space-y-3.5">
+                  {/* Clean voice vs Custom mix */}
+                  <div
+                    role="group"
+                    aria-label="Audio processing mode"
+                    className="grid grid-cols-2 gap-1 rounded-lg border border-hair/[0.09] bg-canvas p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={!advancedFilters}
+                      onClick={() => setAdvancedFilters(false)}
+                      className={`min-h-[40px] rounded-md px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-0 sm:text-[11px] ${
+                        !advancedFilters
+                          ? "bg-elevated text-sig-ok-ink"
+                          : "text-mute hover:text-ink"
+                      }`}
+                    >
+                      Clean voice
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={advancedFilters}
+                      onClick={() => setAdvancedFilters(true)}
+                      className={`min-h-[40px] rounded-md px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-0 sm:text-[11px] ${
+                        advancedFilters
+                          ? "bg-elevated text-sig-am-ink"
+                          : "text-mute hover:text-ink"
+                      }`}
+                    >
+                      Custom mix
+                    </button>
+                  </div>
+
+                  {!advancedFilters ? (
+                    <p className="text-xs leading-relaxed text-mute">
+                      {preserveStems
+                        ? "Unmodified voice blended with your separated background audio, auto-dipped while speaking."
+                        : "Unmodified generated voice with no EQ, trimming, or stretching."}
+                    </p>
+                  ) : (
+                    <div className="space-y-4 sm:space-y-3">
+                      <label className="block space-y-1">
+                        <div className="flex items-center justify-between text-[13px] sm:text-xs">
+                          <span className="text-ink-2">Background level</span>
+                          <span className="font-mono-num text-xs text-sig-or-ink sm:text-[11px]">
+                            {duckVolume === 0 ? "Off" : `${Math.round(duckVolume * 100)}%`}
+                          </span>
+                        </div>
+                        <div className="py-2 sm:py-1">
+                          <input
+                            type="range"
+                            aria-label="Background level"
+                            min={0}
+                            max={0.5}
+                            step={0.01}
+                            value={duckVolume}
+                            onChange={(e) => setDuckVolume(Number(e.target.value))}
+                            className="studio-range w-full touch-pan-x focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
+                          />
+                        </div>
+                        <div className="flex justify-between text-[11px] text-mute">
+                          <span>Off</span>
+                          <span className="font-mono-num">25%</span>
+                          <span className="font-mono-num">50%</span>
+                        </div>
+                      </label>
+
+                      <label className="block space-y-1">
+                        <div className="flex items-center justify-between text-[13px] sm:text-xs">
+                          <span className="text-ink-2">Match speaker tone</span>
+                          <span className="font-mono-num text-xs text-ink sm:text-[11px]">
+                            {eqMatch === 0 ? "Off" : `${Math.round(eqMatch * 100)}%`}
+                          </span>
+                        </div>
+                        <div className="py-2 sm:py-1">
+                          <input
+                            type="range"
+                            aria-label="Match speaker tone"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={eqMatch}
+                            onChange={(e) => setEqMatch(Number(e.target.value))}
+                            className="studio-range w-full touch-pan-x focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
+                          />
+                        </div>
+                      </label>
+
+                      {preserveStems ? (
+                        <p className="text-xs leading-relaxed text-mute">
+                          Original vocals are already separated by AI stems and background audio auto-dips under speech.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+                          <button
+                            type="button"
+                            aria-pressed={vocalSuppress}
+                            onClick={() => setVocalSuppress((v) => !v)}
+                            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-0 sm:text-[11px] ${
+                              vocalSuppress
+                                ? "border-sig-ok/60 bg-sig-ok/10 text-sig-ok-ink"
+                                : "border-hair/[0.09] bg-canvas text-mute hover:text-ink"
+                            }`}
+                          >
+                            {vocalSuppress && <Check className="h-3.5 w-3.5 shrink-0" />}
+                            <span>Mute original voice</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={dynamicDuck}
+                            onClick={() => setDynamicDuck((v) => !v)}
+                            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:min-h-0 sm:text-[11px] ${
+                              dynamicDuck
+                                ? "border-sig-ind/60 bg-sig-ind/[0.12] text-sig-ind-soft"
+                                : "border-hair/[0.09] bg-canvas text-mute hover:text-ink"
+                            }`}
+                          >
+                            {dynamicDuck && <Check className="h-3.5 w-3.5 shrink-0" />}
+                            <span>Auto-dip under speech</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

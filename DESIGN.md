@@ -161,7 +161,8 @@ A low-strain midnight-indigo neutral ramp paired with disciplined audio-console 
 
 ## Layout
 
-- **App shell:** Full-width sticky `TopBar` (`#121428/95`, subtle blur) above a responsive flex split with collapsible vertical `ProjectTabBar` sidebar (`244px` expanded / `58px` collapsed on `md+`, horizontal scrolling strip below `md`).
+- **App shell:** Full-width sticky `TopBar` (`#121428/95`, subtle blur; measures `--topbar-h` via `ResizeObserver`) above a responsive flex split with collapsible vertical `ProjectTabBar` sidebar (`244px` expanded / `58px` collapsed on `md+`, horizontal strip option in Settings, mobile drawer below `md`).
+- **Themes:** Default **Night Mastering Desk** (`data-theme="dark"`) plus user-selectable **Daylight Mastering Desk** (`data-theme="light"`, matte slate `#eaedf5` canvas / `#ffffff` panels with white active green-switch thumb and dark cinema video stage `#101223`). All token-on-surface pairs clear WCAG AA (≥ 4.5:1) in both themes.
 - **Studio Workspace (`App.tsx`):** `max-w-[1600px]` centered container with `px-3 sm:px-5`, top `DubConfigBar`, compact project toolbar (`title`, duration, `SRC → TGT`, `Download Video`, `Speakers`, `Upload another`, delete), and an asymmetric 2-column grid on `lg+` (`minmax(0, 1.06fr) minmax(0, 0.94fr)` with `gap-4`):
   - Left column: `DualVideoPlayer`, `LiveTonePanel`, and collapsible `ContentStudioCard`.
   - Right column: pinned full-height `SegmentTimeline` (`max-h-[65vh]` stacked on mobile/tablet, absolute full-height scrollable pane on `lg+` with auto-scroll to active playhead row).
@@ -172,9 +173,9 @@ A low-strain midnight-indigo neutral ramp paired with disciplined audio-console 
 Tonal layering plus hairline translucent borders (`rgba(180, 183, 214, 0.07–0.20)`), with restrained dark ambient shadows only on panels, dropdown portals, and modal dialogs.
 
 ### Shadow Vocabulary
-- **Panel ambient** (`--shadow-panel`): `0 8px 24px -8px rgba(4, 5, 16, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.03)` — applied to `.studio-card`.
-- **Floating menu**: `0 18px 40px -10px rgba(4, 5, 16, 0.85)` — applied to portaled `PixelSelect` menus.
-- **Modal overlay**: `shadow-2xl shadow-black/60` over `#101223/85` blurred backdrop — applied to `<Modal>`.
+- **Panel ambient** (`--shadow-panel`): `0 8px 24px -8px rgba(4, 5, 16, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.03)` in dark mode; softened slate ambient in light mode — applied to `.studio-card`.
+- **Floating menu** (`--shadow-menu`): `0 18px 40px -10px rgba(4, 5, 16, 0.85)` in dark mode; `0 16px 36px -12px rgba(14, 17, 33, 0.22)` in light mode — applied to portaled `PixelSelect` menus and mobile overflow menus.
+- **Modal overlay** (`--shadow-modal`): `0 24px 56px -12px rgba(4, 5, 16, 0.72)` in dark mode; `0 24px 56px -14px rgba(14, 17, 33, 0.28)` in light mode over blurred scrim backdrop — applied to `<Modal>`, Step Guide modal, and drawers.
 
 ## Shapes
 
@@ -190,6 +191,7 @@ Tonal layering plus hairline translucent borders (`rgba(180, 183, 214, 0.07–0.
 - **Inputs & Selects (`.pixel-select`, `PixelSelect`):** Deep `#101223` wells or `#1C1F38` triggers (`h-9` standard / `h-8` compact, `8px` radius) with portaled searchable listbox, model/language badges, keyboard arrows/Enter/Escape navigation, and `focus-visible` indigo ring.
 - **Range Sliders (`.studio-range`):** `4px` rounded track (`6px` on hover) with Cue Orange circular thumb (`12px`, `#e4e6f2` ring) for seek, volume, pace, pitch, loudness, EQ match, and ducking.
 - **Studio Cards (`.studio-card`, `.studio-card-inset`):** Surface Panel (`12px` radius) and Surface Inset (`8px` radius) containers anchoring the Studio Workspace.
+- **Switches (`.studio-switch`, `.studio-switch-lg`, `.seg-switch`):** Unified pill toggle and 2-way/4-way sliding segmented switches with `prefers-reduced-motion` opacity fallback and `#131313` active thumb on Cue Orange (`#ffffff` thumb on green in Daylight light mode).
 - **Modals & Drawers (`Modal`, `BetaXRayDrawer`):** `role="dialog"`, `aria-modal="true"`, global Escape stack, `Tab`/`Shift+Tab` focus trap, body scroll lock, initial focus placement, and focus restoration on close.
 - **Signature Component — `SegmentTimeline`:** Scannable collapsible transcript rows with index, jump-to timecode, model badge (`PRO`/`FLASH`/`V3`), optional speaker pill (`S1–S4`), QA status icon, quick preview play/pause, inline edit textarea with live char cap, per-segment voice picker, emotion/sound tag controls (`bulbul:v4-pro` only), pace/pitch/loudness sliders, A/B compare trigger, and mini canvas waveform.
 

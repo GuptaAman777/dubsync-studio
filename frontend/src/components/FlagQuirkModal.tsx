@@ -81,7 +81,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
           <span className="font-mono-num text-[11px] text-sig-ind-ink">
             {(segment.start_ms / 1000).toFixed(1)}s
           </span>{" "}
-          · <span className="text-ink">{segment.tagged_text}</span>
+          · <span dir="auto" className="text-ink">{segment.tagged_text}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-3">

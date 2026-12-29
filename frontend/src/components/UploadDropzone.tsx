@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,7 +17,19 @@ import { formatTimecodeMs } from "../utils/time";
 import type { SampleVideoInfo, UploadProgress, UrlImportProgress } from "../api/client";
 import type { Project, ProjectSummary } from "../types";
 import { PixelIcon } from "./PixelIcon";
-import { DemoVideoPlayer, type DemoStepId } from "./DemoVideoPlayer";
+import type { DemoStepId } from "./DemoVideoPlayer";
+import { useDialogFocusTrap } from "./Modal";
+
+const DemoVideoPlayer = React.lazy(() =>
+  import("./DemoVideoPlayer").then((m) => ({ default: m.DemoVideoPlayer }))
+);
+
+const SAVED_DATE_FMT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 interface QuickStepItem {
   no: string;
@@ -65,7 +77,7 @@ const QUICK_STEPS: QuickStepItem[] = [
     tips: [
  "Hosted demo limits clips to 50 MB / 2 min (120s) by default and wipes session data automatically when you leave. Running locally has no limits (0 = Unlimited).",
  "Press the + button on the tab bar any time to open a fresh Home tab and keep multiple videos going side-by-side.",
- "Under the hood, Auto-Dub runs the full 5-product Sarvam stack: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul.",
+ "Under the hood, Auto-Dub runs the full 6-product Sarvam stack: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul (+ opt-in Content Studio).",
     ],
   },
   {
@@ -138,153 +150,6 @@ const QUICK_STEPS: QuickStepItem[] = [
   },
 ];
 
-interface CheckpointNextItem {
-  text: string;
-  status: "open" | "carried" | "done_in_next";
-  badge?: string;
-}
-
-interface CheckpointRecord {
-  id: string;
-  label: string;
-  title: string;
-  subtitle: string;
-  current?: boolean;
-  stackLabel: string;
-  done: string[];
-  next: CheckpointNextItem[];
-  note?: string;
-}
-
-const CHECKPOINTS: CheckpointRecord[] = [
-  {
-    id: "cp1",
-    label: "CHECKPOINT 1",
-    title: "Foundation & Core Studio",
-    subtitle: "First end-to-end dubbing loop, single-line edits, QA drawer & encrypted hosting.",
-    stackLabel: "3× Sarvam",
-    done: [
- "End-to-end dubbing flow: saaras:v4 → local DSP → sarvam-105b → bulbul:v4-pro",
- "Single-line edit & re-dub + bulbul:v4-flash A/B compare (unchanged lines stay cached)",
- "Persistent video tabs, collapsible timeline & lossless -c:v copy MP4 / WAV / SRT export",
- "Beta X-Ray QA drawer (TTFA, RTF, clipping/cutoff checks) + sanitized FEEDBACK.md",
- "Encrypted per-user sessions & BYOK (Fernet AES + HMAC) live on Railway",
-    ],
-    next: [
-      {
-        text: "Keep voice, tone & pacing consistent across longer videos",
-        status: "carried",
-        badge: "→ CP2",
-      },
-      {
-        text: "Auto-tighten Hindi/regional scripts to reduce 1.25× speed-up overflows",
-        status: "carried",
-        badge: "→ CP2",
-      },
-      {
-        text: "Build a custom emotion-judging algorithm (beyond simple audio heuristics)",
-        status: "done_in_next",
-        badge: "✓ CP2 (Prism)",
-      },
-    ],
-  },
-  {
-    id: "cp2",
-    label: "CHECKPOINT 2",
-    title: "6-Product Stack, Audio Mastering & Live Hosting",
-    subtitle: "Content Studio benchmark, Live Tone & Mix, FIR EQ mastering, Trim Clip, 24/24 UI locales, hosted live key & bug fixes.",
-    stackLabel: "6× Sarvam",
-    done: [
- "Upgraded to 6 Sarvam products: saaras:v4 → mayura:v1 / sarvam-translate:v1 → sarvam-prism → sarvam-105b → bulbul (v4-pro / v4-flash / v3) + opt-in Content Studio",
- "Added Content Studio Dubbing benchmark (Audio Only vs Full Video, 50% promo cost calc, Sync Status recovery, 23 source / 12 target languages) & fixed csPauseSignal self-pause bug",
- "Added Live Tone & Mix panel below player: instant zero-credit audio-only remix, 3-pass FIR EQ mic & room match, dynamic speech ducking & Cut Ghost Voice",
- "Collision-free elastic audio scheduler (0 OVERLAPS), dead-air reclamation, per-segment Loudness slider & zero-credit Trim Clip controls",
- "XHR upload progress bar (EMA speed & ETA), bundled 73.7s sample test reel (Try Sample Video + Download) & 24/24 UI locales at 100% key parity (255/255 keys, RTL for ur/ks/sd)",
- "Auto-routes non-Mayura source languages (all 23 Indian languages detected by Saaras) to sarvam-translate:v1 + full language names in LLM prompts",
- "Calibrated emotion confidence & sound-cue gating via Sarvam Prism (POST /v2/systemone) + local_dsp zero-credit fallback & Mayura draft view",
- "Hosted live key mode on Railway (50 MB / 120s, 100-call session cap), automatic session-end wipe (sendBeacon + grace window) & password-gated admin cap Unlock / Lock",
- "Fixed LLM JSON repair + retry/fallback, [current_step] error context, multi-user cache-key scoping, WAV MemoryError, translation direction/native-script rules & 36+ passing backend tests",
- "Fixed sidebar-to-footer empty gap (removed mt-12, stretching aside), matched footer background (#121428) to theme, framed PixelSelect dropdowns & refreshed all v2 README screenshots",
-    ],
-    next: [
-      {
-        text: "Keep voice, tone & pacing even more consistent across longer 2+ min multi-speaker videos",
-        status: "done_in_next",
-        badge: "✓ CP3 (1–4P + Auto-Fit)",
-      },
-      {
-        text: "Add global / per-IP spend cap guard for public hosted live keys",
-        status: "carried",
-        badge: "→ CP3",
-      },
-      {
-        text: "Optimise the studio properly for mobile webview (touch layout, drawers & player)",
-        status: "carried",
-        badge: "→ CP3",
-      },
-      {
-        text: "Record & drop in the 3 walkthrough clips for the 'Demo Video SOON' step slots",
-        status: "done_in_next",
-        badge: "✓ CP3 (60 fps)",
-      },
-    ],
-  },
-  {
-    id: "cp3",
-    label: "CHECKPOINT 3",
-    title: "Multi-Speaker, AI Stems, Audio Integrity & Studio UI",
-    subtitle: "1–4 speaker diarization & additive overlap mixing, GPU/CPU AI stems, silent-WAV & Range guards, dead-tail auto-fit fix, Saved Videos library tab & studio UI overhaul.",
-    stackLabel: "6× Sarvam + MDX-Net",
-    done: [
- "1–4 speaker diarization via Saaras v4 Batch API with word-overlap boundaries (fixed overlapping-word timestamp crash), 3–5s preview WAVs (HTTP 206), interactive SpeakerAssignModal & 1P–4P selector (1P solo path unchanged)",
- "Gender-grouped mayura:v1 translation (preserving exact segment order), zero-STT-rerun voice reassignment, per-segment Voice selector + S1–S4 pills & spoken-email TTS normalization",
- "Per-speaker additive overlap mixing, lossless -50 dBFS hysteresis edge-silence trim, speaker/drift-aware slot budgets & clamped >2.2× outlier auto-fit (eliminated end-of-line truncation on multi-speaker reels)",
- "Local 0-credit AI vocal/background stem separation (UVR-MDX-NET-Inst_HQ_3.onnx) with GPU/CPU ONNX Runtime support, unified top DubConfigBar toggle (inline % remix bar, GPU/CPU chip) & PipelineMap Separating animation",
- "Closed-loop AI self-trim (Sarvam 105B) + native Bulbul pace auto-fit with min_words/min_chars floor, intrinsic-first cursor (no downstream cascade), Pass-2 <90% pace guard, Pass-3 real-collision fallback & gentle 0.95–1.00 under-fill relaxation (verified live: 2.0s → 0.35s tail)",
- "Audio integrity & playback reliability: deterministic DualVideoPlayer reload (mix_qa.revision + single sync coordinator + gain-only Web Audio mute + Retry banner), ETag/If-Range HTTP 206 safety, read-only WAV validator + 1-shot stream→REST fallback, useClipPreview hook & silent/gap QA badges",
- "Transparent audio overhaul: Exact Clean Voice default (bit-exact raw Bulbul, 0 filters), Mid/Side STFT bed suppression, lookahead hold ducking & fast-path peak limiter",
- "yt-dlp URL video import (YouTube, Instagram, X, TikTok, direct MP4) with SSRF guards, live SSE progress stream & 39 Dec 2026 bulbul:v4-flash regional voices (od-IN, te-IN, kn-IN, ta-IN, ml-IN)",
- "Full softened studio UI overhaul (hairline .studio-card tokens, Figtree + JetBrains Mono tabular nums, full-viewport split timeline with playhead auto-scroll, fixed PipelineMap SVG pills, raised Settings max live cap to 1M)",
- "Saved Videos 6-card grid polish (dot status, 2-line titles, date/time stamps) + View all → dedicated library tab sorted by date & time with search, sort toggle, clear row hover highlight & whole-row click",
- "Recorded & dropped in 3 smooth 60 fps HyperFrames walkthrough clips (1280×720 H.264) for all 3 How It Works step slots with language-synced Sarvam voiceovers (12 native packs covering all 24 UI locales via fallbacks)",
- "Verified with passing DRY_RUN backend tests, strict tsc --noEmit build & Vite production build",
-    ],
-    next: [
-      {
-        text: "Add global / per-IP spend cap guard for public hosted live keys",
-        status: "carried",
-        badge: "→ CP4",
-      },
-      {
-        text: "Optimise the studio properly for mobile webview (touch layout, drawers & player)",
-        status: "done_in_next",
-        badge: "✓ CP4 (Mobile + UI)",
-      },
-    ],
-    note: "(Feedback and feature ideas are always welcome via the in-app Flag Quirk tool.)",
-  },
-  {
-    id: "cp4",
-    label: "CHECKPOINT 4",
-    title: "Mobile Polish, Hosting Guards & 1080p60 Demos",
-    subtitle: "Mobile/touch UI, animated controls, buffering & modal fixes, Verify Key, per-IP/global hosted caps, local stem paths & 1080p60 demos.",
-    current: true,
-    stackLabel: "6× Sarvam + Mobile UI",
-    done: [
-      "Full mobile/touch polish: 100dvh drawers & modals, safe-area insets, wider Language button, mobile vertical tabs drawer & 2-item Saved Videos preview",
-      "Cleaner Home screen & smoother motion: prominent dashed drop zone, animated logo/step icons, sliding DRY/LIVE & All/M/F controls, taller 440px Voice menu & background polling",
-      "Dedicated Checkpoints tab, separated tab Rename/Close actions & Beta X-Ray drawer polish (3-col KPIs + 1-click Copy cURL/JSON)",
-      "Configurable local AI stem paths (STEM_MODEL_DIR & STEM_GPU_LIB_DIR) with local-only folder browser & live GPU/CPU UI updates",
-      "Fixed Railway playback buffering (DualVideoPlayer + versioned cache headers) & recreated all 3 walkthrough demos at 1080p60",
-      "Added zero-credit Verify Key check, fixed Settings modal freeze, added Direct MP4 URL validation & synced 120s guide + Hindi/Hinglish i18n",
-      "Added hosted per-IP (10h) & global (24h) spend cap guard using hashed IPs — BYOK keys bypass both limits",
-      "Cleaned up repo & verified release (99/99 pytest, clean tsc + Vite build, live on Railway)",
-    ],
-    next: [],
-    note: "(Feedback and feature ideas are always welcome via the in-app Flag Quirk tool.)",
-  },
-];
-
 interface UploadDropzoneProps {
   project: Project | null;
   savedProjects?: ProjectSummary[];
@@ -304,8 +169,11 @@ interface UploadDropzoneProps {
   onStartDub: () => void;
   onOpenProject?: (id: string) => void;
   onOpenAllSaved?: () => void;
-  onOpenCheckpoints?: () => void;
   onDeleteProject?: (id: string) => void;
+  onCancelUpload?: () => void;
+  onCancelUrlImport?: () => void;
+  onRetryDub?: () => void;
+  isLiveMode?: boolean;
 }
 
 function formatUploadBytes(bytes: number): string {
@@ -345,11 +213,17 @@ export function UploadDropzone({
   onStartDub,
   onOpenProject,
   onOpenAllSaved,
-  onOpenCheckpoints,
   onDeleteProject,
+  onCancelUpload,
+  onCancelUrlImport,
+  onRetryDub,
+  isLiveMode = false,
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const trimVideoRef = useRef<HTMLVideoElement>(null);
+  const stepModalRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [dropError, setDropError] = useState<string | null>(null);
   const [importUrl, setImportUrl] = useState("");
   const [urlError, setUrlError] = useState<string | null>(null);
   const [trimStartSec, setTrimStartSec] = useState(0);
@@ -387,18 +261,34 @@ export function UploadDropzone({
     }, 190);
   };
 
+  useDialogFocusTrap(activeStepModal !== null, stepModalRef, closeStepModal, {
+    ignoreArrowInsideInputs: true,
+  });
+
   useEffect(() => {
     if (activeStepModal === null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeStepModal();
-      else if (e.key === "ArrowRight") setActiveStepModal((i) => (i === null ? 0 : Math.min(QUICK_STEPS.length - 1, i + 1)));
-      else if (e.key === "ArrowLeft") setActiveStepModal((i) => (i === null ? 0 : Math.max(0, i - 1)));
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const isRtl = document.documentElement.dir === "rtl";
+      const nextKey = isRtl ? "ArrowLeft" : "ArrowRight";
+      const prevKey = isRtl ? "ArrowRight" : "ArrowLeft";
+      if (e.key === nextKey) {
+        setActiveStepModal((i) => (i === null ? 0 : Math.min(QUICK_STEPS.length - 1, i + 1)));
+      } else if (e.key === prevKey) {
+        setActiveStepModal((i) => (i === null ? 0 : Math.max(0, i - 1)));
+      }
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     document.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
       document.removeEventListener("keydown", onKey);
     };
   }, [activeStepModal, closingStepModal]);
@@ -409,12 +299,28 @@ export function UploadDropzone({
     };
   }, []);
 
+  const validateAndUpload = (file: File) => {
+    const allowedExt = /\.(mp4|mov|mkv|webm|m4v|avi)$/i;
+    const okType = file.type.startsWith("video/") || allowedExt.test(file.name);
+    if (!okType) {
+      setDropError("Unsupported file type. Please choose an .mp4, .mov, .mkv, or .webm video.");
+      return;
+    }
+    const maxMb = limits?.max_upload_mb ?? 0;
+    if (maxMb > 0 && file.size > maxMb * 1024 * 1024) {
+      setDropError(`File exceeds the ${maxMb} MB upload limit (${formatUploadBytes(file.size)}).`);
+      return;
+    }
+    setDropError(null);
+    onUpload(file);
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
     if (uploading || project?.status === "processing") return;
     const file = e.dataTransfer.files?.[0];
-    if (file) onUpload(file);
+    if (file) validateAndUpload(file);
   };
 
   const handleUrlSubmit = async (e: React.FormEvent) => {
@@ -477,7 +383,7 @@ export function UploadDropzone({
   const isProcessing = project?.status === "processing";
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 py-6">
+    <div className={`mx-auto max-w-5xl ${project ? "space-y-4 py-2" : "space-y-8 py-6"}`}>
       {/* Clean Production Hero */}
       {!project && (
         <section className="space-y-2.5 text-center">
@@ -490,17 +396,102 @@ export function UploadDropzone({
         </section>
       )}
 
-      {/* Main Upload Card — unmistakable dashed drop zone */}
-      <div
-        role="button"
-        tabIndex={uploading || isProcessing ? -1 : 0}
-        aria-label={project ? project.title : t("drop.title")}
-        onKeyDown={(e) => {
-          if ((e.key === "Enter" || e.key === " ") && !uploading && !isProcessing) {
+      {/* Main Upload Card (Home) — switches to a compact clip bar once a video is already uploaded */}
+      {project ? (
+        <div
+          onDragOver={(e) => {
             e.preventDefault();
-            inputRef.current?.click();
-          }
-        }}
+            if (!uploading && !isProcessing) setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setDragging(false);
+            }
+          }}
+          onDrop={handleDrop}
+          className={`studio-card mx-auto max-w-3xl px-4 py-3 transition ${
+            dragging ? "border-sig-or bg-sig-or/[0.08]" : ""
+          }`}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".mp4,.mov,.mkv,.webm,video/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) validateAndUpload(f);
+              e.target.value = "";
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sig-ind/30 bg-sig-ind/[0.12] text-sig-ind-ink">
+                {uploading ? (
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin text-sig-am-ink" />
+                ) : (
+                  <Film className="h-4 w-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 dir="auto" className="truncate text-sm font-semibold text-ink">
+                    {project.title}
+                  </h3>
+                  {project.status === "uploaded" && (
+                    <span className="font-mono-num shrink-0 rounded bg-sig-am/[0.14] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-sig-am-ink">
+                      {t("drop.readyToDub")}
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-mute">
+                  <span>{formatTimecodeMs(project.duration_ms, true)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{project.width}×{project.height}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{project.audio_sample_rate} Hz</span>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={uploading || isProcessing}
+              onClick={() => inputRef.current?.click()}
+              className="studio-btn studio-btn-secondary h-8 shrink-0 gap-1.5 px-3 text-xs disabled:opacity-50"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Replace clip</span>
+            </button>
+          </div>
+          {dropError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-lg border border-sig-no/50 bg-sig-no/10 px-3 py-2 text-xs text-sig-no-ink"
+            >
+              {dropError}
+            </div>
+          )}
+          {uploading && uploadProgress && (
+            <div className="mt-3 space-y-1.5 rounded-lg border border-sig-or/50 bg-canvas p-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-semibold text-ink">
+                  {uploadProgress.finalizing ? t("drop.probingVideo") : uploadProgress.fileName}
+                </span>
+                <span className="font-mono-num shrink-0 text-[11px] text-sig-am-ink">
+                  {uploadProgress.finalizing ? "100%" : `${uploadProgress.pct}%`}
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded border border-hair/[0.09] bg-inset">
+                <div
+                  className="h-full origin-left bg-gradient-to-r from-sig-or to-sig-am transition-transform duration-150 rtl:origin-right"
+                  style={{ transform: `scaleX(${Math.max(0.02, uploadProgress.pct / 100)})` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+      <div
         onDragOver={(e) => {
           e.preventDefault();
           if (!uploading && !isProcessing) setDragging(true);
@@ -511,8 +502,7 @@ export function UploadDropzone({
           }
         }}
         onDrop={handleDrop}
-        onClick={() => !uploading && !isProcessing && inputRef.current?.click()}
-        className={`mx-auto max-w-3xl cursor-pointer rounded-2xl border-2 border-dashed p-6 text-center transition sm:p-12 ${
+        className={`mx-auto max-w-3xl rounded-2xl border-2 border-dashed p-6 text-center transition sm:p-12 ${
           dragging
             ? "border-sig-or bg-sig-or/[0.10] shadow-[0_0_40px_-8px_rgba(233,108,47,0.45)]"
             : "border-sig-ind/40 bg-panel/90 hover:border-sig-or/70 hover:bg-elevated/70"
@@ -525,38 +515,43 @@ export function UploadDropzone({
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) onUpload(f);
+            if (f) validateAndUpload(f);
             e.target.value = "";
           }}
         />
         <div
-          className={`mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border transition ${
-            dragging
-              ? "scale-105 border-sig-or bg-sig-or/25 text-sig-am-ink"
-              : "border-sig-or/35 bg-sig-or/[0.14] text-sig-am-ink"
-          }`}
+          onClick={() => {
+            if (!uploading && !isProcessing) inputRef.current?.click();
+          }}
+          className="mx-auto block w-full max-w-lg cursor-pointer rounded-xl text-center"
         >
-          {uploading ? (
-            <Loader2 className="h-7 w-7 animate-spin text-sig-am-ink" />
-          ) : (
-            <Upload className="h-7 w-7" />
-          )}
+          <div
+            className={`mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border transition ${
+              dragging
+                ? "scale-105 border-sig-or bg-sig-or/25 text-sig-am-ink"
+                : "border-sig-or/35 bg-sig-or/[0.14] text-sig-am-ink"
+            }`}
+          >
+            {uploading ? (
+              <Loader2 className="h-7 w-7 motion-safe:animate-spin text-sig-am-ink" />
+            ) : (
+              <Upload className="h-7 w-7" />
+            )}
+          </div>
+          <h3 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-ink sm:text-[24px]">
+            {dragging ? "Release to upload your video" : t("drop.title")}
+          </h3>
+          <p className="mx-auto mt-2 max-w-md text-sm text-mute">{t("drop.subtitle")}</p>
         </div>
-        {project && (
-          <div className="font-mono-num mb-2 text-[11px] uppercase text-sig-am-ink">
-            {t("drop.readyToDub")}
+
+        {dropError && (
+          <div
+            role="alert"
+            className="mx-auto mt-4 max-w-md rounded-lg border border-sig-no/50 bg-sig-no/10 px-3 py-2 text-xs text-sig-no-ink"
+          >
+            {dropError}
           </div>
         )}
-        <h3 className="text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-ink sm:text-[24px]">
-          {project
-            ? project.title
-            : dragging
-            ? "Release to upload your video"
-            : t("drop.title")}
-        </h3>
-        <p className="mx-auto mt-2 max-w-md text-sm text-mute">
-          {t("drop.subtitle")}
-        </p>
 
         {!project && !uploading && (
           <div
@@ -580,7 +575,7 @@ export function UploadDropzone({
                   className="studio-btn studio-btn-ghost inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold disabled:opacity-60"
                 >
                   {loadingSample ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sig-am-ink" />
+                    <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin text-sig-am-ink" />
                   ) : (
                     <Film className="h-3.5 w-3.5 text-sig-am-ink" />
                   )}
@@ -610,7 +605,7 @@ export function UploadDropzone({
         {uploading && uploadProgress && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mx-auto mt-5 w-full max-w-md space-y-2 rounded-lg border border-sig-or bg-canvas p-3.5 text-left"
+            className="mx-auto mt-5 w-full max-w-md space-y-2 rounded-lg border border-sig-or bg-canvas p-3.5 text-start"
           >
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate font-semibold text-ink">
@@ -629,11 +624,11 @@ export function UploadDropzone({
               className="h-3 w-full overflow-hidden rounded-md border border-hair/[0.09] bg-inset"
             >
               <div
-                className="h-full bg-gradient-to-r from-sig-or to-sig-am transition-[width] duration-150"
-                style={{ width: `${Math.max(uploadProgress.pct, 2)}%` }}
+                className="h-full origin-left bg-gradient-to-r from-sig-or to-sig-am transition-transform duration-150 rtl:origin-right"
+                style={{ transform: `scaleX(${Math.max(0.02, uploadProgress.pct / 100)})` }}
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-mute">
+            <div className="font-mono-num flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-mute">
               <span>
                 {formatUploadBytes(uploadProgress.loaded)} / {formatUploadBytes(uploadProgress.total)}
               </span>
@@ -648,6 +643,18 @@ export function UploadDropzone({
                   : "Starting..."}
               </span>
             </div>
+            {onCancelUpload && !uploadProgress.finalizing && (
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={onCancelUpload}
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-hair/[0.12] bg-inset px-2.5 py-1 text-[11px] font-semibold text-ink-2 transition hover:border-sig-no/45 hover:text-sig-no-ink"
+                >
+                  <X className="h-3 w-3" />
+                  <span>Cancel upload</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -675,21 +682,8 @@ export function UploadDropzone({
           </div>
         )}
 
-        {project && (
-          <div className="mt-5 inline-flex items-center gap-3 rounded-full border border-hair/[0.10] bg-canvas px-4 py-1.5 text-xs font-medium text-ink">
-            <Film className="h-3.5 w-3.5 text-sig-ind-ink" />
-            <span className="font-mono-num font-semibold">
-              {formatTimecodeMs(project.duration_ms, true)}
-            </span>
-            <span className="text-mute">•</span>
-            <span>
-              {project.width}×{project.height}
-            </span>
-            <span className="text-mute">•</span>
-            <span>{project.audio_sample_rate} Hz</span>
-          </div>
-        )}
       </div>
+      )}
 
       {!project && !uploading && onImportUrl && (
         <form
@@ -705,7 +699,11 @@ export function UploadDropzone({
               <Link2 className="h-3.5 w-3.5 text-sig-am-ink" />
               {t("drop.urlHeading")}
             </label>
-            <span className="text-xs text-mute">Direct MP4</span>
+            <span className="font-mono-num text-[11px] text-mute">
+              YouTube · IG · X · TikTok · MP4
+              {limits?.max_upload_mb ? ` · Max ${limits.max_upload_mb} MB` : ""}
+              {limits?.max_video_duration_sec ? ` · ${limits.max_video_duration_sec}s` : ""}
+            </span>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
@@ -728,7 +726,7 @@ export function UploadDropzone({
             >
               {importingUrl ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-sig-am-ink" />
+                  <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin text-sig-am-ink" />
                   <span>{t("drop.urlImporting")}</span>
                 </>
               ) : (
@@ -740,10 +738,10 @@ export function UploadDropzone({
             </button>
           </div>
           {importingUrl && urlProgress && (
-            <div className="space-y-2 rounded-lg border border-sig-or bg-canvas p-3 text-left">
+            <div className="space-y-2 rounded-lg border border-sig-or bg-canvas p-3 text-start">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="flex min-w-0 items-center gap-2 font-semibold text-ink">
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sig-am-ink" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin text-sig-am-ink" />
                   <span className="truncate">{urlProgress.label}</span>
                 </span>
                 <span className="font-mono-num shrink-0 text-[11px] tabular-nums text-sig-am-ink">
@@ -759,11 +757,11 @@ export function UploadDropzone({
                 className="h-3 w-full overflow-hidden rounded-md border border-hair/[0.09] bg-inset"
               >
                 <div
-                  className="h-full bg-gradient-to-r from-sig-or to-sig-am transition-[width] duration-150"
-                  style={{ width: `${Math.max(urlProgress.pct, 3)}%` }}
+                  className="h-full origin-left bg-gradient-to-r from-sig-or to-sig-am transition-transform duration-150 rtl:origin-right"
+                  style={{ transform: `scaleX(${Math.max(0.03, urlProgress.pct / 100)})` }}
                 />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-mute">
+              <div className="font-mono-num flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-mute">
                 <span className="truncate">
                   {urlProgress.title ? urlProgress.title : `Step: ${urlProgress.phase.toUpperCase()}`}
                 </span>
@@ -784,6 +782,18 @@ export function UploadDropzone({
                     urlProgress.etaSec > 0 && <span>{formatEta(urlProgress.etaSec)}</span>}
                 </div>
               </div>
+              {onCancelUrlImport && (
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={onCancelUrlImport}
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-hair/[0.12] bg-inset px-2.5 py-1 text-[11px] font-semibold text-ink-2 transition hover:border-sig-no/45 hover:text-sig-no-ink"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>Cancel import</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
           {urlError && (
@@ -803,10 +813,50 @@ export function UploadDropzone({
                   <Scissors className="h-3.5 w-3.5" />
                   {t("drop.trimTitle")}
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-mute">
+                <span className="font-mono-num text-[11px] text-mute">
                   {formatTimecodeMs(Math.max(0, trimEndSec - trimStartSec) * 1000, true)} / {formatTimecodeMs(project.duration_ms, true)}
                 </span>
               </div>
+              {project.video_url && (
+                <div className="space-y-2">
+                  <video
+                    ref={trimVideoRef}
+                    src={project.video_url}
+                    controls
+                    preload="metadata"
+                    className="aspect-video max-h-[220px] w-full rounded-lg border border-hair/[0.08] bg-[#101223] object-contain"
+                  />
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sec = trimVideoRef.current?.currentTime;
+                        if (typeof sec === "number" && Number.isFinite(sec)) {
+                          const maxStart = Math.max(0, trimEndSec - 0.3);
+                          setTrimStartSec(Number(Math.min(maxStart, Math.max(0, sec)).toFixed(1)));
+                        }
+                      }}
+                      className="studio-btn studio-btn-secondary h-7 px-2.5 text-[11px]"
+                    >
+                      Set start to playhead
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sec = trimVideoRef.current?.currentTime;
+                        if (typeof sec === "number" && Number.isFinite(sec)) {
+                          const maxEnd = project.duration_ms / 1000;
+                          const minEnd = Math.min(maxEnd, trimStartSec + 0.3);
+                          setTrimEndSec(Number(Math.max(minEnd, Math.min(maxEnd, sec)).toFixed(1)));
+                        }
+                      }}
+                      className="studio-btn studio-btn-secondary h-7 px-2.5 text-[11px]"
+                    >
+                      Set end to playhead
+                    </button>
+                  </div>
+                </div>
+              )}
               {trimError && (
                 <div className="rounded-lg border border-sig-no bg-sig-no/10 px-2.5 py-1 text-[11px] text-sig-no-ink">
                   {trimError}
@@ -822,7 +872,7 @@ export function UploadDropzone({
                     step={0.1}
                     value={trimStartSec}
                     onChange={(e) => setTrimStartSec(Number(e.target.value))}
-                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-ink"
+                    className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink"
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-[11px] text-mute">
@@ -834,7 +884,7 @@ export function UploadDropzone({
                     step={0.1}
                     value={trimEndSec}
                     onChange={(e) => setTrimEndSec(Number(e.target.value))}
-                    className="pixel-select px-2.5 py-1.5 font-mono text-xs text-ink"
+                    className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink"
                   />
                 </label>
                 <button
@@ -843,7 +893,7 @@ export function UploadDropzone({
                   onClick={handleApplyTrim}
                   className="studio-btn studio-btn-ghost col-span-2 flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs disabled:opacity-45 sm:col-span-1"
                 >
-                  {trimming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
+                  {trimming ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
                   {trimming ? t("drop.trimming") : t("drop.trimApply")}
                 </button>
               </div>
@@ -852,35 +902,57 @@ export function UploadDropzone({
 
           <div className="flex justify-center">
             <button
+              type="button"
               onClick={onStartDub}
               className="studio-btn studio-btn-primary flex items-center gap-2 px-7 py-3 text-sm"
             >
-              {t("drop.autoDubBtn", { model: activeTtsModel })}
-              <ArrowRight className="h-4 w-4" />
+              <span>{t("drop.autoDubBtn", { model: activeTtsModel })}</span>
+              <span className="font-mono-num rounded border border-current/30 px-1.5 py-0.5 text-[11px] font-semibold leading-none">
+                {isLiveMode ? "LIVE" : "0 cr"}
+              </span>
+              <ArrowRight className="h-4 w-4 rtl:rotate-180" />
             </button>
           </div>
         </div>
       )}
 
       {project?.status === "error" && (
-        <div className="rounded-lg border border-sig-no bg-sig-no/10 p-4 text-sm text-sig-no-ink">
-          <strong>{t("drop.pipelineError")}</strong> {project.error_message || "Unknown failure"}
+        <div
+          role="alert"
+          className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-lg border border-sig-no bg-sig-no/10 p-4 text-sm text-sig-no-ink"
+        >
+          <div className="min-w-0 flex-1">
+            <strong>{t("drop.pipelineError")}</strong>{" "}
+            <span>{project.error_message || "Unknown failure"}</span>
+          </div>
+          {onRetryDub && (
+            <button
+              type="button"
+              onClick={onRetryDub}
+              className="studio-btn studio-btn-primary inline-flex shrink-0 items-center gap-1.5 px-4 py-1.5 text-xs font-semibold"
+            >
+              <span>Retry Auto-Dub</span>
+              <span className="font-mono-num rounded border border-current/30 px-1.5 py-0.5 text-[11px] leading-none">
+                {isLiveMode ? "LIVE" : "0 cr"}
+              </span>
+            </button>
+          )}
         </div>
       )}
 
       {/* Saved Videos Library */}
       {!project && savedProjects.length > 0 && onOpenProject && (
-        <section className="space-y-4">
+        <section className="space-y-2.5 sm:space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <h3 className="text-lg font-semibold tracking-[-0.015em] text-ink">
+              <h3 className="text-base font-semibold tracking-[-0.015em] text-ink sm:text-lg">
                 {t("drop.savedVideos")}
               </h3>
               <span className="font-mono-num rounded-md bg-hair/[0.06] px-2 py-0.5 text-[11px] font-medium text-ink-2">
                 {savedProjects.length}
               </span>
             </div>
-            {savedProjects.length > 2 && onOpenAllSaved && (
+            {savedProjects.length > 4 && onOpenAllSaved && (
               <button
                 type="button"
                 onClick={onOpenAllSaved}
@@ -891,72 +963,66 @@ export function UploadDropzone({
                 }`}
               >
                 <span>{t("drop.viewAll")}</span>
-                <ArrowRight className="h-3.5 w-3.5 text-sig-am-ink transition-transform group-hover:translate-x-0.5" />
+                <ArrowRight className="h-3.5 w-3.5 text-sig-am-ink transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
               </button>
             )}
           </div>
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2 sm:gap-3.5 lg:grid-cols-3">
             {savedProjects.slice(0, 6).map((p, idx) => {
               const dt = new Date(p.created_at);
-              const shortDate = Number.isFinite(dt.getTime())
-                ? dt.toLocaleString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })
-                : "";
+              const shortDate = Number.isFinite(dt.getTime()) ? SAVED_DATE_FMT.format(dt) : "";
               const statusMeta =
                 p.status === "completed"
-                  ? { dot: "bg-sig-ok", text: "text-sig-ok-ink", label: "Completed" }
+                  ? { dot: "bg-sig-ok", text: "text-sig-ok-ink", label: t("status.completed") }
                   : p.status === "processing"
-                  ? { dot: "bg-sig-or", text: "text-sig-am-ink", label: "Processing" }
+                  ? { dot: "bg-sig-or", text: "text-sig-am-ink", label: t("status.processing") }
                   : p.status === "awaiting_voices"
-                  ? { dot: "bg-sig-am", text: "text-sig-am-ink", label: "Awaiting voices" }
+                  ? { dot: "bg-sig-am", text: "text-sig-am-ink", label: t("status.awaitingVoices") }
                   : p.status === "error"
-                  ? { dot: "bg-sig-no", text: "text-sig-no-ink", label: "Error" }
-                  : { dot: "bg-sig-ind", text: "text-ink-2", label: "Uploaded" };
+                  ? { dot: "bg-sig-no", text: "text-sig-no-ink", label: t("status.error") }
+                  : { dot: "bg-sig-ind", text: "text-ink-2", label: t("status.uploaded") };
 
               return (
                 <div
                   key={p.id}
-                  className={`group relative flex-col rounded-xl border border-hair/[0.09] bg-panel p-4 text-left transition hover:border-hair/[0.16] hover:bg-inset ${
-                    idx >= 2 ? "hidden sm:flex" : "flex"
+                  className={`group relative rounded-xl border border-hair/[0.09] bg-panel px-3 py-2 text-start transition hover:border-hair/[0.16] hover:bg-inset sm:flex-col sm:p-4 ${
+                    idx >= 4 ? "hidden sm:flex" : "flex"
                   }`}
                 >
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="font-mono-num shrink-0 rounded bg-hair/[0.06] px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-sig-ind-ink">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProject(p.id)}
+                    className="flex min-w-0 flex-1 flex-col gap-1 rounded text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:gap-0"
+                  >
+                    {/* Mobile: dot + single-line title | Desktop: lang badge + status */}
+                    <div className="flex min-w-0 items-center gap-2 pe-10 sm:mb-3">
+                      <span
+                        title={statusMeta.label}
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full sm:hidden ${statusMeta.dot}`}
+                      />
+                      <h4 dir="auto" className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-tight text-ink sm:hidden">
+                        {p.title}
+                      </h4>
+                      <span className="font-mono-num hidden shrink-0 rounded bg-hair/[0.06] px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-sig-ind-ink sm:inline-block">
                         {p.target_language}
                       </span>
-                      <span className={`inline-flex items-center gap-1.5 truncate text-[11px] font-medium ${statusMeta.text}`}>
+                      <span className={`hidden items-center gap-1.5 truncate text-[11px] font-medium sm:inline-flex ${statusMeta.text}`}>
                         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`} />
                         {statusMeta.label}
                       </span>
                     </div>
-                    {onDeleteProject && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteProject(p.id)}
-                        title={t("drop.deleteTitle")}
-                        aria-label={`Delete ${p.title}`}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-mute opacity-70 transition hover:border-sig-no/30 hover:bg-sig-no/10 hover:text-sig-no-ink hover:opacity-100"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenProject(p.id)}
-                    className="flex flex-1 flex-col rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
-                  >
-                    <h4 className="mb-4 line-clamp-2 min-h-[2.75rem] text-[14px] font-semibold leading-[1.4] text-ink group-hover:text-ink">
+                    {/* Desktop 2-line title */}
+                    <h4 dir="auto" className="mb-4 hidden line-clamp-2 min-h-[2.75rem] text-[14px] font-semibold leading-[1.4] text-ink group-hover:text-ink sm:block">
                       {p.title}
                     </h4>
-                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-hair/[0.06] pt-2.5 text-[11px]">
+
+                    {/* Meta row */}
+                    <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] sm:mt-auto sm:border-t sm:border-hair/[0.06] sm:pt-2.5">
                       <div className="font-mono-num flex min-w-0 items-center gap-1.5 truncate text-mute">
+                        <span className="shrink-0 rounded bg-hair/[0.06] px-1 py-px text-[11px] font-medium uppercase tracking-wide text-sig-ind-ink sm:hidden">
+                          {p.target_language}
+                        </span>
                         <span className="text-ink-2">{formatTimecodeMs(p.duration_ms, true)}</span>
                         {shortDate && (
                           <>
@@ -966,11 +1032,23 @@ export function UploadDropzone({
                         )}
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-sig-am-ink">
-                        Open
-                        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+                        {t("common.open")}
+                        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
                       </span>
                     </div>
                   </button>
+
+                  {onDeleteProject && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteProject(p.id)}
+                      title={t("drop.deleteTitle")}
+                      aria-label={`Delete ${p.title}`}
+                      className="absolute end-2 top-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-transparent text-mute opacity-70 transition before:absolute before:-inset-2 before:content-[''] hover:border-sig-no/30 hover:bg-sig-no/10 hover:text-sig-no-ink hover:opacity-100 sm:end-3.5 sm:top-3.5 sm:h-7 sm:w-7"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -1006,7 +1084,7 @@ export function UploadDropzone({
                 key={step.no}
                 type="button"
                 onClick={() => openStepModal(idx)}
-                className="studio-card group flex flex-col gap-3 p-5 text-left transition-[border-color,background-color,box-shadow] duration-150 hover:border-sig-am hover:bg-elevated/70"
+                className="studio-card group flex flex-col gap-3 p-5 text-start transition-[border-color,background-color,box-shadow] duration-150 hover:border-sig-am hover:bg-elevated/70"
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
@@ -1018,7 +1096,7 @@ export function UploadDropzone({
                     </div>
                     <span className="font-mono-num text-[13px] text-sig-or-ink">{step.no}</span>
                   </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-mute transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-sig-am-ink" />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-mute transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-sig-am-ink rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
                 </div>
                 <h4 className="text-[17px] font-semibold text-ink">{title}</h4>
                 <p className="flex-1 text-[13px] leading-relaxed text-mute">{desc}</p>
@@ -1037,9 +1115,6 @@ export function UploadDropzone({
         const step = QUICK_STEPS[activeStepModal];
         return (
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`${step.no}: ${step.title}`}
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) closeStepModal();
             }}
@@ -1048,7 +1123,11 @@ export function UploadDropzone({
             }`}
           >
             <div
-              className={`studio-card border-hair/[0.10] shadow-2xl shadow-black/60 flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden ${
+              ref={stepModalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${step.no}: ${step.title}`}
+              className={`studio-card border-hair/[0.10] shadow-[var(--shadow-modal)] flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden ${
                 closingStepModal ? "step-scale-out" : "step-scale-in"
               }`}
             >
@@ -1125,7 +1204,15 @@ export function UploadDropzone({
                     Walkthrough Clip · {step.no}
                   </div>
                   {step.demoStepId ? (
-                    <DemoVideoPlayer stepId={step.demoStepId} title={step.title} />
+                    <Suspense
+                      fallback={
+                        <div className="flex aspect-video w-full items-center justify-center rounded-lg border border-hair/[0.09] bg-canvas text-xs text-mute">
+                          Loading walkthrough…
+                        </div>
+                      }
+                    >
+                      <DemoVideoPlayer stepId={step.demoStepId} title={step.title} />
+                    </Suspense>
                   ) : step.demoVideoUrl ? (
                     <div className="overflow-hidden rounded-lg border border-hair/[0.10] bg-canvas">
                       <video
@@ -1160,22 +1247,26 @@ export function UploadDropzone({
                       onClick={() => setActiveStepModal(Math.max(0, activeStepModal - 1))}
                       className="studio-btn studio-btn-ghost h-8 px-3.5 text-xs"
                     >
-                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
                       Prev step
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-2 justify-self-center">
+                <div className="flex items-center gap-0.5 justify-self-center">
                   {QUICK_STEPS.map((s, i) => (
                     <button
                       key={s.no}
                       type="button"
                       onClick={() => setActiveStepModal(i)}
                       aria-label={`Jump to ${s.no}`}
-                      className={`h-2 rounded-full transition-[width,background-color] duration-200 ease-out ${
-                        i === activeStepModal ? "w-7 bg-sig-or/90" : "w-2 bg-hair/[0.14] hover:bg-hair/[0.28]"
-                      }`}
-                    />
+                      className="group flex min-h-[32px] min-w-[32px] items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
+                    >
+                      <span
+                        className={`block h-2 rounded-full transition-[width,background-color] duration-200 ease-out ${
+                          i === activeStepModal ? "w-6 bg-sig-or/90" : "w-2 bg-hair/[0.16] group-hover:bg-hair/[0.32]"
+                        }`}
+                      />
+                    </button>
                   ))}
                 </div>
                 <div className="justify-self-end">
@@ -1195,7 +1286,7 @@ export function UploadDropzone({
                       className="studio-btn studio-btn-primary h-8 px-3.5 text-xs"
                     >
                       {t("drop.nextStep")}
-                      <ArrowRight className="h-3.5 w-3.5" />
+                      <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
                     </button>
                   )}
                 </div>
@@ -1204,342 +1295,6 @@ export function UploadDropzone({
           </div>
         );
       })()}
-
-      {/* Compact Checkpoints teaser on Home — opens full Checkpoints in a new tab */}
-      {!project && onOpenCheckpoints && (() => {
-        const currentCp = CHECKPOINTS.find((c) => c.current) || CHECKPOINTS[CHECKPOINTS.length - 1];
-        return (
-          <div className="flex flex-col items-stretch justify-between gap-3 rounded-xl border border-hair/[0.08] bg-panel px-4 py-3.5 sm:flex-row sm:items-center sm:py-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-sig-or" />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
-                  <span>{currentCp.id === "cp4" ? t("cp.cp4Label") : currentCp.label}</span>
-                  <span className="font-mono-num rounded bg-hair/[0.06] px-1.5 py-0.5 text-[11px] font-medium text-sig-am-ink">
-                    {t("cp.milestonesCount", { count: CHECKPOINTS.length })}
-                  </span>
-                </div>
-                <p className="truncate text-xs text-mute">
-                  {currentCp.id === "cp4" ? t("cp.cp4Title") : currentCp.title}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenCheckpoints}
-              className="group studio-btn studio-btn-secondary h-10 w-full shrink-0 px-3.5 text-xs font-semibold sm:h-9 sm:w-auto"
-            >
-              <span>{t("cp.viewAll")}</span>
-              <ArrowRight className="h-3.5 w-3.5 text-sig-am-ink transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </div>
-        );
-      })()}
-    </div>
-  );
-}
-
-/** Dedicated responsive tab view displaying build checkpoints and inline release notes (PC & mobile). */
-export function CheckpointsTabView() {
-  const { t } = useI18n();
-  const defaultIdx = Math.max(0, CHECKPOINTS.findIndex((c) => c.current));
-  const [selectedIdx, setSelectedIdx] = useState<number>(defaultIdx);
-
-  const cp = CHECKPOINTS[selectedIdx] ?? CHECKPOINTS[0];
-  const totalShipped = CHECKPOINTS.reduce((sum, c) => sum + c.done.length, 0);
-  const totalOpen = CHECKPOINTS.reduce(
-    (sum, c) => sum + c.next.filter((n) => n.status === "open").length,
-    0
-  );
-
-  const cpMeta = (item: CheckpointRecord) => ({
-    label:
-      item.id === "cp1"
-        ? t("cp.cp1Label")
-        : item.id === "cp2"
-        ? t("cp.cp2Label")
-        : item.id === "cp3"
-        ? t("cp.cp3Label")
-        : t("cp.cp4Label"),
-    title:
-      item.id === "cp1"
-        ? t("cp.cp1Title")
-        : item.id === "cp2"
-        ? t("cp.cp2Title")
-        : item.id === "cp3"
-        ? t("cp.cp3Title")
-        : t("cp.cp4Title"),
-    subtitle:
-      item.id === "cp1"
-        ? t("cp.cp1Subtitle")
-        : item.id === "cp2"
-        ? t("cp.cp2Subtitle")
-        : item.id === "cp3"
-        ? t("cp.cp3Subtitle")
-        : t("cp.cp4Subtitle"),
-  });
-
-  const active = cpMeta(cp);
-  const activeTotal = cp.done.length + cp.next.length;
-  const activePct = Math.round((cp.done.length / Math.max(1, activeTotal)) * 100);
-
-  return (
-    <div className="mx-auto max-w-5xl space-y-5 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:py-5">
-      {/* Header + compact summary strip */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">
-            {t("cp.heading")}
-          </h2>
-          <p className="mt-0.5 text-sm text-mute">{t("cp.subtitle")}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-mono-num rounded-lg border border-hair/[0.08] bg-panel px-2.5 py-1.5 text-ink-2">
-            <strong className="text-ink">{CHECKPOINTS.length}</strong> milestones
-          </span>
-          <span className="font-mono-num rounded-lg border border-sig-ok/25 bg-sig-ok/[0.08] px-2.5 py-1.5 text-sig-ok-ink">
-            <strong>{totalShipped}</strong> shipped
-          </span>
-          <span
-            className={`font-mono-num rounded-lg border px-2.5 py-1.5 ${
-              totalOpen === 0
-                ? "border-sig-ok/25 bg-sig-ok/[0.08] text-sig-ok-ink"
-                : "border-sig-am/25 bg-sig-am/[0.08] text-sig-am-ink"
-            }`}
-          >
-            {totalOpen === 0 ? (
-              <strong>100% complete</strong>
-            ) : (
-              <>
-                <strong>{totalOpen}</strong> open
-              </>
-            )}
-          </span>
-        </div>
-      </div>
-
-      {/* Mobile 4-way sliding milestone switcher (< md) */}
-      <div
-        role="tablist"
-        aria-label="Select checkpoint"
-        data-index={String(selectedIdx)}
-        className="seg-switch seg-switch-4 w-full md:hidden"
-      >
-        <span aria-hidden="true" className="seg-switch-thumb" />
-        {CHECKPOINTS.map((item, i) => {
-          const isSel = i === selectedIdx;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={isSel}
-              onClick={() => setSelectedIdx(i)}
-              className={`relative z-10 inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors duration-200 ${
-                isSel ? "text-ink" : "text-mute"
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  item.current ? "bg-sig-or" : "bg-sig-ok"
-                } ${isSel ? "opacity-100" : "opacity-45"}`}
-              />
-              <span className="font-mono-num">{`CP${i + 1}`}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Desktop 4-column milestone selector deck (>= md; 2x2 on tablet, 4-across on lg) */}
-      <div role="tablist" aria-label="Select checkpoint" className="hidden gap-3.5 md:grid md:grid-cols-2 lg:grid-cols-4">
-        {CHECKPOINTS.map((item, i) => {
-          const isSel = i === selectedIdx;
-          const m = cpMeta(item);
-          const total = item.done.length + item.next.length;
-          const pct = Math.round((item.done.length / Math.max(1, total)) * 100);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={isSel}
-              onClick={() => setSelectedIdx(i)}
-              className={`flex h-full flex-col rounded-xl border p-4 text-left transition-[border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind ${
-                isSel
-                  ? item.current
-                    ? "border-sig-or/65 bg-sig-or/[0.08]"
-                    : "border-sig-ind/60 bg-sig-ind/[0.09]"
-                  : "border-hair/[0.08] bg-panel hover:border-hair/[0.16] hover:bg-inset"
-              }`}
-            >
-              <div className="mb-2 flex w-full items-center justify-between gap-2">
-                <span
-                  className={`font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] ${
-                    item.current ? "text-sig-am-ink" : "text-mute"
-                  }`}
-                >
-                  {`CP${i + 1}`}
-                </span>
-                {item.current && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-sig-or/20 px-2 py-0.5 text-[11px] font-semibold leading-none text-sig-am-ink">
-                    <span className="h-1.5 w-1.5 rounded-full bg-sig-or" />
-                    Current
-                  </span>
-                )}
-              </div>
-              <div className="line-clamp-2 flex-1 text-sm font-semibold leading-snug text-ink">
-                {m.title}
-              </div>
-              <div className="mt-3 w-full space-y-1.5">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-hair/[0.08]">
-                  <div
-                    className={`h-full rounded-full ${
-                      item.current
-                        ? "bg-gradient-to-r from-sig-or to-sig-am"
-                        : "bg-sig-ok"
-                    }`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                <div className="font-mono-num flex items-center justify-between text-[11px] text-mute">
-                  <span>{item.done.length} shipped</span>
-                  <span>{pct}%</span>
-                </div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Inline Full Detail Panel (no modal trap on mobile or desktop!) */}
-      <section className="studio-card overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-hair/[0.08] bg-chrome px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] text-sig-am-ink">
-                {active.label}
-              </span>
-              <span className="font-mono-num rounded bg-hair/[0.06] px-2 py-0.5 text-[11px] text-sig-ind-ink">
-                {cp.stackLabel}
-              </span>
-              {cp.current && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-sig-or/20 px-2 py-0.5 text-[11px] font-semibold text-sig-am-ink">
-                  <span className="h-1.5 w-1.5 rounded-full bg-sig-or" />
-                  Current
-                </span>
-              )}
-            </div>
-            <h3 className="text-base font-semibold text-ink sm:text-lg">{active.title}</h3>
-            <p className="text-xs leading-relaxed text-mute sm:text-sm">{active.subtitle}</p>
-          </div>
-          <div className="font-mono-num shrink-0 text-left sm:text-right">
-            <div className="text-lg font-semibold text-ink">{activePct}%</div>
-            <div className="text-[11px] text-mute">
-              {cp.done.length} / {activeTotal} items
-            </div>
-          </div>
-        </div>
-
-        <div className="h-1.5 w-full bg-hair/[0.06]">
-          <div
-            className={`h-full transition-[width] duration-300 ease-out ${
-              cp.current ? "bg-gradient-to-r from-sig-or to-sig-am" : "bg-sig-ok"
-            }`}
-            style={{ width: `${activePct}%` }}
-          />
-        </div>
-
-        <div
-          className={`grid gap-5 p-4 sm:p-6 ${
-            cp.next.length > 0 ? "lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)]" : ""
-          }`}
-        >
-          {/* Shipped */}
-          <div className="space-y-2.5">
-            <div className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] text-sig-ok-ink">
-              Shipped ({cp.done.length})
-            </div>
-            <ul className="space-y-2">
-              {cp.done.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-start gap-2.5 rounded-lg border border-hair/[0.07] bg-canvas px-3.5 py-2.5 text-xs leading-relaxed text-ink sm:text-[13px]"
-                >
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sig-ok" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-            {cp.next.length === 0 && cp.note && (
-              <p className="rounded-lg border border-hair/[0.07] bg-inset/60 px-3 py-2 text-xs text-mute">
-                {cp.note}
-              </p>
-            )}
-          </div>
-
-          {/* Next / Carry-over */}
-          {cp.next.length > 0 && (
-            <div className="space-y-2.5">
-              <div className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] text-sig-am-ink">
-                Next / Carry-over ({cp.next.length})
-              </div>
-              <ul className="space-y-2">
-                {cp.next.map((n) => {
-                  const badgeCls =
-                    n.status === "done_in_next"
-                      ? "bg-sig-ok/15 text-sig-ok-ink"
-                      : n.status === "carried"
-                      ? "bg-sig-ind/15 text-sig-ind-soft"
-                      : "bg-sig-am/15 text-sig-am-ink";
-                  return (
-                    <li
-                      key={n.text}
-                      className="flex flex-col gap-2 rounded-lg border border-hair/[0.07] bg-canvas px-3.5 py-2.5 text-xs leading-relaxed text-ink-2 sm:text-[13px]"
-                    >
-                      <span>{n.text}</span>
-                      {n.badge && (
-                        <span className={`font-mono-num w-fit rounded px-2 py-0.5 text-[11px] font-semibold ${badgeCls}`}>
-                          {n.badge}
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-              {cp.note && (
-                <p className="rounded-lg border border-hair/[0.07] bg-inset/60 px-3 py-2 text-xs text-mute">
-                  {cp.note}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Bottom Prev / Next bar */}
-        <div className="flex items-center justify-between gap-3 border-t border-hair/[0.08] bg-chrome px-4 py-3 sm:px-6">
-          <button
-            type="button"
-            disabled={selectedIdx === 0}
-            onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
-            className="studio-btn studio-btn-ghost h-9 px-3.5 text-xs disabled:opacity-40"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Prev</span>
-          </button>
-          <span className="font-mono-num text-[11px] text-mute">
-            {selectedIdx + 1} / {CHECKPOINTS.length}
-          </span>
-          <button
-            type="button"
-            disabled={selectedIdx === CHECKPOINTS.length - 1}
-            onClick={() => setSelectedIdx((i) => Math.min(CHECKPOINTS.length - 1, i + 1))}
-            className="studio-btn studio-btn-primary h-9 px-3.5 text-xs disabled:opacity-40"
-          >
-            <span>Next</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </section>
     </div>
   );
 }

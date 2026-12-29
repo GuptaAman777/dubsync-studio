@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Bug, Check, Copy, FileDown, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { BugTicket, HostedQuotaInfo, Segment, TelemetrySummary } from "../types";
+import { useDialogFocusTrap } from "./Modal";
 import { PixelSelect } from "./PixelSelect";
 
 interface BetaXRayDrawerProps {
@@ -34,7 +35,6 @@ export function BetaXRayDrawer({
   const copyTimerRef = useRef<number | null>(null);
   const exportedTimerRef = useRef<number | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
-  const prevFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -61,23 +61,7 @@ export function BetaXRayDrawer({
     }
   };
 
-  useEffect(() => {
-    if (!open) return;
-    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusTimer = window.setTimeout(() => {
-      const btn = drawerRef.current?.querySelector<HTMLElement>("button:not([disabled])");
-      btn?.focus();
-    }, 10);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      window.clearTimeout(focusTimer);
-      document.removeEventListener("keydown", onKey);
-      prevFocusRef.current?.focus();
-    };
-  }, [open, onClose]);
+  useDialogFocusTrap(open, drawerRef, onClose);
 
   if (!open) return null;
 
@@ -122,7 +106,7 @@ export function BetaXRayDrawer({
       role="dialog"
       aria-modal="true"
       aria-label={t("xray.title", { model: activeTtsModel })}
-      className="drawer-slide-in flex h-[100dvh] w-full max-w-md flex-col border-s border-hair/[0.10] bg-canvas shadow-2xl shadow-black/75"
+      className="drawer-slide-in flex h-[100dvh] w-full max-w-md flex-col border-s border-hair/[0.10] bg-canvas shadow-[var(--shadow-modal)]"
     >
       <div className="flex items-center justify-between gap-3 border-b border-hair/[0.08] bg-chrome px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="min-w-0">

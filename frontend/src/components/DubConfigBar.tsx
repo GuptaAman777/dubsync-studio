@@ -38,6 +38,7 @@ interface DubConfigBarProps {
   showRedubAction?: boolean;
   hasConfigChanged?: boolean;
   isProcessing?: boolean;
+  isLiveMode?: boolean;
   progressPct?: number;
   onRedubVideo?: () => void;
 }
@@ -119,6 +120,7 @@ export function DubConfigBar({
   showRedubAction = false,
   hasConfigChanged = false,
   isProcessing = false,
+  isLiveMode = false,
   progressPct = 0,
   onRedubVideo,
 }: DubConfigBarProps) {
@@ -528,9 +530,9 @@ export function DubConfigBar({
         </div>
         )}
 
-        {/* 3.5 Speakers Selector + Re-Dub Action (paired cleanly in the 2×2 grid) */}
+        {/* 3.5 Speakers Selector + Re-Dub Action (wraps cleanly on tablet widths like 768px) */}
         {(onNumSpeakersChange || (showRedubAction && onRedubVideo)) && (
-          <div className="flex flex-wrap items-end gap-3 sm:flex-nowrap">
+          <div className="flex flex-wrap items-end gap-3 xl:flex-nowrap">
             {onNumSpeakersChange && (
               <div className={`flex min-w-0 flex-col gap-1.5 ${showRedubAction && onRedubVideo ? "shrink-0" : "flex-1"} ${isProcessing ? "opacity-65" : ""}`}>
                 <div className="flex h-6 items-center">
@@ -605,6 +607,9 @@ export function DubConfigBar({
                     <>
                       <RefreshCw className="h-3.5 w-3.5" />
                       <span>{hasConfigChanged ? t("config.redubVideo") : t("config.redub")}</span>
+                      <span className="font-mono-num rounded border border-current/25 px-1.5 py-0.5 text-[11px] leading-none">
+                        {isLiveMode ? "LIVE" : "0 cr"}
+                      </span>
                     </>
                   )}
                 </span>
@@ -652,8 +657,7 @@ export function DubConfigBar({
             {stemBusy && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 start-0 bg-sig-or/[0.16] transition-[width] duration-200"
-                style={{ width: `${clampedPct}%` }}
+                className="pointer-events-none absolute inset-0 bg-sig-or/[0.10] transition-opacity duration-200"
               />
             )}
 
@@ -701,7 +705,7 @@ export function DubConfigBar({
                         ? "View local stem separation setup (requirements-ml.txt) in Settings"
                         : "Switch stem separation GPU / CPU compute in Settings"
                     }
-                    className="font-mono-num inline-flex min-h-[24px] items-center gap-1 rounded-md border border-mute/35 bg-inset px-2 py-0.5 text-[11px] font-semibold uppercase text-ink transition hover:border-sig-ind/60 hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-50"
+                    className="font-mono-num inline-flex min-h-[32px] items-center gap-1 rounded-md border border-mute/35 bg-inset px-2 py-0.5 text-[11px] font-semibold uppercase text-ink transition hover:border-sig-ind/60 hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[24px]"
                   >
                     <Cpu className="h-3 w-3 text-mute" />
                     <span>{activeStemDevice}</span>
@@ -719,7 +723,7 @@ export function DubConfigBar({
                   ) : stemBusy ? (
                     clampedPct >= 100
                       ? "Background stems mixed into audio track"
-                      : `Separating & mixing background stems (${activeStemDevice.toUpperCase()}) — ${clampedPct}%`
+                      : `Separating & mixing background stems (${activeStemDevice.toUpperCase()}) — this runs locally at 0 credits...`
                   ) : effectivePreserveStems ? (
                     "Keeps music & sound effects separated locally (0 credits) & feeds clean vocals to speech recognition"
                   ) : (
@@ -754,9 +758,16 @@ export function DubConfigBar({
                 <span
                   role="status"
                   aria-live="polite"
-                  className="font-mono-num rounded-md bg-sig-or/20 px-2.5 py-1 text-xs font-semibold text-sig-am-ink"
+                  className="font-mono-num inline-flex items-center gap-1.5 rounded-md bg-sig-or/20 px-2.5 py-1 text-xs font-semibold text-sig-am-ink"
                 >
-                  {clampedPct}%
+                  {clampedPct >= 100 ? (
+                    "Done"
+                  ) : (
+                    <>
+                      <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-sig-am-ink border-t-transparent motion-safe:animate-spin" />
+                      {stemBusyPct !== null && stemBusyPct > 0 ? `${clampedPct}%` : "Working…"}
+                    </>
+                  )}
                 </span>
               )}
 

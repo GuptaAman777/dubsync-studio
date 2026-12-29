@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 
@@ -87,6 +87,7 @@ export function PixelSelect({
   const listRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
   const focusTimer = useRef<number | null>(null);
+  const listboxId = useId();
 
   const selected = useMemo(
     () => options.find((o) => o.value === value) ?? null,
@@ -107,12 +108,19 @@ export function PixelSelect({
     );
   }, [options, query]);
 
-  const closeMenu = () => {
+  const activeOption = open ? filtered[activeIdx] : undefined;
+  const activeOptionId =
+    open && activeOption && !activeOption.disabled
+      ? `${listboxId}-opt-${activeIdx}`
+      : undefined;
+
+  const closeMenu = (restoreFocus = false) => {
     if (!open || closing) return;
     if (focusTimer.current) {
       window.clearTimeout(focusTimer.current);
       focusTimer.current = null;
     }
+    if (restoreFocus) triggerRef.current?.focus();
     setClosing(true);
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
     closeTimer.current = window.setTimeout(() => {
@@ -136,7 +144,7 @@ export function PixelSelect({
     const spaceAbove = rect.top - pad;
     const estH = menuMaxHeight;
     const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
-    const maxH = Math.max(180, Math.min(estH, openUp ? spaceAbove - 8 : spaceBelow - 8));
+    const maxH = Math.max(100, Math.min(estH, openUp ? spaceAbove - 8 : spaceBelow - 8));
     const top = openUp ? Math.max(pad, rect.top - Math.min(estH, maxH) - 6) : rect.bottom + 6;
     setMenuPos({ top, left, width: desiredW, maxH });
   };
@@ -197,7 +205,7 @@ export function PixelSelect({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        closeMenu();
+        closeMenu(true);
       }
     };
     const onViewportChange = () => computeMenuPos();
@@ -215,7 +223,7 @@ export function PixelSelect({
 
   const handleSelect = (val: string) => {
     onChange(val);
-    closeMenu();
+    closeMenu(true);
   };
 
   const findNextEnabled = (start: number, step: 1 | -1) => {
@@ -270,9 +278,10 @@ export function PixelSelect({
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open && !closing}
+        aria-controls={open ? listboxId : undefined}
         onClick={toggle}
         onKeyDown={handleKeyDown}
-        className={`group flex w-full items-center justify-between gap-2 rounded-lg border bg-inset text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 ${
+        className={`group flex w-full items-center justify-between gap-2 rounded-lg border bg-inset text-start transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 ${
           isSm ? "h-8 px-2.5 text-[11px]" : "h-9 px-3 text-xs"
         } ${
           open && !closing
@@ -328,7 +337,6 @@ export function PixelSelect({
         createPortal(
           <div
             ref={menuRef}
-            role="listbox"
             style={{
               position: "fixed",
               top: `${menuPos.top}px`,
@@ -337,15 +345,21 @@ export function PixelSelect({
               maxHeight: `${menuPos.maxH}px`,
               zIndex: 9999,
             }}
-            className={`flex flex-col overflow-hidden rounded-xl border border-hair/[0.11] bg-panel shadow-[0_18px_40px_-10px_rgba(4,5,16,0.85)] ${
+            className={`flex flex-col overflow-hidden rounded-xl border border-hair/[0.11] bg-panel shadow-[var(--shadow-menu)] ${
               closing ? "pixel-drop-out" : "pixel-drop-in"
             }`}
           >
           {searchable && (
-            <div className="flex items-center gap-2 border-b border-hair/[0.09] bg-canvas px-2.5 py-2 transition-colors focus-within:border-sig-ind/60">
+            <div className="flex items-center gap-2 border-b border-hair/[0.09] bg-canvas px-2.5 py-2 transition-colors focus-within:ring-2 focus-within:ring-inset focus-within:ring-sig-ind">
               <Search className="h-3.5 w-3.5 shrink-0 text-mute" />
               <input
                 ref={searchRef}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={open && !closing}
+                aria-controls={listboxId}
+                aria-activedescendant={activeOptionId}
+                aria-label={searchPlaceholder}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -370,7 +384,7 @@ export function PixelSelect({
             </div>
           )}
 
-          <div ref={listRef} className="min-h-0 flex-1 touch-pan-y overflow-y-auto p-1.5 [-webkit-overflow-scrolling:touch]">
+          <div id={listboxId} ref={listRef} role="listbox" aria-label={ariaLabel} className="min-h-0 flex-1 touch-pan-y overflow-y-auto p-1.5 [-webkit-overflow-scrolling:touch]">
             {filtered.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-mute">
                 No matches found
@@ -393,6 +407,7 @@ export function PixelSelect({
                       </div>
                     )}
                     <button
+                      id={`${listboxId}-opt-${idx}`}
                       type="button"
                       role="option"
                       data-opt-idx={idx}
@@ -406,7 +421,7 @@ export function PixelSelect({
                       onClick={() => {
                         if (!opt.disabled) handleSelect(opt.value);
                       }}
-                      className={`relative flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2.5 text-left transition-[color,background-color,border-color] duration-150 sm:py-2 ${
+                      className={`relative flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2.5 text-start transition-[color,background-color,border-color] duration-150 sm:py-2 ${
                         opt.disabled
                           ? "cursor-not-allowed border-transparent opacity-55 text-mute"
                           : isSelected
@@ -451,7 +466,7 @@ export function PixelSelect({
                       </div>
 
                       {isSelected && (
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-hair/[0.10] bg-sig-or text-[#131313]">
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-hair/[0.10] bg-sig-or text-sig-on-or">
                           <Check className="h-3 w-3 stroke-[3]" />
                         </span>
                       )}

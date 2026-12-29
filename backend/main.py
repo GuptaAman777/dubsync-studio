@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
 import mimetypes
@@ -157,6 +158,8 @@ async def _recover_stranded_jobs(db_path: Path) -> None:
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.ensure_dirs()
+    if settings.hsa_override_gfx_version.strip():
+        os.environ.setdefault("HSA_OVERRIDE_GFX_VERSION", settings.hsa_override_gfx_version.strip())
     if settings.stem_gpu_lib_dir:
         set_gpu_lib_dir(settings.stem_gpu_lib_dir)
     if settings.stem_model_dir:
@@ -1232,6 +1235,32 @@ async def start_auto_dub(
         ),
     )
     return {"project_id": project_id, "status": "processing"}
+
+
+@app.post("/api/projects/{project_id}/dub/cancel")
+async def cancel_auto_dub(project_id: str, request: Request) -> Dict[str, Any]:
+    """Cancel an in-flight auto-dub task and restore the project to a safe non-processing state."""
+    owner_id = _owner_id(request)
+    proj = await _serialize_project(project_id, owner_id)
+    task = _ACTIVE_DUB_TASKS.pop(project_id, None)
+    if task is not None and not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
+        except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+            pass
+    restore_status = "completed" if proj.get("exported_mp4_url") else "uploaded"
+    async with open_db(get_settings().db_path) as db:
+        await db.execute(
+            """
+            UPDATE projects
+            SET status=?, progress_step='Cancelled', progress_pct=?, error_message=NULL
+            WHERE id=? AND status='processing'
+            """,
+            (restore_status, 100 if restore_status == "completed" else 0, project_id),
+        )
+        await db.commit()
+    return await _serialize_project(project_id, owner_id)
 
 
 @app.post("/api/projects/{project_id}/dub-sync")
@@ -2437,8 +2466,18 @@ _FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if _FRONTEND_DIST.is_dir():
     _assets_dir = _FRONTEND_DIST / "assets"
     if _assets_dir.is_dir():
+        _COMPRESSIBLE_EXTS = {".js", ".mjs", ".css", ".svg", ".json", ".txt", ".map"}
+        _MIME_MAP = {
+            ".js": "application/javascript; charset=utf-8",
+            ".mjs": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".json": "application/json",
+            ".txt": "text/plain; charset=utf-8",
+        }
+
         @app.get("/assets/{asset_path:path}", include_in_schema=False)
-        async def serve_assets(asset_path: str) -> FileResponse:
+        async def serve_assets(asset_path: str, request: Request) -> Response:
             candidate = (_assets_dir / asset_path).resolve()
             if (
                 not asset_path
@@ -2446,9 +2485,27 @@ if _FRONTEND_DIST.is_dir():
                 or not candidate.is_relative_to(_assets_dir.resolve())
             ):
                 raise HTTPException(status_code=404, detail="Asset not found.")
+            accept_enc = (request.headers.get("accept-encoding") or "").lower()
+            ext = candidate.suffix.lower()
+            if ext in _COMPRESSIBLE_EXTS and "gzip" in accept_enc and candidate.stat().st_size >= 1024:
+                raw = candidate.read_bytes()
+                compressed = gzip.compress(raw, compresslevel=6)
+                media_type = _MIME_MAP.get(ext, "application/octet-stream")
+                return Response(
+                    content=compressed,
+                    media_type=media_type,
+                    headers={
+                        "Content-Encoding": "gzip",
+                        "Vary": "Accept-Encoding",
+                        "Cache-Control": "public, max-age=31536000, immutable",
+                    },
+                )
             return FileResponse(
                 candidate,
-                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+                headers={
+                    "Vary": "Accept-Encoding",
+                    "Cache-Control": "public, max-age=31536000, immutable",
+                },
             )
 
     @app.get("/{full_path:path}", include_in_schema=False)

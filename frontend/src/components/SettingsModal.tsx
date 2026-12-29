@@ -31,6 +31,8 @@ import { Modal } from "./Modal";
 interface SettingsModalProps {
   tabLayout: TabLayout;
   onTabLayoutChange: (layout: TabLayout) => void;
+  labMode?: boolean;
+  onLabModeChange?: (next: boolean) => void;
   onExportFeedback?: () => void;
   exportingFeedback?: boolean;
   feedbackExported?: boolean;
@@ -49,6 +51,8 @@ function fmtBytes(bytes: number): string {
 export function SettingsModal({
   tabLayout,
   onTabLayoutChange,
+  labMode = false,
+  onLabModeChange,
   onExportFeedback,
   exportingFeedback = false,
   feedbackExported = false,
@@ -398,7 +402,7 @@ export function SettingsModal({
         className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[8px]"
       >
         {/* Header */}
-        <div className="flex items-center border-b border-hair/[0.08] bg-chrome px-6 py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-hair/[0.08] bg-chrome px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sig-ind/15 text-sig-ind-ink">
               <PixelIcon kind="sliders" className="h-4 w-4" />
@@ -407,6 +411,14 @@ export function SettingsModal({
               {t("settings.title")}
             </h3>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hair/[0.09] bg-inset text-mute transition hover:border-hair/[0.18] hover:text-ink"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
         {/* Body */}
@@ -419,7 +431,7 @@ export function SettingsModal({
 
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-14 text-xs text-mute">
-              <Loader2 className="h-4 w-4 animate-spin text-sig-or-ink" />
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin text-sig-or-ink" />
               {t("settings.loading")}
             </div>
           ) : !settings ? (
@@ -450,16 +462,16 @@ export function SettingsModal({
                       }`}
                     >
                       {exportingFeedback ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-sig-am-ink" />
+                        <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin text-sig-am-ink" />
                       ) : feedbackExported ? (
                         <Check className="h-3.5 w-3.5 text-sig-ok-ink" />
                       ) : (
                         <FileDown className="h-3.5 w-3.5 text-sig-am-ink" />
                       )}
-                      <span>{feedbackExported ? t("top.exported") : t("top.export")}</span>
+                      <span>{feedbackExported ? t("top.exported") : "Feedback .md"}</span>
                     </button>
                   )}
-                  {onToggleXRay && (
+                  {onToggleXRay && (labMode || xrayOpen) && (
                     <button
                       type="button"
                       onClick={() => {
@@ -505,6 +517,7 @@ export function SettingsModal({
                   <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
                     <input
                       type={showKey ? "text" : "password"}
+                      aria-label="Sarvam API key"
                       value={apiKeyInput}
                       onChange={(e) => {
                         setApiKeyInput(e.target.value);
@@ -558,7 +571,7 @@ export function SettingsModal({
                             await handleClearKey();
                           }}
                           disabled={saving}
-                          className="rounded-lg border border-sig-no bg-sig-no/10 px-2.5 py-1.5 text-[11px] font-semibold text-sig-no-ink transition hover:bg-sig-no hover:text-[#131313]"
+                          className="rounded-lg border border-sig-no bg-sig-no/10 px-2.5 py-1.5 text-[11px] font-semibold text-sig-no-ink transition hover:bg-sig-no hover:text-sig-on-no"
                         >
                           {t("common.confirm")}
                         </button>
@@ -628,7 +641,7 @@ export function SettingsModal({
                     role="switch"
                     aria-checked={dryRun}
                     onClick={() => setDryRun((v) => !v)}
-                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition ${
+                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-start transition ${
                       dryRun
                         ? "border-hair/[0.12] bg-inset"
                         : "border-sig-or/80 bg-sig-or/[0.08]"
@@ -700,7 +713,7 @@ export function SettingsModal({
                           disabled={unlockingCap}
                           className="studio-btn studio-btn-secondary px-2.5 py-1 text-[11px] disabled:opacity-40"
                         >
-                          {unlockingCap ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+                          {unlockingCap ? <Loader2 className="h-3 w-3 motion-safe:animate-spin" /> : <Lock className="h-3 w-3" />}
                           Lock
                         </button>
                       </div>
@@ -714,6 +727,7 @@ export function SettingsModal({
                           <div className="relative flex-1">
                             <input
                               type={showCapPassword ? "text" : "password"}
+                              aria-label="Admin password to unlock custom call limit"
                               value={capPassword}
                               onChange={(e) => {
                                 setCapPassword(e.target.value);
@@ -745,7 +759,7 @@ export function SettingsModal({
                             disabled={unlockingCap || !capPassword.trim()}
                             className="studio-btn studio-btn-secondary shrink-0 px-3 py-1.5 text-xs disabled:opacity-40"
                           >
-                            {unlockingCap ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unlock className="h-3.5 w-3.5" />}
+                            {unlockingCap ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <Unlock className="h-3.5 w-3.5" />}
                             Unlock
                           </button>
                         </div>
@@ -788,7 +802,7 @@ export function SettingsModal({
                             ? "At least one voice model must stay enabled"
                             : `Toggle ${m.id} voices in Voice Cast`
                         }
-                        className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition ${
+                        className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-start transition ${
                           checked
                             ? "border-sig-ind/65 bg-sig-ind/[0.11] text-ink"
                             : "border-hair/[0.08] bg-inset/70 text-mute hover:border-hair/[0.15]"
@@ -797,7 +811,7 @@ export function SettingsModal({
                         <span
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                             checked
-                              ? "border-sig-ind-deep bg-sig-ind-deep text-[#fbfbfd]"
+                              ? "border-sig-ind-deep bg-sig-ind-deep text-sig-on-ind-deep"
                               : "border-mute/50 bg-canvas"
                           }`}
                         >
@@ -907,7 +921,7 @@ export function SettingsModal({
                         ? "CPU mode · saves immediately"
                         : settings.available_gpu_provider
                         ? "GPU ready · saves immediately"
-                        : "No GPU detected · runs on CPU"}
+                        : "Prefer GPU (no GPU detected — CPU active)"}
                     </div>
                   </div>
                   <div
@@ -932,7 +946,11 @@ export function SettingsModal({
                         >
                           <span
                             className={`h-1.5 w-1.5 shrink-0 rounded-full transition-opacity duration-200 ${
-                              dev === "gpu" ? "bg-sig-ok" : "bg-sig-ind"
+                              dev === "gpu"
+                                ? settings.available_gpu_provider
+                                  ? "bg-sig-ok"
+                                  : "bg-sig-am"
+                                : "bg-sig-ind"
                             } ${active ? "opacity-100" : "opacity-30"}`}
                           />
                           <span className="font-mono-num">{dev}</span>
@@ -941,6 +959,35 @@ export function SettingsModal({
                     })}
                   </div>
                 </div>
+
+                {onLabModeChange && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-ink">
+                        Lab / QA Mode
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-mute">
+                        Show Beta X-Ray telemetry, PRISM scores &amp; draft models
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={labMode}
+                      aria-label="Toggle Lab / QA Mode"
+                      onClick={() => onLabModeChange(!labMode)}
+                      className="inline-flex min-h-[28px] shrink-0 cursor-pointer items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
+                    >
+                      <span
+                        aria-hidden="true"
+                        data-on={labMode ? "true" : "false"}
+                        className="studio-switch"
+                      >
+                        <span className="studio-switch-thumb" />
+                      </span>
+                    </button>
+                  </div>
+                )}
               </section>
 
               {/* 4. Advanced (all technical knobs, model overrides, limits, paths & storage) */}
@@ -949,7 +996,7 @@ export function SettingsModal({
                   type="button"
                   onClick={() => setShowAdvanced((v) => !v)}
                   aria-expanded={showAdvanced}
-                  className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition hover:bg-inset/60"
+                  className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-3 text-start transition hover:bg-inset/60"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-ink">
@@ -1086,7 +1133,7 @@ export function SettingsModal({
                           role="switch"
                           aria-checked={enableStreaming}
                           onClick={() => setEnableStreaming((v) => !v)}
-                          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg bg-inset/70 px-3 py-2.5 text-left text-xs transition hover:bg-inset"
+                          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg bg-inset/70 px-3 py-2.5 text-start text-xs transition hover:bg-inset"
                         >
                           <div className="min-w-0">
                             <div className="font-medium text-ink">
@@ -1234,7 +1281,7 @@ export function SettingsModal({
                           </div>
 
                           {settings.stem_separator_available === false && (
-                            <p className="rounded-lg bg-sig-am/10 px-3 py-2 text-[11px] text-sig-am-soft">
+                            <p className="rounded-lg bg-sig-am/10 px-3 py-2 text-xs text-sig-am-soft">
                               <code className="font-mono-num">audio-separator</code> /{" "}
                               <code className="font-mono-num">onnxruntime</code> not installed yet — falls back to Mid/Side STFT bed.
                             </p>
@@ -1260,6 +1307,7 @@ export function SettingsModal({
                               <div className="flex items-center gap-2">
                                 <input
                                   type="text"
+                                  aria-label="Stem model cache folder"
                                   value={stemModelDir}
                                   onChange={(e) => setStemModelDir(e.target.value)}
                                   placeholder={settings.stem_default_model_dir || "Default model cache folder"}
@@ -1312,6 +1360,7 @@ export function SettingsModal({
                               <div className="flex items-center gap-2">
                                 <input
                                   type="text"
+                                  aria-label="GPU runtime library folder"
                                   value={stemGpuLibDir}
                                   onChange={(e) => setStemGpuLibDir(e.target.value)}
                                   placeholder={settings.stem_gpu_lib_placeholder || "Optional path to GPU runtime libs"}
@@ -1396,13 +1445,13 @@ export function SettingsModal({
                                 </div>
 
                                 {browseErr && (
-                                  <p className="mb-2 text-[11px] text-sig-no-ink">{browseErr}</p>
+                                  <p className="mb-2 text-xs text-sig-no-ink">{browseErr}</p>
                                 )}
 
                                 <div className="max-h-40 space-y-0.5 overflow-y-auto py-0.5">
                                   {browseLoading ? (
                                     <div className="flex items-center justify-center gap-1.5 py-4 text-[11px] text-mute">
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
                                       Reading folder…
                                     </div>
                                   ) : browseData && browseData.directories.length > 0 ? (
@@ -1411,7 +1460,7 @@ export function SettingsModal({
                                         key={d.path}
                                         type="button"
                                         onClick={() => void openBrowser(browseTarget, d.path)}
-                                        className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] text-ink transition hover:bg-inset"
+                                        className="flex w-full items-center gap-2 rounded px-2 py-1 text-start text-[11px] text-ink transition hover:bg-inset"
                                       >
                                         <Folder className="h-3.5 w-3.5 shrink-0 text-mute" />
                                         <span className="truncate">{d.name}</span>
@@ -1486,7 +1535,7 @@ export function SettingsModal({
                             </div>
                           </>
                         )}
-                        <p className="text-[11px] leading-relaxed text-mute">
+                        <p className="text-xs leading-relaxed text-mute">
                           {settings.public_demo_mode ? (
                             <>
                               Security: Isolated per session via signed <code className="font-mono-num text-ink-2">HttpOnly</code> cookie; optional BYOK keys encrypted at rest with <code className="font-mono-num text-ink-2">Fernet (AES + HMAC)</code> and wiped on session close.
@@ -1521,7 +1570,7 @@ export function SettingsModal({
             className="studio-btn studio-btn-primary h-10 w-full text-[13px] font-semibold disabled:opacity-50"
           >
             {saving ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
             ) : savedOk ? (
               <Check className="h-4 w-4" />
             ) : null}

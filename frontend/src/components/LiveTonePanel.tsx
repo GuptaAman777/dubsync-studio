@@ -565,9 +565,33 @@ export function LiveTonePanel({
           </div>
 
           {preserveStems ? (
-            <p className="border-t border-hair/10 pt-2.5 text-xs text-mute">
-              AI Stems active — background level and auto-ducking are controlled by Preserve Original Background in the top config bar.
-            </p>
+            <div className="space-y-2 border-t border-hair/10 pt-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-ink-2">AI Stem background level</span>
+                <span className="font-mono-num text-[11px] font-semibold text-sig-ok-ink">
+                  {Math.round(duckVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="AI Stem background level"
+                aria-valuetext={`${Math.round(duckVolume * 100)}%`}
+                min={0}
+                max={MAX_DUCK_VOLUME}
+                step={0.01}
+                value={duckVolume}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setDuckVolume(val);
+                  lastAdvancedRef.current = { ...lastAdvancedRef.current, duckVolume: val };
+                  scheduleCommit({ advancedFilters: true, preserveStems: true, eqMatch, duckVolume: val, vocalSuppress, dynamicDuck: true });
+                }}
+                className="studio-range w-full"
+              />
+              <p className="text-xs text-mute">
+                Synced with Preserve Original Background. Auto-dips under dubbed speech.
+              </p>
+            </div>
           ) : (
             <div className="grid gap-2.5 border-t border-hair/10 pt-2.5 sm:grid-cols-2">
               <div className="space-y-1 sm:col-span-2">

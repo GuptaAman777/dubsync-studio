@@ -16,6 +16,9 @@ export interface PipelineMapProps {
   exiting?: boolean;
   preserveBackgroundStems?: boolean;
   stemDevice?: "gpu" | "cpu";
+  onCancelDub?: () => void;
+  cancellingDub?: boolean;
+  onSkipToStudio?: () => void;
 }
 
 type NodeStatus = "pending" | "active" | "done" | "skipped";
@@ -157,7 +160,7 @@ function EdgeLabel({
         textAnchor="middle"
         dominantBaseline="central"
         fill={textFill}
-        fontSize="8.8"
+        fontSize="10"
         fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
       >
         {text}
@@ -187,9 +190,24 @@ export function PipelineMap({
   exiting = false,
   preserveBackgroundStems,
   stemDevice,
+  onCancelDub,
+  cancellingDub = false,
+  onSkipToStudio,
 }: PipelineMapProps) {
   const isCompleted = allDone || (overrideStageKey === null && project?.status === "completed");
   const isProcessing = !isCompleted && (overrideStageKey !== null || project?.status === "processing");
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setPrefersReducedMotion(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const [elapsedSec, setElapsedSec] = useState(0);
   const startTimeRef = useRef<number>(Date.now());
 
@@ -198,13 +216,18 @@ export function PipelineMap({
       setElapsedSec(0);
       return;
     }
-    startTimeRef.current = Date.now();
-    setElapsedSec(0);
+    const createdMs = project?.created_at ? Date.parse(project.created_at) : NaN;
+    const fallbackStart =
+      Number.isFinite(createdMs) && createdMs > 0 && Date.now() - createdMs < 3600_000
+        ? createdMs
+        : Date.now();
+    startTimeRef.current = fallbackStart;
+    setElapsedSec(Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000)));
     const id = window.setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - startTimeRef.current) / 1000));
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000)));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isProcessing, project?.id]);
+  }, [isProcessing, project?.id, project?.created_at]);
 
   const elapsedLabel = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, "0")}`;
   const pct = isCompleted
@@ -635,6 +658,25 @@ export function PipelineMap({
           >
             {Math.round(pct)}%
           </span>
+          {isCompleted && onSkipToStudio && (
+            <button
+              type="button"
+              onClick={onSkipToStudio}
+              className="studio-btn studio-btn-primary h-7 px-3 text-xs"
+            >
+              Open studio
+            </button>
+          )}
+          {isProcessing && onCancelDub && (
+            <button
+              type="button"
+              disabled={cancellingDub}
+              onClick={onCancelDub}
+              className="studio-btn studio-btn-ghost h-7 border-sig-no/45 px-3 text-xs text-sig-no-ink hover:bg-sig-no/10 disabled:opacity-50"
+            >
+              {cancellingDub ? "Cancelling…" : "Cancel Dub"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -642,12 +684,12 @@ export function PipelineMap({
       <div className="px-4 pb-3 sm:px-5">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-hair/[0.08]">
           <div
-            className={`h-full rounded-full transition-[width] duration-300 ease-out ${
+            className={`h-full origin-left rounded-full transition-transform duration-300 ease-out rtl:origin-right ${
               isCompleted
                 ? "bg-sig-ok"
                 : "bg-gradient-to-r from-sig-or to-sig-am"
             }`}
-            style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+            style={{ transform: `scaleX(${Math.min(1, Math.max(0, pct / 100))})` }}
           />
         </div>
       </div>
@@ -656,7 +698,7 @@ export function PipelineMap({
       <div className="hidden overflow-x-auto border-t border-hair/[0.08] bg-canvas px-3 py-3 md:block">
         <svg
           viewBox="0 0 886 312"
-          className="block h-auto w-full min-w-[680px] select-none"
+          className="block h-auto w-full min-w-[820px] select-none"
           role="img"
           aria-label="Live DubSync Studio pipeline architecture map"
         >
@@ -709,13 +751,13 @@ export function PipelineMap({
           <rect x="0" y="0" width="884" height="310" fill="url(#pipeGridDots)" rx="6" />
 
           {/* Clean Figtree lane captions */}
-          <text x="204" y="16" fill="var(--pipe-label)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
+          <text x="204" y="16" fill="var(--pipe-label)" fontSize="11" fontWeight="600" letterSpacing="0.9" fontFamily="Figtree, system-ui, sans-serif">
             TEXT &amp; SCRIPT
           </text>
-          <text x="204" y="126" fill="var(--pipe-label)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
+          <text x="204" y="126" fill="var(--pipe-label)" fontSize="11" fontWeight="600" letterSpacing="0.9" fontFamily="Figtree, system-ui, sans-serif">
             ACOUSTIC &amp; EMOTION
           </text>
-          <text x={stemPreservationOn ? 556 : 344} y="232" fill="var(--pipe-label)" fontSize="9.5" fontWeight="600" letterSpacing="1.1" fontFamily="Figtree, system-ui, sans-serif">
+          <text x={stemPreservationOn ? 556 : 344} y="232" fill="var(--pipe-label)" fontSize="11" fontWeight="600" letterSpacing="0.9" fontFamily="Figtree, system-ui, sans-serif">
             {stemPreservationOn ? "MASTERING & MUX" : "AUDIO BED & MASTERING"}
           </text>
 
@@ -755,7 +797,7 @@ export function PipelineMap({
                   markerEnd={markerId}
                   className={e.status === "active" ? "pipe-edge-flow" : undefined}
                 />
-                {showPacket && (
+                {showPacket && !prefersReducedMotion && (
                   <g filter="url(#pipeGlow)">
                     <circle r={e.status === "active" ? 3.8 : 2.4} fill={packetColor}>
                       <animateMotion dur={`${packetDur}s`} repeatCount="indefinite" path={e.d} />
@@ -809,7 +851,7 @@ export function PipelineMap({
                 (n.id === "tts" && curStage === "Dubbing"));
 
             return (
-              <g key={n.id} opacity={isSkip ? 0.62 : 1}>
+              <g key={n.id} opacity={isSkip ? 0.62 : 1} role="img" aria-label={n.tooltip}>
                 <title>{n.tooltip}</title>
                 {isAct && (
                   <rect
@@ -838,18 +880,18 @@ export function PipelineMap({
                 />
                 <rect
                   x={n.x + 8}
-                  y={n.y + 7}
-                  width={n.badge === "API" ? 28 : 38}
-                  height={13}
+                  y={n.y + 6.5}
+                  width={n.badge === "API" ? 32 : 44}
+                  height={14}
                   rx="4"
                   fill={badgeBg}
                 />
                 <text
-                  x={n.x + 8 + (n.badge === "API" ? 14 : 19)}
+                  x={n.x + 8 + (n.badge === "API" ? 16 : 22)}
                   y={n.y + 16.5}
                   textAnchor="middle"
                   fill={badgeFg}
-                  fontSize="7.8"
+                  fontSize="10"
                   fontWeight="600"
                   fontFamily="JetBrains Mono, ui-monospace, monospace"
                 >
@@ -876,21 +918,21 @@ export function PipelineMap({
                 ) : showNodePct && subProgress ? (
                   <g>
                     <rect
-                      x={n.x + n.w - 38}
+                      x={n.x + n.w - 42}
                       y={n.y + 6.5}
-                      width="30"
-                      height="13.5"
+                      width="34"
+                      height="14"
                       rx="4"
                       fill="rgba(233,108,47,0.16)"
                       stroke="rgba(var(--am-rgb) / 0.5)"
                       strokeWidth="0.9"
                     />
                     <text
-                      x={n.x + n.w - 23}
-                      y={n.y + 15.8}
+                      x={n.x + n.w - 25}
+                      y={n.y + 16.5}
                       textAnchor="middle"
                       fill="var(--am)"
-                      fontSize="8"
+                      fontSize="10"
                       fontWeight="600"
                       fontFamily="JetBrains Mono, ui-monospace, monospace"
                     >
@@ -905,7 +947,9 @@ export function PipelineMap({
                     fill="var(--am)"
                     filter="url(#pipeGlow)"
                   >
-                    <animate attributeName="r" values="2.8;4.4;2.8" dur="1s" repeatCount="indefinite" />
+                    {!prefersReducedMotion && (
+                      <animate attributeName="r" values="2.8;4.4;2.8" dur="1s" repeatCount="indefinite" />
+                    )}
                   </circle>
                 ) : (
                   <circle
@@ -935,7 +979,7 @@ export function PipelineMap({
                   y={n.y + n.h - (showNodePct ? 11.5 : 8.5)}
                   textAnchor="middle"
                   fill={isAct ? "var(--am)" : isDone ? "var(--ok)" : "var(--mute)"}
-                  fontSize="8.2"
+                  fontSize="10"
                   fontFamily="JetBrains Mono, ui-monospace, monospace"
                 >
                   {showNodePct && subProgress ? `${subProgress.done}/${subProgress.total} · ${n.sub}` : n.sub}
@@ -996,7 +1040,7 @@ export function PipelineMap({
                 <NodeStatusIconHtml state={n.status} />
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold text-ink">{n.label}</p>
-                  <p className="font-mono-num truncate text-[11px] text-mute">{n.sub}</p>
+                  <p className="font-mono-num truncate text-xs text-mute">{n.sub}</p>
                 </div>
               </div>
               <span className="font-mono-num shrink-0 rounded bg-hair/[0.06] px-1.5 py-0.5 text-[11px] font-medium uppercase text-mute">

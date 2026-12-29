@@ -10,11 +10,11 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={(e) => toggleTheme(e.currentTarget)}
-      aria-label={isLight ? "Switch to dark mode" : "Switch to light mode"}
+      aria-label="Light mode"
       aria-pressed={isLight}
       title={isLight ? "Switch to dark mode" : "Switch to light mode"}
       data-theme-state={theme}
-      className="theme-toggle-btn studio-btn studio-btn-secondary relative h-9 w-9 shrink-0 overflow-hidden p-0 active:scale-90 sm:h-8 sm:w-8"
+      className="theme-toggle-btn studio-btn studio-btn-secondary relative h-9 w-8 shrink-0 overflow-hidden p-0 active:scale-90 min-[400px]:w-9 sm:h-8 sm:w-8"
     >
       <svg
         viewBox="0 0 24 24"

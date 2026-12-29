@@ -30,6 +30,10 @@ html[data-theme="dark"] {
   --no-rgb: 255 138 128;
   --no-ink-rgb: 255 138 128;
   --no-soft-rgb: 255 208 204;
+  --on-or-rgb: 19 19 19;
+  --on-ind-rgb: 19 19 19;
+  --on-ind-deep-rgb: 251 251 253;
+  --on-no-rgb: 19 19 19;
 
   --bg: #101223;
   --surface-1: #16182d;
@@ -53,12 +57,14 @@ html[data-theme="dark"] {
   --radius-card: 12px;
   --radius-control: 8px;
   --shadow-panel: 0 8px 24px -8px rgba(4, 5, 16, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --shadow-menu: 0 18px 40px -10px rgba(4, 5, 16, 0.85);
+  --shadow-modal: 0 24px 56px -12px rgba(4, 5, 16, 0.72);
   --ease-desk: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   /* PipelineMap SVG theme vars */
   --pipe-dot: rgba(180, 183, 214, 0.13);
-  --pipe-label: rgba(142, 147, 184, 0.8);
+  --pipe-label: rgba(184, 188, 212, 0.88);
   --pipe-edge-idle: rgba(180, 183, 214, 0.2);
   --pipe-edge-idle-dim: rgba(180, 183, 214, 0.14);
   --pipe-edge-arrow: rgba(180, 183, 214, 0.35);
@@ -100,6 +106,10 @@ html[data-theme="light"] {
   --no-rgb: 214 58 54;
   --no-ink-rgb: 168 32 27;
   --no-soft-rgb: 131 22 18;
+  --on-or-rgb: 19 19 19;
+  --on-ind-rgb: 251 251 253;
+  --on-ind-deep-rgb: 251 251 253;
+  --on-no-rgb: 255 255 255;
 
   --bg: #eaedf5;
   --surface-1: #ffffff;
@@ -121,6 +131,8 @@ html[data-theme="light"] {
   --ok: #09633a;
   --no: #a8201b;
   --shadow-panel: 0 10px 26px -12px rgba(14, 17, 33, 0.16), 0 1px 3px rgba(14, 17, 33, 0.08);
+  --shadow-menu: 0 16px 36px -12px rgba(14, 17, 33, 0.22), 0 2px 6px rgba(14, 17, 33, 0.08);
+  --shadow-modal: 0 24px 56px -14px rgba(14, 17, 33, 0.28), 0 2px 8px rgba(14, 17, 33, 0.08);
 
   /* PipelineMap SVG theme vars */
   --pipe-dot: rgba(14, 17, 33, 0.15);
@@ -180,11 +192,10 @@ html[data-theme="light"] {
     scrollbar-color: var(--line) var(--bg);
   }
 
-  input:focus,
   input:focus-visible,
-  textarea:focus,
   textarea:focus-visible {
-    outline: none;
+    outline: 2px solid var(--ind2);
+    outline-offset: 1px;
   }
 
   ::-webkit-scrollbar {
@@ -305,12 +316,15 @@ html[data-theme="light"] .divide-hair\/\[0\.08\] > :not([hidden]) ~ :not([hidden
     color: var(--ink);
     border: 1px solid var(--border-default);
     border-radius: var(--radius-control);
-    outline: none;
     transition: border-color 140ms ease;
   }
   .pixel-select:hover,
   .pixel-select:focus {
     border-color: var(--ind2);
+  }
+  .pixel-select:focus-visible {
+    outline: 2px solid var(--ind2);
+    outline-offset: 2px;
   }
 }
 
@@ -452,12 +466,34 @@ html[data-theme="light"] .divide-hair\/\[0\.08\] > :not([hidden]) ~ :not([hidden
 
 @keyframes drawer-slide-in-start {
   from {
-    opacity: 0.7;
-    transform: translateX(-28px);
+    opacity: 0.4;
+    transform: translateX(-56px);
   }
   to {
     opacity: 1;
     transform: translateX(0);
+  }
+}
+
+@keyframes drawer-slide-out-start {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-56px);
+  }
+}
+
+@keyframes drawer-slide-out-end {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(56px);
   }
 }
 
@@ -466,7 +502,68 @@ html[data-theme="light"] .divide-hair\/\[0\.08\] > :not([hidden]) ~ :not([hidden
 }
 
 .drawer-slide-in-start {
-  animation: drawer-slide-in-start 220ms var(--ease-desk) forwards;
+  animation: drawer-slide-in-start 240ms var(--ease-desk) forwards;
+}
+
+[dir="rtl"] .drawer-slide-out-start {
+  animation-name: drawer-slide-out-end;
+}
+
+.drawer-slide-out-start {
+  animation: drawer-slide-out-start 160ms var(--ease-exit) forwards;
+}
+
+@keyframes tab-panel-enter {
+  from {
+    opacity: 0.68;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-panel-enter {
+  animation: tab-panel-enter 200ms var(--ease-desk) both;
+}
+
+@keyframes tab-item-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-item-enter {
+  animation: tab-item-enter 210ms var(--ease-desk) both;
+}
+
+@keyframes tab-bar-grow {
+  from {
+    transform: scaleX(0.25);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.tab-top-indicator {
+  animation: tab-bar-grow 190ms var(--ease-desk) both;
+  transform-origin: center;
+}
+
+.tab-active-rail {
+  transition: transform 220ms var(--ease-desk),
+    height 220ms var(--ease-desk),
+    background-color 180ms ease,
+    opacity 160ms ease;
 }
 
 .studio-range {
@@ -536,12 +633,10 @@ html[data-theme="light"] .divide-hair\/\[0\.08\] > :not([hidden]) ~ :not([hidden
   0% {
     opacity: 1;
     transform: translateY(0) scale(1);
-    filter: blur(0px);
   }
   100% {
     opacity: 0;
     transform: translateY(-16px) scale(0.975);
-    filter: blur(3px);
   }
 }
 
@@ -782,6 +877,14 @@ html[data-theme="light"] .studio-switch:not([data-on="true"]) .studio-switch-thu
   background-color: #ffffff;
   box-shadow: 0 1px 3px rgba(14, 17, 33, 0.28);
 }
+html[data-theme="light"] .studio-switch[data-tone="ok"][data-on="true"] {
+  background-color: #0e7c48;
+  border-color: #0b643a;
+}
+html[data-theme="light"] .studio-switch[data-tone="ok"][data-on="true"] .studio-switch-thumb {
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(14, 17, 33, 0.28);
+}
 html[data-theme="light"] .seg-switch {
   background-color: #dde1ee;
   border-color: rgba(14, 17, 33, 0.16);
@@ -853,20 +956,12 @@ html[data-theme="light"] .seg-switch-thumb {
   animation: thumb-saving-pulse 720ms ease-in-out infinite;
 }
 
-[dir="rtl"] .mode-switch-thumb[data-active="live"] {
-  transform: translateX(-100%);
-}
-
 .mode-switch-pill:active:not(:disabled) .mode-switch-thumb[data-active="dry"] {
   transform: translateX(0%) scaleX(1.06);
 }
 
 .mode-switch-pill:active:not(:disabled) .mode-switch-thumb[data-active="live"] {
   transform: translateX(100%) scaleX(1.06);
-}
-
-[dir="rtl"] .mode-switch-pill:active:not(:disabled) .mode-switch-thumb[data-active="live"] {
-  transform: translateX(-100%) scaleX(1.06);
 }
 
 .mode-switch-label {
@@ -914,9 +1009,6 @@ html[data-theme="light"] .seg-switch-thumb {
   .mode-switch-pill:active:not(:disabled) .mode-switch-thumb[data-active="live"] {
     transform: translateX(100%);
   }
-  [dir="rtl"] .mode-switch-pill:active:not(:disabled) .mode-switch-thumb[data-active="live"] {
-    transform: translateX(-100%);
-  }
   button:active:not(:disabled) .studio-switch .studio-switch-thumb {
     transform: translateX(0px);
   }
@@ -945,7 +1037,8 @@ html[data-theme="light"] .seg-switch-thumb {
   .step-anim-mic-core,
   .step-anim-film-ticks,
   .step-anim-film-bar-1,
-  .step-anim-film-bar-2 {
+  .step-anim-film-bar-2,
+  .animate-spin {
     animation: none !important;
   }
   .logo-scan-bar {
@@ -963,13 +1056,21 @@ html[data-theme="light"] .seg-switch-thumb {
   .step-scale-out,
   .drawer-slide-in,
   .drawer-slide-in-start,
+  .drawer-slide-out-start,
+  .tab-panel-enter,
+  .tab-item-enter,
+  .tab-top-indicator,
   .pipe-screen-exit,
   .pipe-studio-enter {
     animation-duration: 120ms !important;
     animation-name: step-backdrop-in !important;
   }
+  .tab-active-rail {
+    transition: background-color 140ms ease, opacity 120ms ease !important;
+  }
   .step-backdrop-out,
   .pixel-drop-out,
+  .drawer-slide-out-start,
   .pipe-screen-exit {
     animation-name: step-backdrop-out !important;
   }
@@ -1016,7 +1117,7 @@ html.theme-switching *::after {
 
 /* Celestial Sun ↔ Moon morph toggle button */
 .theme-toggle-svg {
-  transition: transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1),
+  transition: transform 360ms var(--ease-desk),
     color 260ms ease;
 }
 .theme-toggle-btn[data-theme-state="light"] .theme-toggle-svg {
@@ -1037,7 +1138,7 @@ html.theme-switching *::after {
 .theme-toggle-core {
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 360ms var(--ease-desk);
 }
 .theme-toggle-btn[data-theme-state="light"] .theme-toggle-core {
   transform: scale(0.94);
@@ -1062,7 +1163,7 @@ html.theme-switching *::after {
 
 .theme-toggle-rays {
   transform-origin: 12px 12px;
-  transition: transform 520ms cubic-bezier(0.34, 1.56, 0.64, 1),
+  transition: transform 380ms var(--ease-desk),
     opacity 260ms ease;
 }
 .theme-toggle-btn[data-theme-state="light"] .theme-toggle-rays {
@@ -1076,7 +1177,7 @@ html.theme-switching *::after {
 
 .theme-toggle-stars {
   transform-origin: 19px 6px;
-  transition: transform 460ms cubic-bezier(0.34, 1.56, 0.64, 1),
+  transition: transform 340ms var(--ease-desk),
     opacity 300ms ease;
 }
 .theme-toggle-btn[data-theme-state="light"] .theme-toggle-stars {

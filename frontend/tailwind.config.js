@@ -34,6 +34,10 @@ export default {
           no: "rgb(var(--no-rgb) / <alpha-value>)",
           "no-ink": "rgb(var(--no-ink-rgb) / <alpha-value>)",
           "no-soft": "rgb(var(--no-soft-rgb) / <alpha-value>)",
+          "on-or": "rgb(var(--on-or-rgb) / <alpha-value>)",
+          "on-ind": "rgb(var(--on-ind-rgb) / <alpha-value>)",
+          "on-ind-deep": "rgb(var(--on-ind-deep-rgb) / <alpha-value>)",
+          "on-no": "rgb(var(--on-no-rgb) / <alpha-value>)",
         },
         sarvam: {
           bg: "rgb(var(--bg-rgb) / <alpha-value>)",

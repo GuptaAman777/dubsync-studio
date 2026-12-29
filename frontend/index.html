@@ -26,6 +26,14 @@
           document.documentElement.dataset.theme = "dark";
           document.documentElement.style.colorScheme = "dark";
         }
+        try {
+          var l = window.localStorage.getItem("dubsync_ui_lang_v1");
+          if (l) {
+            document.documentElement.lang = l;
+            var rtl = l === "ur" || l === "ks" || l === "sd";
+            document.documentElement.dir = rtl ? "rtl" : "ltr";
+          }
+        } catch (e) {}
       })();
     </script>
   </head>

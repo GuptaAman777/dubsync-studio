@@ -226,7 +226,8 @@ export const api = {
       default_speaker_id: string;
       default_tts_model?: string;
     },
-    onProgress?: (progress: UploadProgress) => void
+    onProgress?: (progress: UploadProgress) => void,
+    signal?: AbortSignal
   ): Promise<Project> => {
     const fd = new FormData();
     fd.append("file", file);
@@ -319,6 +320,15 @@ export const api = {
 
       xhr.onerror = () => reject(new ApiError(0, "Network error during video upload."));
       xhr.onabort = () => reject(new ApiError(0, "Upload cancelled."));
+      const onAbort = () => xhr.abort();
+      if (signal) {
+        if (signal.aborted) {
+          reject(new ApiError(0, "Upload cancelled."));
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        xhr.onloadend = () => signal.removeEventListener("abort", onAbort);
+      }
       xhr.send(fd);
     });
   },
@@ -348,6 +358,10 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(opts),
+    }),
+  cancelDub: (projectId: string) =>
+    req<Project>(`/api/projects/${projectId}/dub/cancel`, {
+      method: "POST",
     }),
   assignSpeakers: (
     projectId: string,

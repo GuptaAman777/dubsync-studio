@@ -102,20 +102,29 @@ export function SavedVideosLibrary({
 
       <div className="studio-card overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="px-6 py-12 text-center text-sm text-mute">
-            {projects.length === 0 ? "No saved videos yet." : "No videos match your filter."}
+          <div className="space-y-3 px-6 py-12 text-center text-sm text-mute">
+            <p>{projects.length === 0 ? "No saved videos yet." : "No videos match your filter."}</p>
+            {projects.length > 0 && query.trim() && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="studio-btn studio-btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                Clear search
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[680px] border-collapse text-start text-xs">
               <thead>
                 <tr className="border-b border-hair/[0.08] bg-inset/55 text-[11px] font-semibold uppercase tracking-[0.06em] text-mute">
-                  <th className="px-4 py-2.5">Video</th>
-                  <th className="px-3 py-2.5">Date &amp; Time</th>
-                  <th className="px-3 py-2.5">Lang</th>
-                  <th className="px-3 py-2.5">Length</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
+                  <th scope="col" className="px-4 py-2.5">Video</th>
+                  <th scope="col" className="px-3 py-2.5">Date &amp; Time</th>
+                  <th scope="col" className="px-3 py-2.5">Lang</th>
+                  <th scope="col" className="px-3 py-2.5">Length</th>
+                  <th scope="col" className="px-3 py-2.5">Status</th>
+                  <th scope="col" className="px-4 py-2.5 text-end">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hair/[0.06]">
@@ -125,17 +134,17 @@ export function SavedVideosLibrary({
                     onClick={() => onOpenProject(p.id)}
                     className="group cursor-pointer bg-transparent transition-colors duration-100 hover:bg-elevated"
                   >
-                    <td className="max-w-[320px] border-l-2 border-l-transparent px-4 py-3 transition-colors group-hover:border-l-sig-or">
+                    <td className="max-w-[320px] px-4 py-3">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenProject(p.id);
                         }}
-                        className="flex w-full items-center gap-2.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
+                        className="flex w-full items-center gap-2.5 rounded text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
                       >
                         <Film className="h-3.5 w-3.5 shrink-0 text-mute transition-colors group-hover:text-sig-am-ink" />
-                        <span className="truncate text-[13px] font-semibold text-ink transition-colors group-hover:text-ink">
+                        <span dir="auto" className="truncate text-[13px] font-semibold text-ink transition-colors group-hover:text-ink">
                           {p.title}
                         </span>
                       </button>
@@ -179,14 +188,14 @@ export function SavedVideosLibrary({
                           }`}
                         />
                         {p.status === "completed"
-                          ? "Completed"
+                          ? t("status.completed")
                           : p.status === "processing"
-                          ? "Processing"
+                          ? `${t("status.processing")} ${p.progress_pct ?? 0}%`
                           : p.status === "error"
-                          ? "Error"
+                          ? t("status.error")
                           : p.status === "awaiting_voices"
-                          ? "Awaiting voices"
-                          : "Uploaded"}
+                          ? t("status.awaitingVoices")
+                          : t("status.uploaded")}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
@@ -199,8 +208,8 @@ export function SavedVideosLibrary({
                           }}
                           className="inline-flex items-center gap-1 text-[11px] font-medium text-sig-am-ink transition group-hover:text-sig-am-soft"
                         >
-                          Open
-                          <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+                          {t("common.open")}
+                          <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
                         </button>
                         <button
                           type="button"

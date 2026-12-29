@@ -11,6 +11,7 @@ interface DualVideoPlayerProps {
   project: Project;
   seekMs: number | null;
   pauseSignal: number;
+  togglePlaySignal?: number;
   onPlaybackStart: () => void;
   onSeekHandled: () => void;
   onTimeUpdateMs: (ms: number) => void;
@@ -29,6 +30,7 @@ export function DualVideoPlayer({
   project,
   seekMs,
   pauseSignal,
+  togglePlaySignal = 0,
   onPlaybackStart,
   onSeekHandled,
   onTimeUpdateMs,
@@ -343,6 +345,13 @@ export function DualVideoPlayer({
     setPlaying(false);
   }, [pauseSignal]);
 
+  // Toggle play/pause via global Space shortcut
+  useEffect(() => {
+    if (togglePlaySignal <= 0) return;
+    void togglePlay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [togglePlaySignal]);
+
   // Apply mute/volume/pan instantly for Original, Dubbed (pure dub only!), and Side-by-Side
   useEffect(() => {
     const v = videoRef.current;
@@ -626,10 +635,10 @@ export function DualVideoPlayer({
         </button>
       </div>
 
-      {/* Video Stage */}
+      {/* Video Stage — stays deep studio dark in both themes so portrait/letterbox frames feel cinematic */}
       <div
-        className={`relative flex w-full items-center justify-center bg-canvas ${
-          isFullscreen ? "min-h-0 flex-1" : "aspect-video max-h-[50vh]"
+        className={`relative flex w-full items-center justify-center bg-[#101223] ${
+          isFullscreen ? "min-h-0 flex-1" : "aspect-video max-h-[44vh]"
         }`}
         onClick={(e) => {
           if (e.detail > 1) {
@@ -752,7 +761,7 @@ export function DualVideoPlayer({
                 type="button"
                 disabled={retrying}
                 onClick={() => void retryDubAudio()}
-                className="inline-flex min-h-[26px] items-center gap-1.5 rounded-lg bg-sig-am px-2.5 py-1 text-[11px] font-semibold text-[#131313] transition hover:brightness-105 disabled:opacity-60"
+                className="inline-flex min-h-[26px] items-center gap-1.5 rounded-lg bg-sig-am px-2.5 py-1 text-[11px] font-semibold text-sig-on-or transition hover:brightness-105 disabled:opacity-60"
               >
                 {retrying && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
                 <span>Retry Audio</span>
@@ -775,7 +784,7 @@ export function DualVideoPlayer({
         {/* Live Subtitle Overlay */}
         {showSubs && subText && (
           <div className="pointer-events-none absolute inset-x-4 bottom-3.5 flex justify-center">
-            <div className="max-w-[90%] rounded-lg border border-hair/[0.10] bg-canvas/[0.92] px-4 py-2 text-center text-sm font-medium leading-relaxed text-ink shadow-lg">
+            <div dir="auto" className="max-w-[90%] rounded-lg border border-hair/[0.10] bg-canvas/[0.92] px-4 py-2 text-center text-sm font-medium leading-relaxed text-ink shadow-lg">
               {subText}
             </div>
           </div>
@@ -812,6 +821,7 @@ export function DualVideoPlayer({
           aria-valuetext={`${formatTimecodeMs(curMs, true)} of ${formatTimecodeMs(project.duration_ms, true)}`}
           min={0}
           max={safeDuration}
+          step={1000}
           value={curMs}
           onChange={(e) => {
             const ms = Number(e.target.value);
@@ -830,9 +840,13 @@ export function DualVideoPlayer({
           }}
           className="studio-range min-w-0 flex-1"
           style={{
-            background: `linear-gradient(to right, #e96c2f ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%, rgba(var(--hair-rgb) / 0.18) ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%)`,
+            background: `linear-gradient(to right, var(--or) ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%, rgba(var(--hair-rgb) / 0.18) ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%)`,
           }}
         />
+
+        <span className="font-mono-num hidden shrink-0 rounded border border-hair/[0.08] bg-inset px-1.5 py-0.5 text-[11px] text-mute xl:inline-block" title="Keyboard shortcuts">
+          Space · J/L ±5s
+        </span>
 
         <span
           aria-hidden="true"

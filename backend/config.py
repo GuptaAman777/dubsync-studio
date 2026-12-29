@@ -465,6 +465,8 @@ class Settings(BaseSettings):
     stem_model_dir: str = Field(default="", alias="STEM_MODEL_DIR")
     # Optional extra shared-library directory for ROCm / CUDA / GPU runtime libs (e.g. /opt/rocm/lib or C:\path\to\gpu\bin)
     stem_gpu_lib_dir: str = Field(default="", alias="STEM_GPU_LIB_DIR")
+    # Optional ROCm HSA GFX target override (e.g. 10.3.0 for gfx1032/RX 6600); propagated to os.environ before ROCm loads
+    hsa_override_gfx_version: str = Field(default="", alias="HSA_OVERRIDE_GFX_VERSION")
 
     @property
     def effective_stem_device(self) -> str:

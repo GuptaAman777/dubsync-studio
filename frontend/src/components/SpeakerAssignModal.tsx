@@ -213,7 +213,7 @@ export function SpeakerAssignModal({
                     </div>
 
                     {sp.sample_text && (
-                      <p className="line-clamp-2 rounded-lg bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-2">
+                      <p dir="auto" className="line-clamp-2 rounded-lg bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-2">
                         “{sp.sample_text}”
                       </p>
                     )}
@@ -285,7 +285,7 @@ export function SpeakerAssignModal({
 
       {/* Footer */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hair/[0.08] bg-chrome px-5 py-3.5">
-        <p className="text-[11px] text-mute">
+        <p className="text-xs text-mute">
           {isReassign
             ? "Transcript stays cached — only translation, LLM, TTS, and mix re-run."
             : "Mixed male/female voices are automatically split by gender for accurate verbs."}

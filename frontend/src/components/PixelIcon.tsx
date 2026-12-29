@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 interface PixelIconProps {
   kind: "wave" | "upload" | "film" | "bolt" | "mic" | "spark" | "bug" | "sliders";
   className?: string;
@@ -6,6 +8,7 @@ interface PixelIconProps {
 
 /** Crisp 12x12 pixel-art SVGs matching Sarvam Year-End Hackathon icon language. */
 export function PixelIcon({ kind, className = "h-5 w-5", animated = false }: PixelIconProps) {
+  const filmClipId = `step-film-clip-${useId().replace(/:/g, "")}`;
   switch (kind) {
     case "wave":
       if (animated) {
@@ -59,11 +62,11 @@ export function PixelIcon({ kind, className = "h-5 w-5", animated = false }: Pix
       if (animated) {
         return (
           <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-            <clipPath id="stepFilmClip">
+            <clipPath id={filmClipId}>
               <rect x="3" y="4" width="18" height="16" rx="2.2" />
             </clipPath>
             <rect x="3" y="4" width="18" height="16" rx="2.2" stroke="#131313" strokeWidth="2.2" fill="#101223" />
-            <g clipPath="url(#stepFilmClip)">
+            <g clipPath={`url(#${filmClipId})`}>
               <g className="step-anim-film-ticks" fill="#FFB053">
                 <rect x="4.8" y="2" width="2" height="2.6" rx="0.5" />
                 <rect x="4.8" y="8" width="2" height="2.6" rx="0.5" />

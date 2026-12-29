@@ -28,6 +28,7 @@ interface ContentStudioCardProps {
   project: Project;
   catalog: ConfigCatalog | null;
   pauseSignal?: number;
+  isLiveMode?: boolean;
   onStart: (opts: ContentStudioRunOptions) => Promise<void>;
   onSync?: () => Promise<void>;
   onVideoPlay?: () => void;
@@ -104,7 +105,7 @@ const VOICE_OPTIONS: PixelSelectOption[] = [
   { value: "kavya", label: "Kavya", hint: "Polished & Articulate (Female)", group: "Preset Female Voices", badges: [{ text: "PRESET", tone: "v3" }] },
 ];
 
-export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, onSync, onVideoPlay }: ContentStudioCardProps) {
+export function ContentStudioCard({ project, catalog, pauseSignal = 0, isLiveMode = false, onStart, onSync, onVideoPlay }: ContentStudioCardProps) {
   const { t } = useI18n();
   const csVideoRef = useRef<HTMLVideoElement>(null);
   const defaultSrc =
@@ -183,6 +184,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
 
   const csStatus = project.cs_status || "";
   const [csRunSeq, setCsRunSeq] = useState(0);
+  const [confirmingLive, setConfirmingLive] = useState(false);
   const [expanded, setExpanded] = useState(
     () => project.cs_status === "processing" || project.cs_status === "error"
   );
@@ -198,8 +200,15 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
   const isBusy = starting || csStatus === "processing";
   const pct = project.cs_progress_pct ?? 0;
   const est = project.cost_estimate;
+  const effectivePrice = est?.content_studio_effective_credits ?? est?.content_studio_credits;
+  const csCostBadge = isLiveMode
+    ? effectivePrice
+      ? `LIVE · ~₹${Math.round(effectivePrice)}`
+      : "LIVE"
+    : "0 cr";
 
-  const handleRun = async () => {
+  const executeRun = async () => {
+    setConfirmingLive(false);
     setStarting(true);
     setLocalError(null);
     try {
@@ -218,6 +227,14 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
     } finally {
       setStarting(false);
     }
+  };
+
+  const handleRun = () => {
+    if (isLiveMode && !confirmingLive) {
+      setConfirmingLive(true);
+      return;
+    }
+    void executeRun();
   };
 
   const handleSync = async () => {
@@ -317,7 +334,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
         type="button"
         disabled={isBusy}
         onClick={() => setInputMode("audio")}
-        className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
+        className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-start transition ${
           inputMode === "audio"
             ? "border-sig-or/60 bg-sig-or/10 text-ink"
             : "border-hair/10 bg-canvas text-mute hover:border-hair/[0.16] hover:text-ink-2"
@@ -345,7 +362,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
         type="button"
         disabled={isBusy}
         onClick={() => setInputMode("video")}
-        className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
+        className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-start transition ${
           inputMode === "video"
             ? "border-sig-am/60 bg-sig-am/10 text-ink"
             : "border-hair/10 bg-canvas text-mute hover:border-hair/[0.16] hover:text-ink-2"
@@ -381,7 +398,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
         type="button"
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-inset/60"
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-start transition hover:bg-inset/60"
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sig-ind/15 text-sig-ind-ink">
@@ -402,13 +419,13 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
               )}
               {csStatus === "processing" && (
                 <span className="font-mono-num inline-flex items-center gap-1 rounded bg-sig-or/15 px-1.5 py-0.5 text-[11px] font-semibold text-sig-am-ink">
-                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                  <Loader2 className="h-2.5 w-2.5 motion-safe:animate-spin" />
                   {pct}%
                 </span>
               )}
             </div>
             {est && (
-              <p className="font-mono-num truncate text-[11px] text-mute">
+              <p className="font-mono-num truncate text-xs text-mute">
                 Est. ₹{est.content_studio_effective_credits.toFixed(0)}
                 {est.promo_active ? ` (${est.promo_discount_pct}% off)` : ""} · vs ₹
                 {est.dubsync_credits.toFixed(2)} DubSync · {est.billed_seconds}s billed
@@ -453,7 +470,7 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
                 <div className="text-[11px] text-mute">{t("cs.dubsyncEst")}</div>
                 <div className="font-mono-num mt-0.5 text-sm font-semibold text-sig-ok-ink">
                   ₹{est.dubsync_credits.toFixed(2)}
-                  <span className="ml-1.5 text-[11px] font-normal text-mute">
+                  <span className="ms-1.5 text-[11px] font-normal text-mute">
                     ~{est.multiplier.toFixed(1)}× cheaper
                   </span>
                 </div>
@@ -478,22 +495,44 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
               <span>{t("cs.videoWarn")}</span>
             </div>
           ) : (
-            <p className="text-[11px] leading-relaxed text-mute">{t("cs.audioInfo")}</p>
+            <p className="text-xs leading-relaxed text-mute">{t("cs.audioInfo")}</p>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {confirmingLive && (
+              <button
+                type="button"
+                onClick={() => setConfirmingLive(false)}
+                className="studio-btn studio-btn-ghost px-3 py-1.5 text-xs"
+              >
+                Cancel
+              </button>
+            )}
             <button
               type="button"
               disabled={isBusy}
               onClick={handleRun}
-              className="studio-btn studio-btn-ghost flex items-center gap-1.5 px-4 py-1.5 text-xs hover:border-sig-ind disabled:opacity-50"
+              className={`studio-btn flex items-center gap-1.5 px-4 py-1.5 text-xs disabled:opacity-50 ${
+                confirmingLive
+                  ? "studio-btn-primary"
+                  : "studio-btn-ghost hover:border-sig-ind"
+              }`}
             >
               {isBusy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sig-or-ink" />
+                <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin text-sig-or-ink" />
               ) : (
-                <Clapperboard className="h-3.5 w-3.5 text-sig-ind-ink" />
+                <Clapperboard className={`h-3.5 w-3.5 ${confirmingLive ? "text-sig-on-or" : "text-sig-ind-ink"}`} />
               )}
-              {inputMode === "audio" ? t("cs.runAudio") : t("cs.runVideo")}
+              <span>
+                {confirmingLive
+                  ? "Confirm & spend"
+                  : inputMode === "audio"
+                  ? t("cs.runAudio")
+                  : t("cs.runVideo")}
+              </span>
+              <span className="font-mono-num rounded border border-current/25 px-1.5 py-0.5 text-[11px] leading-none">
+                {csCostBadge}
+              </span>
             </button>
           </div>
         </div>
@@ -501,17 +540,30 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
 
       {csStatus === "processing" && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1.5 font-medium text-ink">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-sig-or-ink" />
+              <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin text-sig-or-ink" />
               {project.cs_progress_step || "Processing on Content Studio..."}
             </span>
-            <span className="font-mono text-xs font-bold text-sig-am-ink">{pct}%</span>
+            <div className="flex shrink-0 items-center gap-2">
+              {project.cs_job_id && onSync && (
+                <button
+                  type="button"
+                  disabled={syncing}
+                  onClick={handleSync}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sig-ind/45 bg-sig-ind/[0.12] px-2 py-0.5 text-[11px] font-semibold text-sig-ind-soft transition hover:bg-sig-ind-deep hover:text-sig-on-ind-deep disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${syncing ? "motion-safe:animate-spin" : ""}`} />
+                  {syncing ? t("cs.syncing") : t("cs.syncStatus")}
+                </button>
+              )}
+              <span className="font-mono-num text-xs font-bold text-sig-am-ink">{pct}%</span>
+            </div>
           </div>
           <div className="h-2.5 w-full overflow-hidden rounded border border-hair/[0.09] bg-canvas">
             <div
-              className="h-full bg-sig-ind transition-[width] duration-300 ease-out"
-              style={{ width: `${Math.max(5, pct)}%` }}
+              className="h-full origin-left bg-sig-ind transition-transform duration-300 ease-out rtl:origin-right"
+              style={{ transform: `scaleX(${Math.max(0.05, pct / 100)})` }}
             />
           </div>
           {(project.cs_mode || inputMode) === "video" && (
@@ -533,24 +585,44 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
                 type="button"
                 disabled={syncing || isBusy}
                 onClick={handleSync}
-                className="flex items-center gap-1.5 rounded-full border border-sig-ind bg-sig-ind/[0.12] px-3 py-1 text-xs font-semibold text-sig-ind-soft transition hover:bg-sig-ind-deep hover:text-[#fbfbfd] disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg border border-sig-ind bg-sig-ind/[0.12] px-3 py-1 text-xs font-semibold text-sig-ind-soft transition hover:bg-sig-ind-deep hover:text-sig-on-ind-deep disabled:opacity-50"
               >
-                <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-3 w-3 ${syncing ? "motion-safe:animate-spin" : ""}`} />
                 {syncing ? t("cs.syncing") : t("cs.syncStatus")}
+              </button>
+            )}
+            {confirmingLive && (
+              <button
+                type="button"
+                onClick={() => setConfirmingLive(false)}
+                className="studio-btn studio-btn-ghost px-3 py-1 text-xs"
+              >
+                Cancel
               </button>
             )}
             <button
               type="button"
               disabled={isBusy}
               onClick={handleRun}
-              className="studio-btn studio-btn-ghost flex items-center gap-1.5 px-3 py-1 text-xs"
+              className={`studio-btn flex items-center gap-1.5 px-3 py-1 text-xs ${
+                confirmingLive ? "studio-btn-primary" : "studio-btn-ghost"
+              }`}
             >
               {isBusy ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
               ) : (
                 <RefreshCw className="h-3 w-3" />
               )}
-              {inputMode === "audio" ? t("cs.retryAudio") : t("cs.retryVideo")}
+              <span>
+                {confirmingLive
+                  ? "Confirm retry"
+                  : inputMode === "audio"
+                  ? t("cs.retryAudio")
+                  : t("cs.retryVideo")}
+              </span>
+              <span className="font-mono-num rounded border border-current/25 px-1.5 py-0.5 text-[11px] leading-none">
+                {csCostBadge}
+              </span>
             </button>
           </div>
         </div>
@@ -601,19 +673,43 @@ export function ContentStudioCard({ project, catalog, pauseSignal = 0, onStart, 
           <div className="space-y-2.5 border-t border-hair/[0.09] pt-2.5">
             {modeSelector}
             {optionsGrid}
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-mute">
                 {inputMode === "video" ? t("cs.videoShortNote") : t("cs.audioShortNote")}
               </span>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={handleRun}
-                className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-ink hover:text-sig-am-ink"
-              >
-                <RefreshCw className={`h-3 w-3 ${isBusy ? "animate-spin" : ""}`} />
-                {inputMode === "audio" ? t("cs.rerunAudio") : t("cs.rerunVideo")}
-              </button>
+              <div className="flex items-center gap-2">
+                {confirmingLive && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingLive(false)}
+                    className="text-[11px] font-medium text-mute hover:text-ink"
+                  >
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleRun}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                    confirmingLive
+                      ? "bg-sig-or text-sig-on-or"
+                      : "text-ink hover:text-sig-am-ink"
+                  }`}
+                >
+                  <RefreshCw className={`h-3 w-3 ${isBusy ? "motion-safe:animate-spin" : ""}`} />
+                  <span>
+                    {confirmingLive
+                      ? "Confirm"
+                      : inputMode === "audio"
+                      ? t("cs.rerunAudio")
+                      : t("cs.rerunVideo")}
+                  </span>
+                  <span className="font-mono-num rounded border border-current/25 px-1 py-0.5 text-[11px] leading-none">
+                    {csCostBadge}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

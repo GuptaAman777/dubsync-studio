@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -26,8 +26,11 @@ import {
   makeVoiceComposite,
   parseVoiceComposite,
 } from "../utils/speakers";
-import { ABCompareModal } from "./ABCompareModal";
 import { PixelSelect } from "./PixelSelect";
+
+const ABCompareModal = lazy(() =>
+  import("./ABCompareModal").then((m) => ({ default: m.ABCompareModal }))
+);
 
 interface SegmentTimelineProps {
   segments: Segment[];
@@ -35,6 +38,8 @@ interface SegmentTimelineProps {
   targetLanguage?: string;
   baselineModel?: string;
   numSpeakers?: number;
+  isLiveMode?: boolean;
+  labMode?: boolean;
   activeSegmentId: string | null;
   pauseSignal: number;
   onPreviewPlay: () => void;
@@ -123,6 +128,8 @@ export function SegmentTimeline({
   targetLanguage = "hi-IN",
   baselineModel = "bulbul:v4-flash",
   numSpeakers = 1,
+  isLiveMode = false,
+  labMode = false,
   activeSegmentId,
   pauseSignal,
   onPreviewPlay,
@@ -264,6 +271,15 @@ export function SegmentTimeline({
     });
   };
 
+  const resetDraft = (seg: Segment) => {
+    setDrafts((prev) => {
+      if (!(seg.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[seg.id];
+      return next;
+    });
+  };
+
   const toggleSoundTag = (seg: Segment, tag: string) => {
     const cur = getDraft(seg);
     const existing = cur.params.sound_tags ?? [];
@@ -366,16 +382,81 @@ export function SegmentTimeline({
     [segments]
   );
 
+  const [filterMode, setFilterMode] = useState<"all" | "issues" | "edited">("all");
+  const isSegmentDirty = (seg: Segment) => {
+    const draft = drafts[seg.id];
+    if (!draft) return false;
+    return (
+      draft.text !== seg.dub_text ||
+      draft.speakerId !== seg.speaker_id ||
+      draft.ttsModel !== (seg.tts_model || seg.qa_metrics.model || "bulbul:v4-pro") ||
+      (draft.params.emotion_tag ?? null) !== (seg.pro_params?.emotion_tag ?? null) ||
+      (draft.params.pace ?? 1.0) !== (seg.pro_params?.pace ?? 1.0) ||
+      (draft.params.pitch ?? 0.0) !== (seg.pro_params?.pitch ?? 0.0) ||
+      (draft.params.loudness ?? 1.0) !== (seg.pro_params?.loudness ?? 1.0) ||
+      (draft.params.sound_tags ?? []).join(",") !== (seg.pro_params?.sound_tags ?? []).join(",")
+    );
+  };
+  const isSegmentIssue = (seg: Segment) => {
+    const qa = seg.qa_metrics;
+    const ttsDur = typeof qa?.duration_ms === "number" ? qa.duration_ms : 0;
+    const hasDeadTail =
+      Boolean(seg.beta_audio_url) && ttsDur > 0 && seg.duration_ms >= 2000 && seg.duration_ms - ttsDur >= 1500;
+    return Boolean(
+      qa.clipping_flag || qa.abrupt_cutoff_flag || qa.dead_air_flag || seg.timing_overflow_warning || hasDeadTail
+    );
+  };
+  const issueCount = useMemo(() => segments.filter(isSegmentIssue).length, [segments]);
+  const editedCount = useMemo(() => segments.filter(isSegmentDirty).length, [segments, drafts]);
+  const visibleEntries = useMemo(
+    () =>
+      segments
+        .map((seg, idx) => ({ seg, idx }))
+        .filter(({ seg }) =>
+          filterMode === "issues"
+            ? isSegmentIssue(seg)
+            : filterMode === "edited"
+            ? isSegmentDirty(seg)
+            : true
+        ),
+    [segments, filterMode, drafts]
+  );
+
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hair/[0.08] bg-panel px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-ink">
             {t("seg.title")}
           </h3>
           <span className="font-mono-num rounded-md bg-inset px-1.5 py-0.5 text-[11px] font-medium text-sig-am-ink">
-            {segments.length}
+            {filterMode === "all" ? segments.length : `${visibleEntries.length}/${segments.length}`}
           </span>
+          {segments.length > 6 && (issueCount > 0 || editedCount > 0 || filterMode !== "all") && (
+            <div role="group" aria-label="Filter segments" className="flex items-center gap-1">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  ...(issueCount > 0 || filterMode === "issues" ? [{ id: "issues", label: `Issues ${issueCount}` }] : []),
+                  ...(editedCount > 0 || filterMode === "edited" ? [{ id: "edited", label: `Edited ${editedCount}` }] : []),
+                ] as Array<{ id: "all" | "issues" | "edited"; label: string }>
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={filterMode === f.id}
+                  onClick={() => setFilterMode(f.id)}
+                  className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                    filterMode === f.id
+                      ? "border-sig-ind/50 bg-sig-ind/[0.14] text-ink"
+                      : "border-transparent bg-inset text-mute hover:text-ink-2"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <button
@@ -446,10 +527,13 @@ export function SegmentTimeline({
               disabled={batchBusy || Boolean(busyMap[silentSegments[0].id])}
               onClick={() => void handleRedubSilentSegments([silentSegments[0]])}
               title="Re-synthesizes this line bypassing cache (uses API credits in LIVE mode)"
-              className="inline-flex min-h-[26px] shrink-0 items-center gap-1.5 rounded-lg bg-sig-no px-2.5 py-1 text-[11px] font-semibold text-[#131313] transition hover:brightness-105 disabled:opacity-50"
+              className="inline-flex min-h-[26px] shrink-0 items-center gap-1.5 rounded-lg bg-sig-no px-2.5 py-1 text-[11px] font-semibold text-sig-on-no transition hover:brightness-105 disabled:opacity-50"
             >
               {busyMap[silentSegments[0].id] && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
               <span>Re-dub #{silentSegments[0].order_index + 1}</span>
+              <span className="font-mono-num rounded border border-current/25 px-1 text-[11px] leading-tight">
+                {isLiveMode ? "LIVE" : "0 cr"}
+              </span>
             </button>
             {silentSegments.length > 1 && (
               <button
@@ -461,6 +545,9 @@ export function SegmentTimeline({
               >
                 {batchBusy && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
                 <span>Re-dub all ({silentSegments.length})</span>
+                <span className="font-mono-num rounded border border-current/25 px-1 text-[11px] leading-tight">
+                  {isLiveMode ? "LIVE" : "0 cr"}
+                </span>
               </button>
             )}
           </div>
@@ -478,7 +565,21 @@ export function SegmentTimeline({
           </div>
         </div>
       )}
-      {segments.map((seg, idx) => {
+      {visibleEntries.length === 0 && segments.length > 0 && (
+        <div className="p-6">
+          <div className="studio-card-inset space-y-2 px-4 py-8 text-center text-xs text-mute">
+            <p>No lines match the current filter.</p>
+            <button
+              type="button"
+              onClick={() => setFilterMode("all")}
+              className="studio-btn studio-btn-secondary px-3 py-1 text-xs"
+            >
+              Show all lines
+            </button>
+          </div>
+        </div>
+      )}
+      {visibleEntries.map(({ seg, idx }) => {
         const draft = getDraft(seg);
         const isDirty =
           draft.text !== seg.dub_text ||
@@ -559,16 +660,17 @@ export function SegmentTimeline({
               <div className="min-w-0 flex-1 text-start">
                 <div className="mb-1 flex flex-wrap items-center gap-2">
                   <span
-                    onClick={() => toggleExpand(seg.id)}
-                    className="font-mono-num cursor-pointer text-[11px] font-semibold text-mute hover:text-ink"
+                    aria-hidden="true"
+                    className="font-mono-num rounded px-0.5 text-[11px] font-semibold text-mute"
                   >
                     {String(idx + 1).padStart(2, "0")}
                   </span>
                   <button
                     type="button"
+                    dir="ltr"
                     onClick={() => onJumpTo(seg.start_ms)}
                     title="Jump video here"
-                    className={`font-mono-num inline-flex min-h-[24px] items-center rounded px-1 py-0.5 text-[11px] transition hover:underline ${
+                    className={`font-mono-num inline-flex min-h-[24px] items-center rounded px-1 py-0.5 text-[11px] transition hover:underline [unicode-bidi:isolate] ${
                       isActive ? "text-sig-am-ink" : "text-mute hover:text-ink-2"
                     }`}
                   >
@@ -693,10 +795,9 @@ export function SegmentTimeline({
 
                 <button
                   type="button"
-                  aria-expanded={isOpen}
-                  aria-controls={panelId}
+                  tabIndex={-1}
+                  aria-hidden="true"
                   onClick={() => toggleExpand(seg.id)}
-                  aria-label={isOpen ? `Collapse line ${idx + 1}` : `Expand line ${idx + 1}`}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-mute transition hover:bg-hair/[0.06] hover:text-ink"
                 >
                   <ChevronDown
@@ -718,7 +819,7 @@ export function SegmentTimeline({
                         <Zap className="h-3 w-3" />
                         {seg.prosody.summary || "Steady"}
                       </span>
-                      {seg.prism_scores?.model && (
+                      {labMode && seg.prism_scores?.model && (
                         <span
                           title={`Calibrated by ${seg.prism_scores.model} · intensity ${(seg.prism_scores.intensity_score ?? 0).toFixed(1)}/4`}
                           className="font-mono-num inline-flex items-center gap-1 rounded-full border border-sig-ind/35 bg-sig-ind/[0.12] px-2 py-0.5 text-[11px] uppercase text-sig-ind-soft"
@@ -730,7 +831,7 @@ export function SegmentTimeline({
                           %
                         </span>
                       )}
-                      {seg.translate_model && (
+                      {labMode && seg.translate_model && (
                         <span
                           title={`Drafted by ${seg.translate_model}`}
                           className="font-mono-num inline-flex items-center rounded-full border border-sig-ok/35 bg-sig-ok/10 px-2 py-0.5 text-[11px] uppercase text-sig-ok-ink"
@@ -775,7 +876,8 @@ export function SegmentTimeline({
                       <p dir="auto" className="break-words text-[13px] leading-relaxed text-ink-2">
                         {seg.source_text}
                       </p>
-                      {seg.translated_draft_text &&
+                      {labMode &&
+                        seg.translated_draft_text &&
                         seg.translated_draft_text.trim() !== seg.dub_text.trim() && (
                           <div className="mt-2 border-t border-hair/[0.09] pt-1.5 text-xs text-sig-ok-ink/90">
                             <span className="font-mono-num text-[11px] font-semibold uppercase text-sig-ok-ink">
@@ -784,7 +886,7 @@ export function SegmentTimeline({
                             {seg.translated_draft_text}
                           </div>
                         )}
-                      {seg.prism_scores?.emotion_probabilities && (
+                      {labMode && seg.prism_scores?.emotion_probabilities && (
                         <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-hair/[0.09] pt-1.5">
                           <span className="font-mono-num me-1 text-[11px] font-semibold uppercase text-sig-ind-ink">
                             Prism:
@@ -804,7 +906,7 @@ export function SegmentTimeline({
                       )}
                     </div>
 
-                    <div className={`rounded-lg border bg-canvas p-3 ${overLimit ? "border-sig-no" : "border-hair/[0.09] focus-within:border-sig-or"}`}>
+                    <div className={`rounded-lg border bg-canvas p-3 ${overLimit ? "border-sig-no" : "border-hair/[0.09] focus-within:border-sig-or focus-within:ring-2 focus-within:ring-sig-ind/60"}`}>
                       <div className="mb-1 flex items-center justify-between gap-2">
                         <label
                           htmlFor={dubInputId}
@@ -824,13 +926,12 @@ export function SegmentTimeline({
                         id={dubInputId}
                         dir="auto"
                         value={draft.text}
-                        maxLength={textMaxLen}
                         onChange={(e) => updateDraft(seg, { text: e.target.value })}
                         rows={3}
                         className="w-full resize-y bg-transparent text-[13px] leading-relaxed text-ink outline-none"
                       />
                       {overLimit && (
-                        <p role="alert" className="mt-1 text-[11px] text-sig-no-ink">
+                        <p role="alert" className="mt-1 text-xs text-sig-no-ink">
                           Text + tags exceed {charLimit} characters. Remove a sound tag or shorten the line before re-dubbing.
                         </p>
                       )}
@@ -897,7 +998,7 @@ export function SegmentTimeline({
                                   onClick={() => toggleSoundTag(seg, tag)}
                                   className={`font-mono-num min-h-[26px] whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] transition ${
                                     active
-                                      ? "border-hair/[0.10] bg-sig-or text-[#131313]"
+                                      ? "border-hair/[0.10] bg-sig-or text-sig-on-or"
                                       : "border-hair/[0.09] bg-canvas text-mute hover:border-hair/[0.18] hover:text-ink"
                                   }`}
                                 >
@@ -996,13 +1097,23 @@ export function SegmentTimeline({
 
                     {/* Action Buttons */}
                     <div className="flex flex-wrap items-center justify-end gap-2">
+                      {isDirty && (
+                        <button
+                          type="button"
+                          onClick={() => resetDraft(seg)}
+                          disabled={Boolean(segBusy)}
+                          className="studio-btn studio-btn-ghost inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1 text-[11px] disabled:opacity-40 sm:min-h-[28px]"
+                        >
+                          Revert
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => toggleAudio(betaKey, seg.beta_audio_url)}
                         disabled={!seg.beta_audio_url}
                         className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-40 sm:min-h-[28px] ${
                           isBetaPlaying
-                            ? "border-hair/[0.10] bg-sig-or text-[#131313]"
+                            ? "border-hair/[0.10] bg-sig-or text-sig-on-or"
                             : "border-hair/[0.10] bg-inset text-ink hover:bg-elevated"
                         }`}
                       >
@@ -1032,7 +1143,10 @@ export function SegmentTimeline({
                         ) : (
                           <RefreshCw className="h-3 w-3" />
                         )}
-                        {t("seg.redubLine")}
+                        <span>{t("seg.redubLine")}</span>
+                        <span className="font-mono-num rounded border border-current/25 px-1 text-[11px] leading-tight">
+                          {!isLiveMode ? "0 cr" : !isDirty && seg.beta_audio_url ? "Cached · 0 cr" : "LIVE"}
+                        </span>
                       </button>
 
                       {seg.baseline_audio_url ? (
@@ -1044,8 +1158,8 @@ export function SegmentTimeline({
                             title={`Play cached ${resolvedBaseModel}${baseSpeaker ? ` · ${baseSpeaker}` : ""} · ${baseLang}`}
                             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 sm:min-h-[28px] ${
                               isBasePlaying
-                                ? "border-hair/[0.10] bg-sig-ind text-[#131313]"
-                                : "border-sig-ind/45 bg-elevated text-ink hover:bg-sig-ind-deep"
+                                ? "border-hair/[0.10] bg-sig-ind text-sig-on-ind"
+                                : "border-sig-ind/45 bg-elevated text-ink hover:bg-sig-ind-deep hover:text-sig-on-ind-deep"
                             }`}
                           >
                             {isBasePlaying ? (
@@ -1078,7 +1192,7 @@ export function SegmentTimeline({
                           onClick={() => setCompareSeg(seg)}
                           disabled={Boolean(segBusy)}
                           title={`Choose model, language & voice to compare against ${segModel}`}
-                          className="inline-flex min-h-[28px] items-center gap-1.5 rounded-lg border border-sig-ind/45 bg-elevated px-3 py-1 text-[11px] font-semibold text-ink transition hover:bg-sig-ind-deep disabled:opacity-50"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-sig-ind/45 bg-elevated px-3 py-1 text-[11px] font-semibold text-ink transition hover:bg-sig-ind-deep hover:text-sig-on-ind-deep disabled:opacity-50 sm:min-h-[28px]"
                         >
                           {segBusy === "baseline" ? (
                             <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
@@ -1101,11 +1215,13 @@ export function SegmentTimeline({
       </div>
 
       {compareSeg && (
+        <Suspense fallback={null}>
         <ABCompareModal
           segment={compareSeg}
           catalog={catalog}
           defaultTargetLanguage={targetLanguage}
           defaultBaselineModel={baselineModel}
+          isLiveMode={isLiveMode}
           onClose={() => setCompareSeg(null)}
           onRunCompare={async ({ tts_model, language_code, speaker_id }) => {
             const d = getDraft(compareSeg);
@@ -1131,6 +1247,7 @@ export function SegmentTimeline({
             }
           }}
         />
+        </Suspense>
       )}
     </div>
   );

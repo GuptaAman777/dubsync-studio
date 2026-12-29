@@ -1,25 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Download, Plus, Trash2, Users, X } from "lucide-react";
 import { formatTimecodeMs } from "./utils/time";
 import { ApiError, api, type SampleVideoInfo, type UploadProgress, type UrlImportProgress } from "./api/client";
 import { useI18n } from "./i18n";
-import { BetaXRayDrawer } from "./components/BetaXRayDrawer";
 import { ContentStudioCard, type ContentStudioRunOptions } from "./components/ContentStudioCard";
 import { DualVideoPlayer } from "./components/DualVideoPlayer";
 import { DubConfigBar } from "./components/DubConfigBar";
-import { ExportModal } from "./components/ExportModal";
-import { FlagQuirkModal } from "./components/FlagQuirkModal";
 import { Footer } from "./components/Footer";
 import { LiveTonePanel } from "./components/LiveTonePanel";
 import { Modal } from "./components/Modal";
-import { PipelineMap } from "./components/PipelineMap";
 import { ProjectTabBar, type TabItem, type TabLayout } from "./components/ProjectTabBar";
-import { SavedVideosLibrary } from "./components/SavedVideosLibrary";
 import { SegmentTimeline } from "./components/SegmentTimeline";
-import { SettingsModal } from "./components/SettingsModal";
-import { SpeakerAssignModal } from "./components/SpeakerAssignModal";
 import { TopBar } from "./components/TopBar";
-import { CheckpointsTabView, UploadDropzone } from "./components/UploadDropzone";
+import { UploadDropzone } from "./components/UploadDropzone";
+
+const BetaXRayDrawer = lazy(() =>
+  import("./components/BetaXRayDrawer").then((m) => ({ default: m.BetaXRayDrawer }))
+);
+const ExportModal = lazy(() =>
+  import("./components/ExportModal").then((m) => ({ default: m.ExportModal }))
+);
+const FlagQuirkModal = lazy(() =>
+  import("./components/FlagQuirkModal").then((m) => ({ default: m.FlagQuirkModal }))
+);
+const PipelineMap = lazy(() =>
+  import("./components/PipelineMap").then((m) => ({ default: m.PipelineMap }))
+);
+const SavedVideosLibrary = lazy(() =>
+  import("./components/SavedVideosLibrary").then((m) => ({ default: m.SavedVideosLibrary }))
+);
+const SettingsModal = lazy(() =>
+  import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }))
+);
+const SpeakerAssignModal = lazy(() =>
+  import("./components/SpeakerAssignModal").then((m) => ({ default: m.SpeakerAssignModal }))
+);
 import type {
   AppSettings,
   BugTicket,
@@ -36,6 +51,8 @@ import type {
 const TABS_KEY = "dubsync_tabs_v2";
 const ACTIVE_TAB_KEY = "dubsync_active_tab_v2";
 const TAB_LAYOUT_KEY = "dubsync_tab_layout_v1";
+const LAB_MODE_KEY = "dubsync_lab_mode_v1";
+const LIVE_CONFIRM_SKIP_KEY = "dubsync_live_confirmed_v1";
 
 function makeHomeTab(): TabItem {
   return {
@@ -61,8 +78,6 @@ function readInitialTabs(): TabItem[] {
               ? "project"
               : rec.kind === "library"
               ? "library"
-              : rec.kind === "checkpoints"
-              ? "checkpoints"
               : rec.kind === "home"
               ? "home"
               : null;
@@ -136,8 +151,28 @@ export default function App() {
   const [seekMs, setSeekMs] = useState<number | null>(null);
   const [playheadMs, setPlayheadMs] = useState(0);
   const [videoPauseSignal, setVideoPauseSignal] = useState(0);
+  const [videoTogglePlaySignal, setVideoTogglePlaySignal] = useState(0);
   const [previewPauseSignal, setPreviewPauseSignal] = useState(0);
   const [csPauseSignal, setCsPauseSignal] = useState(0);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const urlAbortRef = useRef<AbortController | null>(null);
+  const [labMode, setLabMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LAB_MODE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleLabModeChange = useCallback((next: boolean) => {
+    setLabMode(next);
+    try {
+      window.localStorage.setItem(LAB_MODE_KEY, next ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  const [liveConfirmOpen, setLiveConfirmOpen] = useState(false);
+  const [liveConfirmSkipSession, setLiveConfirmSkipSession] = useState(false);
 
   const [exportOpen, setExportOpen] = useState(false);
   const [exportingFeedback, setExportingFeedback] = useState(false);
@@ -156,6 +191,9 @@ export default function App() {
     confirmLabel: string;
     onConfirm: () => Promise<void> | void;
   } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [cancellingDub, setCancellingDub] = useState(false);
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const metaReqIdRef = useRef(0);
   const mixReqIdByProjRef = useRef<Record<string, number>>({});
@@ -237,7 +275,6 @@ export default function App() {
   }, [
     preserveBgStems,
     stemsUnavailable,
-    project?.mix_qa?.preserve_background_stems,
     activeStemDevice,
     activeSttModel,
     activeTranslateModel,
@@ -270,15 +307,25 @@ export default function App() {
 
   useEffect(() => {
     if (!pipelineAnim || !project || pipelineAnim.projectId !== project.id) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (pipelineAnim.exiting) {
       const tExit = window.setTimeout(() => {
         setStudioRevealId(project.id);
         setPipelineAnim(null);
-      }, 750);
+      }, reduced ? 0 : 220);
       return () => window.clearTimeout(tExit);
     }
 
     const totalStages = activePipelineStages.length;
+    if (project.status === "completed" && reduced) {
+      setStudioRevealId(project.id);
+      setPipelineAnim(null);
+      return;
+    }
+
     const stepStr = project.progress_step || "";
     const backendIdx =
       project.status === "completed"
@@ -299,7 +346,7 @@ export default function App() {
             completedHold: nextIdx >= totalStages,
           };
         });
-      }, 600);
+      }, reduced ? 0 : 180);
       return () => window.clearTimeout(timer);
     }
 
@@ -308,7 +355,7 @@ export default function App() {
         setPipelineAnim((cur) =>
           cur && cur.projectId === project.id ? { ...cur, exiting: true } : cur
         );
-      }, 450);
+      }, 180);
       return () => window.clearTimeout(tHold);
     }
   }, [pipelineAnim, project, activePipelineStages]);
@@ -442,7 +489,6 @@ export default function App() {
           (tab) =>
             tab.kind === "home" ||
             tab.kind === "library" ||
-            tab.kind === "checkpoints" ||
             (tab.projectId && validIds.has(tab.projectId))
         );
         return cleaned.length > 0 ? cleaned : [makeHomeTab()];
@@ -687,23 +733,6 @@ export default function App() {
     setPlayheadMs(0);
   };
 
-  // Opens (or focuses) a dedicated tab showing build checkpoints
-  const handleOpenCheckpointsTab = () => {
-    stopAllAudio();
-    setError(null);
-    setSpeakerModalOpen(false);
-    const existing = tabs.find((t) => t.kind === "checkpoints");
-    if (existing) {
-      setActiveTabId(existing.id);
-      setPlayheadMs(0);
-      return;
-    }
-    const nextTab: TabItem = { id: "checkpoints_all", kind: "checkpoints" };
-    setTabs((prev) => [...prev, nextTab]);
-    setActiveTabId(nextTab.id);
-    setPlayheadMs(0);
-  };
-
   // Opening a saved video from a Home tab replaces that Home tab in place (or focuses if already open)
   const handleOpenProject = (projectId: string) => {
     stopAllAudio();
@@ -739,7 +768,7 @@ export default function App() {
   const handleRenameTab = (tabId: string, nextTitle: string) => {
     setTabs((prev) =>
       prev.map((t) =>
-        t.id === tabId && t.kind !== "library" && t.kind !== "checkpoints"
+        t.id === tabId && t.kind !== "library"
           ? { ...t, customTitle: nextTitle ? nextTitle : undefined }
           : t
       )
@@ -856,8 +885,16 @@ export default function App() {
       ) {
         return;
       }
-      if (settingsOpen || exportOpen || speakerModalOpen || flagSegment || confirmState) return;
-      if (e.key === "j" || e.key === "J") {
+      if (settingsOpen || exportOpen || speakerModalOpen || flagSegment || confirmState || xrayOpen || liveConfirmOpen) return;
+      if (e.key === " " || e.code === "Space") {
+        if (target && (target.tagName === "BUTTON" || target.tagName === "A" || target.getAttribute("role") === "button")) {
+          return;
+        }
+        if (project?.status === "completed") {
+          e.preventDefault();
+          setVideoTogglePlaySignal((n) => n + 1);
+        }
+      } else if (e.key === "j" || e.key === "J") {
         if (project?.status === "completed") {
           setSeekMs(Math.max(0, playheadMs - 5000));
         }
@@ -869,7 +906,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [settingsOpen, exportOpen, speakerModalOpen, flagSegment, confirmState, project?.status, project?.duration_ms, playheadMs]);
+  }, [settingsOpen, exportOpen, speakerModalOpen, flagSegment, confirmState, xrayOpen, liveConfirmOpen, project?.status, project?.duration_ms, playheadMs]);
 
   // Sync DubConfigBar selections ONLY when switching project tabs (or once catalog first arrives)
   useEffect(() => {
@@ -915,6 +952,18 @@ export default function App() {
     }
   }, [project?.id, catalog, stemsUnavailable]);
 
+  // Keep DubConfigBar stem volume slider synced with external updates (e.g. LiveTonePanel / ExportModal)
+  useEffect(() => {
+    if (!project || stemVolTimerRef.current !== null) return;
+    if (typeof project.original_duck_volume === "number" && project.original_duck_volume > 0.01) {
+      setStemVolumeDraft((prev) =>
+        Math.abs(prev - project.original_duck_volume) > 0.005
+          ? project.original_duck_volume
+          : prev
+      );
+    }
+  }, [project?.id, project?.original_duck_volume]);
+
   // Force Preserve Original Background off whenever host reports ML stem separator unavailable
   useEffect(() => {
     if (stemsUnavailable) {
@@ -959,6 +1008,9 @@ export default function App() {
       etaSec: null,
       finalizing: false,
     });
+    uploadAbortRef.current?.abort();
+    const ac = new AbortController();
+    uploadAbortRef.current = ac;
     try {
       const proj = await api.uploadVideo(
         file,
@@ -968,12 +1020,16 @@ export default function App() {
           default_speaker_id: speakerId,
           default_tts_model: ttsModel,
         },
-        (progress) => setUploadProgress(progress)
+        (progress) => setUploadProgress(progress),
+        ac.signal
       );
       await activateCreatedProject(proj, targetTabId);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Upload failed");
+      if (!ac.signal.aborted) {
+        setError(e instanceof Error ? e.message : "Upload failed");
+      }
     } finally {
+      if (uploadAbortRef.current === ac) uploadAbortRef.current = null;
       setUploading(false);
       setUploadProgress(null);
     }
@@ -1020,6 +1076,9 @@ export default function App() {
     setError(null);
     setImportingUrl(true);
     setUrlProgress({ phase: "validating", label: "Checking URL safety...", pct: 3 });
+    urlAbortRef.current?.abort();
+    const ac = new AbortController();
+    urlAbortRef.current = ac;
     try {
       const proj = await api.importFromUrlStream(
         url,
@@ -1029,13 +1088,16 @@ export default function App() {
           default_speaker_id: speakerId,
           default_tts_model: ttsModel,
         },
-        (progress) => setUrlProgress(progress)
+        (progress) => setUrlProgress(progress),
+        ac.signal
       );
       await activateCreatedProject(proj, targetTabId);
     } catch (e) {
+      if (ac.signal.aborted) return;
       // Inline urlError inside UploadDropzone displays this cleanly without duplicate top banners.
       throw e;
     } finally {
+      if (urlAbortRef.current === ac) urlAbortRef.current = null;
       setImportingUrl(false);
       setUrlProgress(null);
     }
@@ -1146,8 +1208,24 @@ export default function App() {
         };
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to start Content Studio dub");
       throw e;
+    }
+  };
+
+  const handleCancelDub = async () => {
+    if (!project || cancellingDub) return;
+    const targetId = project.id;
+    setCancellingDub(true);
+    setError(null);
+    try {
+      const updated = await api.cancelDub(targetId);
+      setProjectsById((prev) => ({ ...prev, [targetId]: updated }));
+      setPipelineAnim((cur) => (cur && cur.projectId === targetId ? null : cur));
+      await refreshMeta();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to cancel dubbing job");
+    } finally {
+      setCancellingDub(false);
     }
   };
 
@@ -1171,7 +1249,7 @@ export default function App() {
       await refreshMeta();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Re-dub failed");
-      if (payload.target === "baseline") throw e;
+      throw e;
     }
   };
 
@@ -1241,8 +1319,6 @@ export default function App() {
     const targetProjId = project.id;
     const nextDuck = nextOn ? (stemVolumeDraft > 0.01 ? stemVolumeDraft : 0.5) : 0.0;
     if (nextOn && stemVolumeDraft <= 0.01) setStemVolumeDraft(0.5);
-    const needsFirstStemPass = nextOn && !project.has_stems;
-    const isGpu = activeStemDevice === "gpu";
 
     const clearBusy = () => {
       setStemBusyByProj((prev) => {
@@ -1261,17 +1337,8 @@ export default function App() {
       window.clearTimeout(stemClearTimersRef.current[targetProjId]);
       delete stemClearTimersRef.current[targetProjId];
     }
-    setStemBusyByProj((prev) => ({ ...prev, [targetProjId]: needsFirstStemPass ? 6 : 45 }));
-    if (needsFirstStemPass) {
-      const stepPerTick = isGpu ? 4 : 1.2;
-      stemProgTimersRef.current[targetProjId] = window.setInterval(() => {
-        setStemBusyByProj((prev) => {
-          const cur = prev[targetProjId];
-          if (cur === undefined) return prev;
-          return { ...prev, [targetProjId]: Math.min(94, cur + stepPerTick) };
-        });
-      }, 300);
-    }
+    // Use -1 sentinel for honest indeterminate progress instead of frozen 1%/2%
+    setStemBusyByProj((prev) => ({ ...prev, [targetProjId]: -1 }));
 
     setError(null);
     try {
@@ -1334,6 +1401,11 @@ export default function App() {
         targetProjId
       ).catch((e) => {
         if (activeProjectIdRef.current === targetProjId) {
+          const rollback =
+            typeof project.original_duck_volume === "number" && project.original_duck_volume > 0.01
+              ? project.original_duck_volume
+              : 0.5;
+          setStemVolumeDraft(rollback);
           setError(e instanceof Error ? e.message : "Failed to update background level");
         }
       });
@@ -1387,13 +1459,7 @@ export default function App() {
     }
   };
 
-  const handleToggleDryRun = async () => {
-    if (!health || togglingMode) return;
-    const nextDry = !health.dry_run;
-    if (!nextDry && !health.has_api_key) {
-      setSettingsOpen(true);
-      return;
-    }
+  const applyDryRunChange = async (nextDry: boolean) => {
     setTogglingMode(true);
     setError(null);
     try {
@@ -1417,11 +1483,34 @@ export default function App() {
     }
   };
 
+  const handleToggleDryRun = async () => {
+    if (!health || togglingMode) return;
+    const nextDry = !health.dry_run;
+    if (!nextDry && !health.has_api_key) {
+      setSettingsOpen(true);
+      return;
+    }
+    if (!nextDry) {
+      let skipConfirm = false;
+      try {
+        skipConfirm = window.sessionStorage.getItem(LIVE_CONFIRM_SKIP_KEY) === "1";
+      } catch {
+        // ignore storage errors
+      }
+      if (!skipConfirm) {
+        setLiveConfirmSkipSession(false);
+        setLiveConfirmOpen(true);
+        return;
+      }
+    }
+    await applyDryRunChange(nextDry);
+  };
+
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-canvas text-ink">
       <a
         href="#main-content"
-        className="fixed start-3 top-3 z-[100] -translate-y-24 rounded-lg bg-sig-or px-3.5 py-2 text-xs font-semibold text-[#131313] shadow-lg transition-transform focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sig-ind"
+        className="fixed start-3 top-3 z-[100] -translate-y-24 rounded-lg bg-sig-or px-3.5 py-2 text-xs font-semibold text-sig-on-or shadow-lg transition-transform focus:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sig-ind"
       >
         Skip to main content
       </a>
@@ -1439,6 +1528,12 @@ export default function App() {
           refreshMeta();
         }}
         xrayOpen={xrayOpen}
+        labMode={labMode}
+        onGoHome={() => {
+          const existingHome = tabs.find((tb) => tb.kind === "home");
+          if (existingHome) handleSelectTab(existingHome.id);
+          else handleNewHomeTab();
+        }}
       />
 
       <div className={`flex flex-1 ${tabLayout === "vertical" ? "flex-col md:flex-row" : "flex-col"}`}>
@@ -1532,11 +1627,13 @@ export default function App() {
             }
             hasConfigChanged={hasConfigChanged}
             isProcessing={project?.status === "processing"}
+            isLiveMode={health ? !health.dry_run : false}
             progressPct={project?.progress_pct ?? 0}
             onRedubVideo={handleStartDub}
           />
         )}
 
+        <div key={activeTabObj?.id ?? "none"} className="tab-panel-enter">
         {activeTabObj?.kind === "home" ? (
           <UploadDropzone
             project={null}
@@ -1556,62 +1653,73 @@ export default function App() {
             onStartDub={handleStartDub}
             onOpenProject={handleOpenProject}
             onOpenAllSaved={handleOpenLibraryTab}
-            onOpenCheckpoints={handleOpenCheckpointsTab}
-            onDeleteProject={(id) =>
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
+            onCancelUrlImport={() => urlAbortRef.current?.abort()}
+            isLiveMode={health ? !health.dry_run : false}
+            onDeleteProject={(id) => {
+              setConfirmError(null);
               setConfirmState({
                 title: "Delete video?",
                 body: "This removes the uploaded clip, cached audio, and exports permanently.",
                 confirmLabel: t("app.deleteVideo"),
                 onConfirm: () => handleDeleteProject(id),
-              })
-            }
+              });
+            }}
           />
-        ) : activeTabObj?.kind === "checkpoints" ? (
-          <CheckpointsTabView />
         ) : activeTabObj?.kind === "library" ? (
-          <SavedVideosLibrary
-            projects={savedProjects}
-            onOpenProject={handleOpenProject}
-            onDeleteProject={(id) =>
-              setConfirmState({
-                title: "Delete video?",
-                body: "This removes the uploaded clip, cached audio, and exports permanently.",
-                confirmLabel: t("app.deleteVideo"),
-                onConfirm: () => handleDeleteProject(id),
-              })
-            }
-          />
+          <Suspense fallback={<div className="py-16 text-center text-sm text-mute">{t("app.loadingProject")}</div>}>
+            <SavedVideosLibrary
+              projects={savedProjects}
+              onOpenProject={handleOpenProject}
+              onDeleteProject={(id) =>
+                setConfirmState({
+                  title: "Delete video?",
+                  body: "This removes the uploaded clip, cached audio, and exports permanently.",
+                  confirmLabel: t("app.deleteVideo"),
+                  onConfirm: () => handleDeleteProject(id),
+                })
+              }
+            />
+          </Suspense>
         ) : !project ? (
           <div className="py-16 text-center text-sm text-mute">{t("app.loadingProject")}</div>
         ) : showPipelineScreen ? (
           <div className="mx-auto max-w-5xl py-6">
-            <PipelineMap
-              project={project}
-              sttModel={activeSttModel}
-              translateModel={activeTranslateModel}
-              emotionEngine={activeEmotionEngine}
-              llmModel={activeLlmModel}
-              ttsModel={project.default_tts_model || ttsModel}
-              overrideStageKey={animDone ? "Muxing" : animStage?.key || null}
-              overrideStepLabel={
-                animDone
-                  ? "Ready — opening studio..."
-                  : animCaughtUp
-                  ? project.progress_step || animStage?.label || null
-                  : animStage?.label || null
-              }
-              overridePct={
-                animDone
-                  ? 100
-                  : animCaughtUp
-                  ? Math.max(animStage?.pct ?? 4, project.progress_pct ?? 0)
-                  : animStage?.pct ?? Math.max(4, project.progress_pct ?? 0)
-              }
-              allDone={animDone}
-              exiting={Boolean(pipelineAnim?.exiting)}
-              preserveBackgroundStems={preserveBgStems && !stemsUnavailable}
-              stemDevice={appSettings?.active_stem_device ?? health?.active_stem_device ?? "cpu"}
-            />
+            <Suspense fallback={<div className="py-16 text-center text-sm text-mute">{t("app.loadingProject")}</div>}>
+              <PipelineMap
+                project={project}
+                sttModel={activeSttModel}
+                translateModel={activeTranslateModel}
+                emotionEngine={activeEmotionEngine}
+                llmModel={activeLlmModel}
+                ttsModel={project.default_tts_model || ttsModel}
+                overrideStageKey={animDone ? "Muxing" : animStage?.key || null}
+                overrideStepLabel={
+                  animDone
+                    ? "Ready — opening studio..."
+                    : animCaughtUp
+                    ? project.progress_step || animStage?.label || null
+                    : animStage?.label || null
+                }
+                overridePct={
+                  animDone
+                    ? 100
+                    : animCaughtUp
+                    ? Math.max(animStage?.pct ?? 4, project.progress_pct ?? 0)
+                    : animStage?.pct ?? Math.max(4, project.progress_pct ?? 0)
+                }
+                allDone={animDone}
+                exiting={Boolean(pipelineAnim?.exiting)}
+                preserveBackgroundStems={preserveBgStems && !stemsUnavailable}
+                stemDevice={appSettings?.active_stem_device ?? health?.active_stem_device ?? "cpu"}
+                onCancelDub={() => void handleCancelDub()}
+                cancellingDub={cancellingDub}
+                onSkipToStudio={() => {
+                  setStudioRevealId(project.id);
+                  setPipelineAnim(null);
+                }}
+              />
+            </Suspense>
           </div>
         ) : project.status === "awaiting_voices" ? (
           <div className="mx-auto max-w-3xl py-8">
@@ -1670,6 +1778,9 @@ export default function App() {
             onUpload={handleUpload}
             onTrim={project.status === "uploaded" ? handleTrim : undefined}
             onStartDub={handleStartDub}
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
+            onRetryDub={handleStartDub}
+            isLiveMode={health ? !health.dry_run : false}
           />
         ) : (
           <div
@@ -1680,7 +1791,7 @@ export default function App() {
             {/* Compact Project Toolbar (replaces floating Upload/Delete buttons) */}
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hair/[0.08] pb-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <h2 className="truncate text-sm font-semibold text-ink">
+                <h2 dir="auto" className="truncate text-sm font-semibold text-ink">
                   {project.title}
                 </h2>
                 <span className="font-mono-num shrink-0 rounded-md bg-inset px-2 py-0.5 text-[11px] text-mute">
@@ -1710,7 +1821,7 @@ export default function App() {
                   {project.mix_qa?.export_stale && (
                     <span
                       aria-hidden="true"
-                      className="ml-0.5 h-2 w-2 rounded-full bg-sig-am ring-2 ring-canvas/60"
+                      className="ms-0.5 h-2 w-2 rounded-full bg-sig-am ring-2 ring-canvas/60"
                     />
                   )}
                 </button>
@@ -1759,6 +1870,7 @@ export default function App() {
                   project={project}
                   seekMs={seekMs}
                   pauseSignal={videoPauseSignal}
+                  togglePlaySignal={videoTogglePlaySignal}
                   onPlaybackStart={() => {
                     setPreviewPauseSignal((n) => n + 1);
                     setCsPauseSignal((n) => n + 1);
@@ -1778,6 +1890,7 @@ export default function App() {
                   project={project}
                   catalog={catalog}
                   pauseSignal={csPauseSignal}
+                  isLiveMode={health ? !health.dry_run : false}
                   onStart={handleStartContentStudio}
                   onSync={handleSyncContentStudio}
                   onVideoPlay={() => {
@@ -1788,7 +1901,7 @@ export default function App() {
               </div>
 
               <div className="relative min-w-0 lg:min-h-[540px]">
-                <div className="studio-card flex max-h-[65vh] flex-col overflow-hidden lg:absolute lg:inset-0 lg:max-h-none">
+                <div className="studio-card flex flex-col overflow-hidden lg:absolute lg:inset-0">
                   <SegmentTimeline
                     key={project.id}
                     segments={project.segments}
@@ -1796,6 +1909,8 @@ export default function App() {
                     targetLanguage={project.target_language}
                     baselineModel={health?.models?.tts_baseline || "bulbul:v4-flash"}
                     numSpeakers={project.num_speakers ?? 1}
+                    isLiveMode={health ? !health.dry_run : false}
+                    labMode={labMode}
                     activeSegmentId={activeSegment?.id ?? null}
                     pauseSignal={previewPauseSignal}
                     onPreviewPlay={() => {
@@ -1811,108 +1926,120 @@ export default function App() {
             </div>
           </div>
         )}
+        </div>
       </main>
       <Footer models={health?.models} />
       </div>
       </div>
 
-      {speakerModalOpen && project && (
-        <SpeakerAssignModal
-          project={project}
-          catalog={catalog}
-          preferredSpeakerId={speakerId}
-          preferredModelId={ttsModel}
-          onClose={() => {
-            if (project.status === "awaiting_voices") {
-              dismissedSpeakerPromptRef.current.add(project.id);
-            }
-            setSpeakerModalOpen(false);
-          }}
-          onSubmit={handleAssignSpeakers}
-        />
-      )}
-
-      {exportOpen && project && (
-        <ExportModal
-          project={project}
-          onClose={() => setExportOpen(false)}
-          onRebuild={handleRebuildExport}
-        />
-      )}
-
-      {flagSegment && (
-        <FlagQuirkModal
-          segment={flagSegment}
-          onClose={() => setFlagSegment(null)}
-          onSubmit={handleFlagSubmit}
-        />
-      )}
-
-      {settingsOpen && (
-        <SettingsModal
-          tabLayout={tabLayout}
-          onTabLayoutChange={handleTabLayoutChange}
-          onExportFeedback={() => void handleTopExportFeedback()}
-          exportingFeedback={exportingFeedback}
-          feedbackExported={feedbackExported}
-          onToggleXRay={() => {
-            setXrayOpen((v) => !v);
-            refreshMeta();
-          }}
-          xrayOpen={xrayOpen}
-          onClose={() => setSettingsOpen(false)}
-          onSaved={() => {
-            api.catalog().then((c) => {
-              setCatalog(c);
-              const enabled = c.enabled_tts_models ?? ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"];
-              if (!enabled.includes(ttsModel)) {
-                const nextModel = enabled[0];
-                const nextKey =
-                  nextModel === "bulbul:v4-pro"
-                    ? "pro"
-                    : nextModel === "bulbul:v4-flash"
-                    ? "flash"
-                    : "v3";
-                setTtsModel(nextModel);
-                if (nextModel === "bulbul:v3") {
-                  const firstV3 = c.speakers.find((sp) => sp.models?.includes("v3"));
-                  if (firstV3) setSpeakerId(firstV3.id);
-                } else {
-                  const match = c.speakers.find(
-                    (sp) => sp.lang === targetLang && sp.models?.includes(nextKey)
-                  );
-                  const defId = c.default_speaker_by_lang?.[targetLang];
-                  const defSp = defId
-                    ? c.speakers.find((sp) => sp.id === defId && sp.models?.includes(nextKey))
-                    : undefined;
-                  const fallback = c.speakers.find((sp) => sp.models?.includes(nextKey));
-                  const chosen = match ?? defSp ?? fallback;
-                  if (chosen) setSpeakerId(chosen.id);
-                }
+      <Suspense fallback={null}>
+        {speakerModalOpen && project && (
+          <SpeakerAssignModal
+            project={project}
+            catalog={catalog}
+            preferredSpeakerId={speakerId}
+            preferredModelId={ttsModel}
+            onClose={() => {
+              if (project.status === "awaiting_voices") {
+                dismissedSpeakerPromptRef.current.add(project.id);
               }
-            }).catch((e) => {
-              setError(e instanceof Error ? e.message : "Failed to reload voice catalog");
-            });
-            refreshMeta();
-          }}
-        />
-      )}
+              setSpeakerModalOpen(false);
+            }}
+            onSubmit={handleAssignSpeakers}
+          />
+        )}
 
-      <BetaXRayDrawer
-        open={xrayOpen}
-        onClose={() => setXrayOpen(false)}
-        activeTtsModel={activeTtsModel}
-        telemetry={telemetry}
-        hostedQuota={health?.hosted_quota}
-        bugs={bugs}
-        segments={project?.segments ?? []}
-        onExportFeedback={handleExportFeedback}
-      />
+        {exportOpen && project && (
+          <ExportModal
+            project={project}
+            onClose={() => setExportOpen(false)}
+            onRebuild={handleRebuildExport}
+          />
+        )}
+
+        {flagSegment && (
+          <FlagQuirkModal
+            segment={flagSegment}
+            onClose={() => setFlagSegment(null)}
+            onSubmit={handleFlagSubmit}
+          />
+        )}
+
+        {settingsOpen && (
+          <SettingsModal
+            tabLayout={tabLayout}
+            onTabLayoutChange={handleTabLayoutChange}
+            labMode={labMode}
+            onLabModeChange={handleLabModeChange}
+            onExportFeedback={() => void handleTopExportFeedback()}
+            exportingFeedback={exportingFeedback}
+            feedbackExported={feedbackExported}
+            onToggleXRay={() => {
+              setXrayOpen((v) => !v);
+              refreshMeta();
+            }}
+            xrayOpen={xrayOpen}
+            onClose={() => setSettingsOpen(false)}
+            onSaved={() => {
+              api.catalog().then((c) => {
+                setCatalog(c);
+                const enabled = c.enabled_tts_models ?? ["bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"];
+                if (!enabled.includes(ttsModel)) {
+                  const nextModel = enabled[0];
+                  const nextKey =
+                    nextModel === "bulbul:v4-pro"
+                      ? "pro"
+                      : nextModel === "bulbul:v4-flash"
+                      ? "flash"
+                      : "v3";
+                  setTtsModel(nextModel);
+                  if (nextModel === "bulbul:v3") {
+                    const firstV3 = c.speakers.find((sp) => sp.models?.includes("v3"));
+                    if (firstV3) setSpeakerId(firstV3.id);
+                  } else {
+                    const match = c.speakers.find(
+                      (sp) => sp.lang === targetLang && sp.models?.includes(nextKey)
+                    );
+                    const defId = c.default_speaker_by_lang?.[targetLang];
+                    const defSp = defId
+                      ? c.speakers.find((sp) => sp.id === defId && sp.models?.includes(nextKey))
+                      : undefined;
+                    const fallback = c.speakers.find((sp) => sp.models?.includes(nextKey));
+                    const chosen = match ?? defSp ?? fallback;
+                    if (chosen) setSpeakerId(chosen.id);
+                  }
+                }
+              }).catch((e) => {
+                setError(e instanceof Error ? e.message : "Failed to reload voice catalog");
+              });
+              refreshMeta();
+            }}
+          />
+        )}
+
+        {xrayOpen && (
+          <BetaXRayDrawer
+            open={xrayOpen}
+            onClose={() => setXrayOpen(false)}
+            activeTtsModel={activeTtsModel}
+            telemetry={telemetry}
+            hostedQuota={health?.hosted_quota}
+            bugs={bugs}
+            segments={project?.segments ?? []}
+            onExportFeedback={handleExportFeedback}
+          />
+        )}
+      </Suspense>
 
       {confirmState && (
         <Modal
           ariaLabel={confirmState.title}
-          onClose={() => setConfirmState(null)}
+          onClose={() => {
+            if (!confirmBusy) {
+              setConfirmError(null);
+              setConfirmState(null);
+            }
+          }}
           maxWidthClass="max-w-sm"
         >
           <div className="space-y-4 p-5">
@@ -1921,24 +2048,95 @@ export default function App() {
               <h3 className="mt-1 text-base font-bold text-ink">{confirmState.title}</h3>
               <p className="mt-1 text-xs leading-relaxed text-mute">{confirmState.body}</p>
             </div>
+            {confirmError && (
+              <div role="alert" className="rounded-lg border border-sig-no/50 bg-sig-no/10 px-3 py-2 text-xs text-sig-no-ink">
+                {confirmError}
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmState(null)}
+                disabled={confirmBusy}
+                onClick={() => {
+                  setConfirmError(null);
+                  setConfirmState(null);
+                }}
+                className="studio-btn studio-btn-ghost px-4 py-1.5 text-xs disabled:opacity-50"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  const fn = confirmState.onConfirm;
+                  setConfirmBusy(true);
+                  setConfirmError(null);
+                  try {
+                    await fn();
+                    setConfirmState(null);
+                  } catch (e) {
+                    setConfirmError(e instanceof Error ? e.message : "Action failed.");
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className="rounded-lg border border-sig-no bg-sig-no px-4 py-1.5 text-xs font-bold text-sig-on-no transition hover:brightness-105 disabled:opacity-60"
+              >
+                {confirmBusy ? "Working…" : confirmState.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {liveConfirmOpen && (
+        <Modal
+          ariaLabel="Switch to LIVE API mode?"
+          onClose={() => setLiveConfirmOpen(false)}
+          maxWidthClass="max-w-sm"
+        >
+          <div className="space-y-4 p-5">
+            <div>
+              <div className="font-mono-num text-[11px] uppercase text-sig-or-ink">Billing Mode</div>
+              <h3 className="mt-1 text-base font-bold text-ink">Switch to LIVE API mode?</h3>
+              <p className="mt-1 text-xs leading-relaxed text-mute">
+                New dubs, uncached line edits, and Content Studio runs will use real Sarvam API credits. Previously cached segments stay free.
+              </p>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-2">
+              <input
+                type="checkbox"
+                checked={liveConfirmSkipSession}
+                onChange={(e) => setLiveConfirmSkipSession(e.target.checked)}
+                className="h-4 w-4 accent-[var(--or)]"
+              />
+              <span>Don&apos;t ask again this session</span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLiveConfirmOpen(false)}
                 className="studio-btn studio-btn-ghost px-4 py-1.5 text-xs"
               >
                 {t("common.cancel")}
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  const fn = confirmState.onConfirm;
-                  setConfirmState(null);
-                  await fn();
+                onClick={() => {
+                  if (liveConfirmSkipSession) {
+                    try {
+                      window.sessionStorage.setItem(LIVE_CONFIRM_SKIP_KEY, "1");
+                    } catch {
+                      // ignore storage errors
+                    }
+                  }
+                  setLiveConfirmOpen(false);
+                  void applyDryRunChange(false);
                 }}
-                className="rounded-lg border border-sig-no bg-sig-no px-4 py-1.5 text-xs font-bold text-[#131313] transition hover:brightness-105"
+                className="studio-btn studio-btn-primary px-4 py-1.5 text-xs font-bold"
               >
-                {confirmState.confirmLabel}
+                Switch to LIVE
               </button>
             </div>
           </div>
