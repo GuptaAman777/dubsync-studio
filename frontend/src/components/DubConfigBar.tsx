@@ -294,7 +294,7 @@ export function DubConfigBar({
   const fallbackNote =
     !catalogLoading && hasAnyV4Enabled && !hasNativeV4 ? (
       <div className="flex items-start gap-1.5">
-        <Globe2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFB053]" />
+        <Globe2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sig-am-ink" />
         <span>
           {t("config.noNativeV4", { lang: targetLang })}
           {v3List.length > 0 ? t("config.orClassicV3") : "."}
@@ -313,8 +313,8 @@ export function DubConfigBar({
         }}
         className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
           showCrossLingual
-            ? "border-[#6FD39C]/70 bg-[#6FD39C]/10 text-[#6FD39C]"
-            : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-[#FFB053] hover:text-[#FFB053]"
+            ? "border-sig-ok/70 bg-sig-ok/10 text-sig-ok-ink"
+            : "border-hair/[0.09] bg-inset text-mute hover:border-sig-am hover:text-sig-am-ink"
         }`}
       >
         <span className="flex items-center gap-1.5">
@@ -356,7 +356,7 @@ export function DubConfigBar({
       aria-label="Dubbing configuration"
       className={`studio-card mx-auto transition ${
         hasConfigChanged && showRedubAction
-          ? "border-[#E96C2F]/60 bg-[#1C1F38]"
+          ? "border-sig-or/60 bg-inset"
           : ""
       } ${compact ? "mb-3 px-3.5 py-3" : "max-w-5xl px-4 py-3.5"}`}
     >
@@ -364,7 +364,7 @@ export function DubConfigBar({
         {/* 1. Target Language */}
         <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
           <div className="flex h-6 items-center">
-            <span className="text-[11px] font-medium text-[#8E93B8]">
+            <span className="text-[11px] font-medium text-mute">
               {t("config.targetLang")}
             </span>
           </div>
@@ -380,7 +380,7 @@ export function DubConfigBar({
         {/* 2. Localization Style */}
         <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
           <div className="flex h-6 items-center">
-            <span className="text-[11px] font-medium text-[#8E93B8]">
+            <span className="text-[11px] font-medium text-mute">
               {t("config.style")}
             </span>
           </div>
@@ -398,9 +398,9 @@ export function DubConfigBar({
         {numSpeakers > 1 && onNumSpeakersChange ? (
           <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
             <div className="flex h-6 items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#8E93B8]">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-mute">
                 <span>Voices &amp; Genders</span>
-                <span className="font-mono-num rounded bg-[#FFB053]/[0.12] px-1.5 py-px text-[11px] text-[#FFB053]">
+                <span className="font-mono-num rounded bg-sig-am/[0.12] px-1.5 py-px text-[11px] text-sig-am-ink">
                   Per speaker
                 </span>
               </span>
@@ -414,12 +414,12 @@ export function DubConfigBar({
                 onClick={onOpenSpeakers}
                 className={`flex h-9 w-full items-center justify-between gap-2 rounded-lg border px-3 text-xs font-semibold transition disabled:cursor-not-allowed ${
                   projectStatus === "awaiting_voices"
-                    ? "border-[#FFB053]/50 bg-[#FFB053]/[0.12] text-[#FFB053] hover:bg-[#FFB053]/[0.18]"
-                    : "border-white/[0.09] bg-[#1C1F38] text-[#E4E6F2] hover:border-white/[0.18] hover:bg-[#232746]"
+                    ? "border-sig-am/50 bg-sig-am/[0.12] text-sig-am-ink hover:bg-sig-am/[0.18]"
+                    : "border-hair/[0.09] bg-inset text-ink hover:border-hair/[0.18] hover:bg-elevated"
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <Users className="h-3.5 w-3.5 shrink-0 text-[#FFB053]" />
+                  <Users className="h-3.5 w-3.5 shrink-0 text-sig-am-ink" />
                   <span className="truncate">
                     Assign {detectedSpeakersCount}{" "}
                     {detectedSpeakersCount === 1 ? "speaker voice" : "speaker voices"}
@@ -430,9 +430,9 @@ export function DubConfigBar({
             ) : (
               <div
                 title="Each detected speaker gets their own gender filter and voice picker after diarization finishes."
-                className="flex h-9 w-full items-center gap-2 rounded-lg border border-white/[0.08] bg-[#101223] px-3 text-xs text-[#8E93B8]"
+                className="flex h-9 w-full items-center gap-2 rounded-lg border border-hair/[0.08] bg-canvas px-3 text-xs text-mute"
               >
-                <Users className="h-3.5 w-3.5 shrink-0 text-[#FFB053]/80" />
+                <Users className="h-3.5 w-3.5 shrink-0 text-sig-am-ink/80" />
                 <span className="truncate">Pick voice &amp; gender per speaker after detection</span>
               </div>
             )}
@@ -440,7 +440,7 @@ export function DubConfigBar({
         ) : (
         <div className={`min-w-0 flex flex-col gap-1.5 ${isProcessing ? "opacity-65" : ""}`}>
           <div className="flex h-6 items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#8E93B8]">
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-mute">
               <span>{t("config.voiceModel")}</span>
               {!catalogLoading && (
                 <span
@@ -449,13 +449,13 @@ export function DubConfigBar({
                       ? t("config.matchingVoiceOne")
                       : t("config.matchingVoices", { count: speakerOptions.length })
                   }
-                  className="font-mono-num rounded bg-white/[0.06] px-1.5 py-px text-[11px] text-[#B8BCD4]"
+                  className="font-mono-num rounded bg-hair/[0.06] px-1.5 py-px text-[11px] text-ink-2"
                 >
                   {speakerOptions.length}
                 </span>
               )}
               {genderFilter !== "all" && (
-                <span className="font-mono-num rounded bg-[#8196F8]/15 px-1.5 py-px text-[11px] text-[#A8B8FF]">
+                <span className="font-mono-num rounded bg-sig-ind/15 px-1.5 py-px text-[11px] text-sig-ind-soft">
                   {genderFilter === "Male" ? "M" : "F"}
                 </span>
               )}
@@ -502,10 +502,10 @@ export function DubConfigBar({
                         title={g.title}
                         onClick={() => handleGenderClick(g.id)}
                         aria-pressed={active}
-                        className={`relative z-10 h-6 whitespace-nowrap rounded-md px-3 text-[11px] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8] disabled:cursor-not-allowed ${
+                        className={`relative z-10 h-6 whitespace-nowrap rounded-md px-3 text-[11px] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sig-ind disabled:cursor-not-allowed ${
                           active
-                            ? "text-[#E4E6F2]"
-                            : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                            ? "text-ink"
+                            : "text-mute hover:text-ink-2"
                         }`}
                       >
                         {g.label}
@@ -514,7 +514,7 @@ export function DubConfigBar({
                   })}
                 </div>
                 {!catalogLoading && (
-                  <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                  <span className="font-mono-num text-[11px] text-mute">
                     {speakerOptions.length === 1
                       ? t("config.matchingVoiceOne")
                       : t("config.matchingVoices", { count: speakerOptions.length })}
@@ -534,12 +534,12 @@ export function DubConfigBar({
             {onNumSpeakersChange && (
               <div className={`flex min-w-0 flex-col gap-1.5 ${showRedubAction && onRedubVideo ? "shrink-0" : "flex-1"} ${isProcessing ? "opacity-65" : ""}`}>
                 <div className="flex h-6 items-center">
-                  <span className="text-[11px] font-medium text-[#8E93B8]">Speakers</span>
+                  <span className="text-[11px] font-medium text-mute">Speakers</span>
                 </div>
                 <div
                   role="group"
                   aria-label="Number of speakers"
-                  className="inline-flex h-9 items-center rounded-lg border border-white/[0.09] bg-[#101223] p-1"
+                  className="inline-flex h-9 items-center rounded-lg border border-hair/[0.09] bg-canvas p-1"
                 >
                   {[1, 2, 3, 4].map((n) => {
                     const active = numSpeakers === n;
@@ -557,8 +557,8 @@ export function DubConfigBar({
                         }
                         className={`font-mono-num h-7 min-w-[34px] rounded-md px-2 text-[11px] font-semibold transition-colors duration-150 disabled:cursor-not-allowed ${
                           active
-                            ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                            : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                            ? "bg-elevated text-ink shadow-sm"
+                            : "text-mute hover:text-ink-2"
                         }`}
                       >
                         {n}P
@@ -577,7 +577,7 @@ export function DubConfigBar({
                 onClick={onRedubVideo}
                 className={`studio-btn relative flex h-9 min-w-[140px] flex-1 items-center justify-center gap-2 overflow-hidden whitespace-nowrap px-4 text-xs font-semibold ${
                   isProcessing
-                    ? "cursor-wait border border-[#E96C2F]/35 bg-[#1C1F38] text-[#B8BCD4]"
+                    ? "cursor-wait border border-sig-or/35 bg-inset text-ink-2"
                     : hasConfigChanged
                     ? "studio-btn-primary shadow-sm"
                     : "studio-btn-secondary"
@@ -591,14 +591,14 @@ export function DubConfigBar({
                 {isProcessing && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 start-0 bg-[#E96C2F]/[0.18] transition-[width] duration-300"
+                    className="pointer-events-none absolute inset-y-0 start-0 bg-sig-or/[0.18] transition-[width] duration-300"
                     style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-2">
                   {isProcessing ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 text-[#FFB053] motion-safe:animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 text-sig-am-ink motion-safe:animate-spin" />
                       <span>{t("config.redubbing", { pct: progressPct })}</span>
                     </>
                   ) : (
@@ -618,7 +618,7 @@ export function DubConfigBar({
         <div
           role="status"
           aria-live="polite"
-          className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-[#FFB053]/30 bg-[#FFB053]/10 px-3 py-1.5 text-xs text-[#FFB053]"
+          className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-sig-am/30 bg-sig-am/10 px-3 py-1.5 text-xs text-sig-am-ink"
         >
           <Globe2 className="h-3.5 w-3.5 shrink-0" />
           <span>{genderNotice}</span>
@@ -641,18 +641,18 @@ export function DubConfigBar({
               isProcessing && !stemBusy ? "opacity-65" : ""
             } ${
               stemBusy
-                ? "border-[#E96C2F]/45 bg-[#1C1F38]"
+                ? "border-sig-or/45 bg-inset"
                 : stemsUnavailable
-                ? "border-[#FFB053]/25 bg-[#101223]/70"
+                ? "border-sig-am/25 bg-canvas/70"
                 : effectivePreserveStems
-                ? "border-[#6FD39C]/35 bg-[#6FD39C]/[0.06] hover:border-[#6FD39C]/50 hover:bg-[#6FD39C]/[0.08]"
-                : "border-white/[0.09] bg-[#101223]/70 hover:border-white/[0.18] hover:bg-[#1C1F38]/60"
+                ? "border-sig-ok/35 bg-sig-ok/[0.06] hover:border-sig-ok/50 hover:bg-sig-ok/[0.08]"
+                : "border-hair/[0.09] bg-canvas/70 hover:border-hair/[0.18] hover:bg-inset/60"
             }`}
           >
             {stemBusy && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 start-0 bg-[#E96C2F]/[0.16] transition-[width] duration-200"
+                className="pointer-events-none absolute inset-y-0 start-0 bg-sig-or/[0.16] transition-[width] duration-200"
                 style={{ width: `${clampedPct}%` }}
               />
             )}
@@ -661,12 +661,12 @@ export function DubConfigBar({
               <div
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
                   stemBusy
-                    ? "border-[#E96C2F]/40 bg-[#E96C2F]/[0.14] text-[#FFB053]"
+                    ? "border-sig-or/40 bg-sig-or/[0.14] text-sig-am-ink"
                     : stemsUnavailable
-                    ? "border-[#FFB053]/30 bg-[#FFB053]/[0.10] text-[#FFB053]"
+                    ? "border-sig-am/30 bg-sig-am/[0.10] text-sig-am-ink"
                     : effectivePreserveStems
-                    ? "border-[#6FD39C]/35 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
-                    : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8]"
+                    ? "border-sig-ok/35 bg-sig-ok/[0.12] text-sig-ok-ink"
+                    : "border-hair/[0.09] bg-inset text-mute"
                 }`}
               >
                 {stemBusy ? (
@@ -677,18 +677,18 @@ export function DubConfigBar({
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] font-semibold text-[#E4E6F2]">
+                  <span className="text-[13px] font-semibold text-ink">
                     Preserve Original Background
                   </span>
                   {stemsUnavailable ? (
                     <span
                       title="AI stem weights are not installed on this CPU-only host (disabled to prevent center-panned vocal bleed)"
-                      className="font-mono-num rounded bg-[#FFB053]/[0.14] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-[#FFB053]"
+                      className="font-mono-num rounded bg-sig-am/[0.14] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-sig-am-ink"
                     >
                       CPU-only · Unavailable
                     </span>
                   ) : (
-                    <span className="font-mono-num rounded bg-[#8196F8]/[0.12] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-[#A8B8FF]">
+                    <span className="font-mono-num rounded bg-sig-ind/[0.12] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-sig-ind-soft">
                       AI Stems
                     </span>
                   )}
@@ -701,16 +701,16 @@ export function DubConfigBar({
                         ? "View local stem separation setup (requirements-ml.txt) in Settings"
                         : "Switch stem separation GPU / CPU compute in Settings"
                     }
-                    className="font-mono-num inline-flex min-h-[24px] items-center gap-1 rounded-md border border-[#8E93B8]/35 bg-[#1C1F38] px-2 py-0.5 text-[11px] font-semibold uppercase text-[#E4E6F2] transition hover:border-[#8196F8]/60 hover:bg-[#232746] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="font-mono-num inline-flex min-h-[24px] items-center gap-1 rounded-md border border-mute/35 bg-inset px-2 py-0.5 text-[11px] font-semibold uppercase text-ink transition hover:border-sig-ind/60 hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <Cpu className="h-3 w-3 text-[#8E93B8]" />
+                    <Cpu className="h-3 w-3 text-mute" />
                     <span>{activeStemDevice}</span>
                   </button>
                 </div>
                 <p
                   role={stemBusy ? "status" : undefined}
                   aria-live={stemBusy ? "polite" : undefined}
-                  className="mt-0.5 text-xs text-[#8E93B8]"
+                  className="mt-0.5 text-xs text-mute"
                 >
                   {stemsUnavailable ? (
                     publicDemoMode
@@ -744,7 +744,7 @@ export function DubConfigBar({
                     onChange={(e) => onStemVolumeChange(Number(e.target.value))}
                     className="studio-range w-24 disabled:opacity-50"
                   />
-                  <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                  <span className="font-mono-num text-[11px] text-mute">
                     {Math.round(effectiveStemVol * 100)}% bed · auto-duck
                   </span>
                 </div>
@@ -754,7 +754,7 @@ export function DubConfigBar({
                 <span
                   role="status"
                   aria-live="polite"
-                  className="font-mono-num rounded-md bg-[#E96C2F]/20 px-2.5 py-1 text-xs font-semibold text-[#FFB053]"
+                  className="font-mono-num rounded-md bg-sig-or/20 px-2.5 py-1 text-xs font-semibold text-sig-am-ink"
                 >
                   {clampedPct}%
                 </span>
@@ -775,7 +775,7 @@ export function DubConfigBar({
                 onClick={() => {
                   if (!controlsLocked) onPreserveStemsChange(!effectivePreserveStems);
                 }}
-                className={`flex min-h-[28px] items-center gap-2.5 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8] ${
+                className={`flex min-h-[28px] items-center gap-2.5 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind ${
                   stemsUnavailable
                     ? "cursor-not-allowed opacity-60"
                     : "disabled:cursor-wait"
@@ -784,10 +784,10 @@ export function DubConfigBar({
                 <span
                   className={`font-mono-num text-[11px] font-semibold uppercase tracking-wide ${
                     stemsUnavailable
-                      ? "text-[#FFB053]"
+                      ? "text-sig-am-ink"
                       : effectivePreserveStems
-                      ? "text-[#6FD39C]"
-                      : "text-[#8E93B8]"
+                      ? "text-sig-ok-ink"
+                      : "text-mute"
                   }`}
                 >
                   {stemsUnavailable ? "LOCKED OFF" : effectivePreserveStems ? "ON" : "OFF"}
@@ -807,7 +807,7 @@ export function DubConfigBar({
       })()}
 
       {numSpeakers === 1 && !catalogLoading && hasAnyV4Enabled && !hasNativeV4 && (
-        <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-[#FFB053]/30 bg-[#FFB053]/10 px-3 py-1.5 text-xs text-[#FFB053]">
+        <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-sig-am/30 bg-sig-am/10 px-3 py-1.5 text-xs text-sig-am-ink">
           <Globe2 className="h-3.5 w-3.5 shrink-0" />
           <span>
             {t("config.noNativeV4", { lang: targetLang })}

@@ -49,14 +49,14 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
   return (
     <Modal ariaLabel={t("flag.title", { model: segModel })} onClose={onClose} maxWidthClass="max-w-md" allowOverflowVisible>
       <form onSubmit={handleSubmit} noValidate className="space-y-4 overflow-y-auto p-6">
-        <div className="flex items-center justify-between border-b border-white/[0.09] pb-3">
+        <div className="flex items-center justify-between border-b border-hair/[0.09] pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.10] bg-[#FFB053]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-hair/[0.10] bg-sig-am">
               <PixelIcon kind="bug" className="h-4 w-4" />
             </div>
             <div>
-              <div className="font-mono-num text-[11px] uppercase text-[#FFB053]">{t("flag.kicker")}</div>
-              <h3 className="text-sm font-bold text-[#E4E6F2]">
+              <div className="font-mono-num text-[11px] uppercase text-sig-am-ink">{t("flag.kicker")}</div>
+              <h3 className="text-sm font-bold text-ink">
                 {t("flag.title", { model: segModel })}
               </h3>
             </div>
@@ -65,27 +65,27 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
             type="button"
             onClick={onClose}
             aria-label="Close flag dialog"
-            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1 text-[#8E93B8] hover:border-white/[0.10] hover:text-[#E4E6F2]"
+            className="rounded-lg border border-hair/[0.09] bg-canvas p-1 text-mute hover:border-hair/[0.10] hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {err && (
-          <div role="alert" className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-3 py-2 text-xs text-[#FF8A80]">
+          <div role="alert" className="rounded-lg border border-sig-no bg-sig-no/10 px-3 py-2 text-xs text-sig-no-ink">
             {err}
           </div>
         )}
 
-        <div className="rounded-lg border border-white/[0.09] bg-[#101223] p-2.5 text-[11px] text-[#8E93B8]">
-          <span className="font-mono-num text-[11px] text-[#8196F8]">
+        <div className="rounded-lg border border-hair/[0.09] bg-canvas p-2.5 text-[11px] text-mute">
+          <span className="font-mono-num text-[11px] text-sig-ind-ink">
             {(segment.start_ms / 1000).toFixed(1)}s
           </span>{" "}
-          · <span className="text-[#E4E6F2]">{segment.tagged_text}</span>
+          · <span className="text-ink">{segment.tagged_text}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1 text-xs font-medium text-[#8E93B8]">
+          <div className="space-y-1 text-xs font-medium text-mute">
             <span>{t("flag.severity")}</span>
             <PixelSelect
               ariaLabel={t("flag.severity")}
@@ -99,7 +99,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
               ]}
             />
           </div>
-          <div className="space-y-1 text-xs font-medium text-[#8E93B8]">
+          <div className="space-y-1 text-xs font-medium text-mute">
             <span>{t("flag.category")}</span>
             <PixelSelect
               ariaLabel={t("flag.category")}
@@ -118,18 +118,18 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
           </div>
         </div>
 
-        <label className="block space-y-1 text-xs font-medium text-[#8E93B8]">
+        <label className="block space-y-1 text-xs font-medium text-mute">
           {t("flag.fieldTitle")}
           <input
             value={title}
             maxLength={120}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. <whisper> faded halfway through sentence"
-            className="pixel-select w-full px-3 py-2 text-xs text-[#E4E6F2]"
+            className="pixel-select w-full px-3 py-2 text-xs text-ink"
           />
         </label>
 
-        <label className="block space-y-1 text-xs font-medium text-[#8E93B8]">
+        <label className="block space-y-1 text-xs font-medium text-mute">
           {t("flag.notes")}
           <textarea
             rows={3}
@@ -137,7 +137,7 @@ export function FlagQuirkModal({ segment, onClose, onSubmit }: FlagQuirkModalPro
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Describe what you heard vs. expected..."
-            className="pixel-select w-full px-3 py-2 text-xs text-[#E4E6F2]"
+            className="pixel-select w-full px-3 py-2 text-xs text-ink"
           />
         </label>
 

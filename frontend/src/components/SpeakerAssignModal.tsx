@@ -113,21 +113,21 @@ export function SpeakerAssignModal({
       maxWidthClass="max-w-3xl"
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] bg-[#121428] px-5 py-4">
+      <div className="flex items-start justify-between gap-3 border-b border-hair/[0.08] bg-chrome px-5 py-4">
         <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E96C2F]/30 bg-[#E96C2F]/[0.12] text-[#FFB053]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sig-or/30 bg-sig-or/[0.12] text-sig-am-ink">
             <Users className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-[#E4E6F2]">
+            <h2 className="text-base font-semibold text-ink">
               {isReassign ? "Reassign Speaker Voices" : "Assign Voices to Detected Speakers"}
             </h2>
-            <p className="mt-0.5 text-xs text-[#8E93B8]">
+            <p className="mt-0.5 text-xs text-mute">
               Detected{" "}
-              <span className="font-mono-num text-[#E4E6F2]">{detected.length}</span>{" "}
+              <span className="font-mono-num text-ink">{detected.length}</span>{" "}
               {detected.length === 1 ? "speaker" : "speakers"} in{" "}
-              <span className="text-[#B8BCD4]">{project.title}</span>. Preview each voice clip and pick a{" "}
-              <span className="font-mono-num text-[#8196F8]">{project.target_language}</span> dubbing voice.
+              <span className="text-ink-2">{project.title}</span>. Preview each voice clip and pick a{" "}
+              <span className="font-mono-num text-sig-ind-ink">{project.target_language}</span> dubbing voice.
             </p>
           </div>
         </div>
@@ -135,7 +135,7 @@ export function SpeakerAssignModal({
           type="button"
           onClick={handleClose}
           aria-label="Close speaker assignment"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] transition hover:border-white/[0.16] hover:text-[#E4E6F2]"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hair/[0.09] bg-inset text-mute transition hover:border-hair/[0.16] hover:text-ink"
         >
           <X className="h-4 w-4" />
         </button>
@@ -146,7 +146,7 @@ export function SpeakerAssignModal({
         {(submitError || preview.previewError) && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2.5 text-xs text-[#FF8A80]"
+            className="flex items-start gap-2 rounded-lg border border-sig-no/30 bg-sig-no/10 px-3.5 py-2.5 text-xs text-sig-no-ink"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{submitError || preview.previewError}</span>
@@ -154,7 +154,7 @@ export function SpeakerAssignModal({
         )}
 
         {detected.length === 0 ? (
-          <div className="rounded-lg border border-white/[0.08] bg-[#16182D] px-4 py-8 text-center text-xs text-[#8E93B8]">
+          <div className="rounded-lg border border-hair/[0.08] bg-panel px-4 py-8 text-center text-xs text-mute">
             No speakers were detected for this project.
           </div>
         ) : (
@@ -177,7 +177,7 @@ export function SpeakerAssignModal({
             return (
               <div
                 key={sp.label}
-                className="rounded-xl border border-white/[0.09] bg-[#16182D] p-3.5 transition hover:border-white/[0.14]"
+                className="rounded-xl border border-hair/[0.09] bg-panel p-3.5 transition hover:border-hair/[0.14]"
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   {/* Left: Speaker Info + Preview */}
@@ -189,7 +189,7 @@ export function SpeakerAssignModal({
                         <span className={`h-1.5 w-1.5 rounded-full ${style.dotCls}`} />
                         {sp.display_name || style.label}
                       </span>
-                      <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                      <span className="font-mono-num text-[11px] text-mute">
                         {sp.segment_count} {sp.segment_count === 1 ? "line" : "lines"} ·{" "}
                         {formatTimecodeMs(sp.total_duration_ms, true)}
                       </span>
@@ -199,8 +199,8 @@ export function SpeakerAssignModal({
                         onClick={() => togglePreview(sp.label, sp.preview_url)}
                         className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                           isPlaying
-                            ? "border-[#E96C2F]/50 bg-[#E96C2F]/[0.16] text-[#FFB053]"
-                            : "border-white/[0.09] bg-[#1C1F38] text-[#B8BCD4] hover:border-white/[0.18] hover:text-[#E4E6F2]"
+                            ? "border-sig-or/50 bg-sig-or/[0.16] text-sig-am-ink"
+                            : "border-hair/[0.09] bg-inset text-ink-2 hover:border-hair/[0.18] hover:text-ink"
                         }`}
                       >
                         {isPlaying ? (
@@ -213,7 +213,7 @@ export function SpeakerAssignModal({
                     </div>
 
                     {sp.sample_text && (
-                      <p className="line-clamp-2 rounded-lg bg-[#101223] px-3 py-2 text-xs leading-relaxed text-[#B8BCD4]">
+                      <p className="line-clamp-2 rounded-lg bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-2">
                         “{sp.sample_text}”
                       </p>
                     )}
@@ -222,13 +222,13 @@ export function SpeakerAssignModal({
                   {/* Right: Gender Filter + Voice Selector */}
                   <div className="w-full shrink-0 space-y-1.5 sm:w-[270px]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-[#8E93B8]">
+                      <span className="text-[11px] font-medium text-mute">
                         Assigned Voice
                       </span>
                       <div
                         role="group"
                         aria-label={`Filter voices by gender for ${sp.display_name}`}
-                        className="inline-flex rounded-md bg-[#101223] p-0.5 ring-1 ring-white/10"
+                        className="inline-flex rounded-md bg-canvas p-0.5 ring-1 ring-hair/10"
                       >
                         {(
                           [
@@ -248,8 +248,8 @@ export function SpeakerAssignModal({
                               }
                               className={`rounded px-1.5 py-0.5 text-[11px] font-semibold transition ${
                                 active
-                                  ? "bg-[#232746] text-[#E4E6F2]"
-                                  : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                                  ? "bg-elevated text-ink"
+                                  : "text-mute hover:text-ink-2"
                               }`}
                             >
                               {g.label}
@@ -284,8 +284,8 @@ export function SpeakerAssignModal({
       </div>
 
       {/* Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] bg-[#121428] px-5 py-3.5">
-        <p className="text-[11px] text-[#8E93B8]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hair/[0.08] bg-chrome px-5 py-3.5">
+        <p className="text-[11px] text-mute">
           {isReassign
             ? "Transcript stays cached — only translation, LLM, TTS, and mix re-run."
             : "Mixed male/female voices are automatically split by gender for accurate verbs."}

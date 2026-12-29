@@ -101,11 +101,11 @@ export function Modal({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
-      className="step-backdrop-in fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#0B0D1C]/88 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:items-center sm:p-4"
+      className="step-backdrop-in fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-scrim/[0.72] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:items-center sm:p-4"
     >
       <div
         ref={dialogRef}
-        className={`studio-card border-white/[0.10] shadow-2xl shadow-black/60 step-scale-in flex max-h-[90dvh] w-full flex-col ${maxWidthClass} ${
+        className={`studio-card border-hair/[0.10] shadow-2xl shadow-black/60 step-scale-in flex max-h-[90dvh] w-full flex-col ${maxWidthClass} ${
           allowOverflowVisible ? "overflow-visible" : "overflow-hidden"
         }`}
       >

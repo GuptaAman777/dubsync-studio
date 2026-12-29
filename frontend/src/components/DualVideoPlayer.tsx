@@ -528,15 +528,15 @@ export function DualVideoPlayer({
     <div
       ref={playerBoxRef}
       className={`studio-card flex w-full min-w-0 max-w-full flex-col overflow-hidden ${
-        isFullscreen ? "h-screen w-screen rounded-none border-0 bg-[#101223]" : ""
+        isFullscreen ? "h-screen w-screen rounded-none border-0 bg-canvas" : ""
       }`}
     >
       {/* Audio Track Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hair/[0.08] bg-panel px-3.5 py-2.5">
         <div
           role="group"
           aria-label="Audio track selection"
-          className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-[#101223] p-0.5 ring-1 ring-white/[0.08]"
+          className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-canvas p-0.5 ring-1 ring-hair/[0.08]"
         >
           <button
             type="button"
@@ -544,12 +544,12 @@ export function DualVideoPlayer({
             onClick={() => setTrackMode("original")}
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "original"
-                ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                ? "bg-elevated text-ink shadow-sm"
+                : "text-mute hover:text-ink-2"
             }`}
           >
             {trackMode === "original" && (
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#8196F8]" />
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sig-ind" />
             )}
             <span>{t("player.original")}</span>
           </button>
@@ -560,12 +560,12 @@ export function DualVideoPlayer({
             title={dubModelTitle}
             className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "dubbed"
-                ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                ? "bg-elevated text-ink shadow-sm"
+                : "text-mute hover:text-ink-2"
             }`}
           >
             {trackMode === "dubbed" && (
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E96C2F]" />
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sig-or" />
             )}
             <span className="truncate">{t("player.dubbed", { model: dubModelLabel })}</span>
           </button>
@@ -575,12 +575,12 @@ export function DualVideoPlayer({
             onClick={() => setTrackMode("both")}
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               trackMode === "both"
-                ? "bg-[#232746] text-[#E4E6F2] shadow-sm"
-                : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                ? "bg-elevated text-ink shadow-sm"
+                : "text-mute hover:text-ink-2"
             }`}
           >
             {trackMode === "both" && (
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FFB053]" />
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sig-am" />
             )}
             <span>{t("player.sideBySide")}</span>
           </button>
@@ -592,13 +592,13 @@ export function DualVideoPlayer({
           onClick={() => setShowSubs((s) => !s)}
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
             showSubs
-              ? "border-white/[0.11] bg-[#1C1F38] text-[#E4E6F2]"
-              : "border-white/[0.08] bg-transparent text-[#8E93B8] hover:bg-[#1C1F38]/70 hover:text-[#E4E6F2]"
+              ? "border-hair/[0.11] bg-inset text-ink"
+              : "border-hair/[0.08] bg-transparent text-mute hover:bg-inset/70 hover:text-ink"
           }`}
         >
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              showSubs ? "bg-[#FFB053]" : "bg-[#8E93B8]/45"
+              showSubs ? "bg-sig-am" : "bg-mute/45"
             }`}
           />
           <Subtitles className="h-3.5 w-3.5" />
@@ -608,7 +608,7 @@ export function DualVideoPlayer({
 
       {/* Video Stage */}
       <div
-        className={`relative flex w-full items-center justify-center bg-[#101223] ${
+        className={`relative flex w-full items-center justify-center bg-canvas ${
           isFullscreen ? "min-h-0 flex-1" : "aspect-video max-h-[50vh]"
         }`}
         onClick={(e) => {
@@ -776,7 +776,7 @@ export function DualVideoPlayer({
           <div
             role="alert"
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-x-3 top-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FFB053]/35 bg-[#16182D]/95 px-3 py-2 text-xs text-[#FFE0B5] shadow-lg"
+            className="absolute inset-x-3 top-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sig-am/35 bg-panel/95 px-3 py-2 text-xs text-sig-am-soft shadow-lg"
           >
             <span className="min-w-0 flex-1">{mediaError || "Browser suspended audio output. Click Retry Audio to resume sound."}</span>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -784,7 +784,7 @@ export function DualVideoPlayer({
                 type="button"
                 disabled={retrying}
                 onClick={() => void retryDubAudio()}
-                className="inline-flex min-h-[26px] items-center gap-1.5 rounded-lg bg-[#FFB053] px-2.5 py-1 text-[11px] font-semibold text-[#131313] transition hover:brightness-105 disabled:opacity-60"
+                className="inline-flex min-h-[26px] items-center gap-1.5 rounded-lg bg-sig-am px-2.5 py-1 text-[11px] font-semibold text-[#131313] transition hover:brightness-105 disabled:opacity-60"
               >
                 {retrying && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
                 <span>Retry Audio</span>
@@ -796,7 +796,7 @@ export function DualVideoPlayer({
                   setAudioCtxBlocked(false);
                 }}
                 aria-label="Dismiss audio alert"
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-[#FFE0B5]/80 transition hover:bg-white/[0.08] hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-sig-am-soft/80 transition hover:bg-hair/[0.08] hover:text-ink"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -807,7 +807,7 @@ export function DualVideoPlayer({
         {/* Live Subtitle Overlay */}
         {showSubs && subText && (
           <div className="pointer-events-none absolute inset-x-4 bottom-3.5 flex justify-center">
-            <div className="max-w-[90%] rounded-lg border border-white/[0.10] bg-[#101223]/[0.92] px-4 py-2 text-center text-sm font-medium leading-relaxed text-[#E4E6F2] shadow-lg">
+            <div className="max-w-[90%] rounded-lg border border-hair/[0.10] bg-canvas/[0.92] px-4 py-2 text-center text-sm font-medium leading-relaxed text-ink shadow-lg">
               {subText}
             </div>
           </div>
@@ -815,13 +815,13 @@ export function DualVideoPlayer({
       </div>
 
       {/* Transport Bar (dir=ltr keeps seek progress aligned with range thumb & timecode order in RTL) */}
-      <div dir="ltr" className="flex items-center gap-3 border-t border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
+      <div dir="ltr" className="flex items-center gap-3 border-t border-hair/[0.08] bg-panel px-3.5 py-2.5">
         <button
           type="button"
           onClick={togglePlay}
           title={buffering ? "Buffering dubbed audio..." : playing ? "Pause (Space · J/L ±5s)" : "Play (Space · J/L ±5s)"}
           aria-label={buffering ? "Buffering audio" : playing ? "Pause video" : "Play video"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E4E6F2]/[0.92] text-[#101223] transition hover:bg-[#E4E6F2]"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.92] text-canvas transition hover:bg-ink"
         >
           {buffering ? (
             <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
@@ -833,9 +833,9 @@ export function DualVideoPlayer({
         </button>
 
         <div className="font-mono-num shrink-0 text-xs">
-          <span className="text-[#E4E6F2]">{formatTimecodeMs(curMs, true)}</span>
-          <span className="mx-1 text-[#8E93B8]/60">/</span>
-          <span className="text-[#8E93B8]">{formatTimecodeMs(project.duration_ms, true)}</span>
+          <span className="text-ink">{formatTimecodeMs(curMs, true)}</span>
+          <span className="mx-1 text-mute/60">/</span>
+          <span className="text-mute">{formatTimecodeMs(project.duration_ms, true)}</span>
         </div>
 
         <input
@@ -862,7 +862,7 @@ export function DualVideoPlayer({
           }}
           className="studio-range min-w-0 flex-1"
           style={{
-            background: `linear-gradient(to right, #e96c2f ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%, rgba(180,183,214,0.18) ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%)`,
+            background: `linear-gradient(to right, #e96c2f ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%, rgba(var(--hair-rgb) / 0.18) ${Math.min(100, Math.max(0, (curMs / safeDuration) * 100))}%)`,
           }}
         />
 
@@ -872,11 +872,11 @@ export function DualVideoPlayer({
           className="shrink-0 opacity-75"
         >
           {trackMode === "original" ? (
-            <Volume2 className="h-4 w-4 text-[#8196F8]" />
+            <Volume2 className="h-4 w-4 text-sig-ind-ink" />
           ) : trackMode === "dubbed" ? (
-            <Volume2 className="h-4 w-4 text-[#E96C2F]" />
+            <Volume2 className="h-4 w-4 text-sig-or-ink" />
           ) : (
-            <Headphones className="h-4 w-4 text-[#FFB053]" />
+            <Headphones className="h-4 w-4 text-sig-am-ink" />
           )}
         </span>
 
@@ -885,7 +885,7 @@ export function DualVideoPlayer({
           onClick={() => void toggleFullscreen()}
           title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#B8BCD4] transition hover:bg-white/[0.06] hover:text-white"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 transition hover:bg-hair/[0.06] hover:text-ink"
         >
           {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </button>
@@ -903,16 +903,16 @@ export function DualVideoPlayer({
             if (el) el.inert = trackMode !== "both";
           }}
         >
-          <div className="space-y-3 border-t border-white/[0.08] bg-[#121428] px-3.5 py-3">
+          <div className="space-y-3 border-t border-hair/[0.08] bg-chrome px-3.5 py-3">
             <div className="grid gap-3 sm:grid-cols-2">
               {/* Original Volume */}
               <label className="flex flex-col gap-1.5 text-[11px]">
                 <span className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-semibold text-[#8196F8]">
+                  <span className="flex items-center gap-1.5 font-semibold text-sig-ind-ink">
                     {origVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                     {t("player.origVol")}
                   </span>
-                  <span className="font-mono-num font-semibold text-[#E4E6F2]">
+                  <span className="font-mono-num font-semibold text-ink">
                     {Math.round(origVol * 100)}%
                   </span>
                 </span>
@@ -931,11 +931,11 @@ export function DualVideoPlayer({
               {/* Dubbed Volume */}
               <label className="flex flex-col gap-1.5 text-[11px]">
                 <span className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-semibold text-[#E96C2F]">
+                  <span className="flex items-center gap-1.5 font-semibold text-sig-or-ink">
                     {dubVol === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                     {t("player.dubVol")}
                   </span>
-                  <span className="font-mono-num font-semibold text-[#E4E6F2]">
+                  <span className="font-mono-num font-semibold text-ink">
                     {Math.round(dubVol * 100)}%
                   </span>
                 </span>
@@ -953,8 +953,8 @@ export function DualVideoPlayer({
             </div>
 
             {/* L / R Stereo Split Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.09] pt-2.5">
-              <span className="flex items-center gap-1.5 font-mono-num text-[11px] font-semibold uppercase tracking-wide text-[#FFB053]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hair/[0.09] pt-2.5">
+              <span className="flex items-center gap-1.5 font-mono-num text-[11px] font-semibold uppercase tracking-wide text-sig-am-ink">
                 <Headphones className="h-3.5 w-3.5" />
                 {t("player.stereoSplit")}
               </span>
@@ -975,8 +975,8 @@ export function DualVideoPlayer({
                     onClick={() => handlePanClick(opt.id)}
                     className={`min-h-[36px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition sm:min-h-[28px] ${
                       panMode === opt.id
-                        ? "border-[#FFB053]/45 bg-[#FFB053]/[0.14] text-[#FFB053]"
-                        : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                        ? "border-sig-am/45 bg-sig-am/[0.14] text-sig-am-ink"
+                        : "border-hair/[0.09] bg-inset text-mute hover:border-hair/[0.16] hover:text-ink"
                     }`}
                   >
                     {opt.label}

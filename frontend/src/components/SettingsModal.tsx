@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n";
+import { useTheme } from "../theme";
 import type { ApiKeyVerifyResponse, AppSettings, DirBrowseResponse } from "../types";
 import type { TabLayout } from "./ProjectTabBar";
 import { PixelIcon } from "./PixelIcon";
@@ -57,6 +58,7 @@ export function SettingsModal({
   onSaved,
 }: SettingsModalProps) {
   const { t } = useI18n();
+  const { theme, setTheme } = useTheme();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -396,41 +398,33 @@ export function SettingsModal({
         className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[8px]"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#121428] px-6 py-4">
+        <div className="flex items-center border-b border-hair/[0.08] bg-chrome px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#8196F8]/15 text-[#8196F8]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sig-ind/15 text-sig-ind-ink">
               <PixelIcon kind="sliders" className="h-4 w-4" />
             </div>
-            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-[#E4E6F2]">
+            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
               {t("settings.title")}
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t("settings.close")}
-            className="rounded-lg p-1.5 text-[#8E93B8] transition hover:bg-[#1C1F38] hover:text-[#E4E6F2]"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6">
           {error && (
-            <div className="mt-4 rounded-lg border border-[#FF8A80]/50 bg-[#FF8A80]/10 px-3 py-2 text-xs text-[#FF8A80]">
+            <div className="mt-4 rounded-lg border border-sig-no/50 bg-sig-no/10 px-3 py-2 text-xs text-sig-no-ink">
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-14 text-xs text-[#8E93B8]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#E96C2F]" />
+            <div className="flex items-center justify-center gap-2 py-14 text-xs text-mute">
+              <Loader2 className="h-4 w-4 animate-spin text-sig-or-ink" />
               {t("settings.loading")}
             </div>
           ) : !settings ? (
             <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-              <p className="text-xs text-[#8E93B8]">{t("settings.loadFail")}</p>
+              <p className="text-xs text-mute">{t("settings.loadFail")}</p>
               <button
                 type="button"
                 onClick={loadSettings}
@@ -440,7 +434,7 @@ export function SettingsModal({
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-white/[0.08]">
+            <div className="divide-y divide-hair/[0.08]">
               {/* Mobile Quick Tools */}
               {(onExportFeedback || onToggleXRay) && (
                 <section className="grid grid-cols-2 gap-2.5 py-4 sm:hidden">
@@ -451,16 +445,16 @@ export function SettingsModal({
                       disabled={exportingFeedback}
                       className={`studio-btn h-10 w-full px-3 text-xs font-semibold disabled:cursor-wait disabled:opacity-60 ${
                         feedbackExported
-                          ? "border border-[#6FD39C]/45 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
+                          ? "border border-sig-ok/45 bg-sig-ok/[0.12] text-sig-ok-ink"
                           : "studio-btn-secondary"
                       }`}
                     >
                       {exportingFeedback ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFB053]" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-sig-am-ink" />
                       ) : feedbackExported ? (
-                        <Check className="h-3.5 w-3.5 text-[#6FD39C]" />
+                        <Check className="h-3.5 w-3.5 text-sig-ok-ink" />
                       ) : (
-                        <FileDown className="h-3.5 w-3.5 text-[#FFB053]" />
+                        <FileDown className="h-3.5 w-3.5 text-sig-am-ink" />
                       )}
                       <span>{feedbackExported ? t("top.exported") : t("top.export")}</span>
                     </button>
@@ -474,11 +468,11 @@ export function SettingsModal({
                       }}
                       className={`studio-btn h-10 w-full px-3 text-xs font-semibold ${
                         xrayOpen
-                          ? "border border-[#FFB053]/45 bg-[#FFB053]/[0.12] text-[#FFB053]"
+                          ? "border border-sig-am/45 bg-sig-am/[0.12] text-sig-am-ink"
                           : "studio-btn-secondary"
                       }`}
                     >
-                      <Activity className={`h-3.5 w-3.5 ${xrayOpen ? "text-[#FFB053]" : "text-[#8196F8]"}`} />
+                      <Activity className={`h-3.5 w-3.5 ${xrayOpen ? "text-sig-am-ink" : "text-sig-ind-ink"}`} />
                       <span>{t("top.xrayShort")}</span>
                     </button>
                   )}
@@ -488,15 +482,15 @@ export function SettingsModal({
               {/* 1. Account & Mode */}
               <section className="space-y-3.5 py-5">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="flex items-center gap-2 text-xs font-semibold text-[#E4E6F2]">
-                    <KeyRound className="h-3.5 w-3.5 text-[#8E93B8]" />
+                  <h4 className="flex items-center gap-2 text-xs font-semibold text-ink">
+                    <KeyRound className="h-3.5 w-3.5 text-mute" />
                     Sarvam API Key
                   </h4>
                   <span
                     className={`shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
                       settings.has_api_key
-                        ? "bg-[#6FD39C]/12 text-[#6FD39C]"
-                        : "bg-[#FF8A80]/12 text-[#FF8A80]"
+                        ? "border border-sig-ok/30 bg-sig-ok/[0.14] text-sig-ok-ink"
+                        : "border border-sig-no/30 bg-sig-no/[0.14] text-sig-no-ink"
                     }`}
                   >
                     {settings.has_api_key
@@ -524,14 +518,14 @@ export function SettingsModal({
                           ? "Paste a new key to replace"
                           : "Paste your Sarvam API key"
                       }
-                      className="pixel-select w-full py-2 ps-3 pe-9 text-xs text-[#E4E6F2] placeholder:text-[#8E93B8]"
+                      className="pixel-select w-full py-2 ps-3 pe-9 text-xs text-ink placeholder:text-mute"
                     />
                     <button
                       type="button"
                       onClick={() => setShowKey((s) => !s)}
                       title={showKey ? "Hide key" : "Show key"}
                       aria-label={showKey ? "Hide API key" : "Show API key"}
-                      className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[#8E93B8] hover:text-[#E4E6F2]"
+                      className="absolute end-2.5 top-1/2 -translate-y-1/2 text-mute hover:text-ink"
                     >
                       {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -550,7 +544,7 @@ export function SettingsModal({
                     {verifyingKey ? (
                       <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
                     ) : (
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#8196F8]" />
+                      <ShieldCheck className="h-3.5 w-3.5 text-sig-ind-ink" />
                     )}
                     <span>{verifyingKey ? "Checking..." : "Verify"}</span>
                   </button>
@@ -564,14 +558,14 @@ export function SettingsModal({
                             await handleClearKey();
                           }}
                           disabled={saving}
-                          className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#FF8A80] transition hover:bg-[#FF8A80] hover:text-[#131313]"
+                          className="rounded-lg border border-sig-no bg-sig-no/10 px-2.5 py-1.5 text-[11px] font-semibold text-sig-no-ink transition hover:bg-sig-no hover:text-[#131313]"
                         >
                           {t("common.confirm")}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmClearKey(false)}
-                          className="rounded-lg border border-white/[0.09] bg-[#1C1F38] px-2 py-1.5 text-[11px] text-[#8E93B8] hover:text-[#E4E6F2]"
+                          className="rounded-lg border border-hair/[0.09] bg-inset px-2 py-1.5 text-[11px] text-mute hover:text-ink"
                         >
                           {t("common.cancel")}
                         </button>
@@ -583,7 +577,7 @@ export function SettingsModal({
                         disabled={saving}
                         title="Clear saved API key"
                         aria-label="Clear saved API key"
-                        className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-white/[0.09] bg-[#1C1F38] px-2.5 text-xs font-medium text-[#8E93B8] transition hover:border-[#FF8A80]/70 hover:text-[#FF8A80] disabled:opacity-40"
+                        className="studio-btn studio-btn-secondary h-9 shrink-0 px-2.5 text-xs hover:border-sig-no/70 hover:text-sig-no-ink disabled:opacity-40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span className="hidden sm:inline">{t("settings.clear")}</span>
@@ -597,10 +591,10 @@ export function SettingsModal({
                     role="status"
                     className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                       verifyResult.status === "valid"
-                        ? "border-[#6FD39C]/35 bg-[#6FD39C]/10 text-[#6FD39C]"
+                        ? "border-sig-ok/35 bg-sig-ok/10 text-sig-ok-ink"
                         : verifyResult.status === "invalid"
-                        ? "border-[#FF8A80]/35 bg-[#FF8A80]/10 text-[#FF8A80]"
-                        : "border-[#FFB053]/35 bg-[#FFB053]/10 text-[#FFB053]"
+                        ? "border-sig-no/35 bg-sig-no/10 text-sig-no-ink"
+                        : "border-sig-am/35 bg-sig-am/10 text-sig-am-ink"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -621,7 +615,7 @@ export function SettingsModal({
                   </div>
                 )}
 
-                <p className="text-xs text-[#8E93B8]">
+                <p className="text-xs text-mute">
                   {settings.public_demo_mode
                     ? "Private to this browser session and cleared automatically when you close it."
                     : "Stored only on your local server and never exposed to the browser."}
@@ -636,15 +630,15 @@ export function SettingsModal({
                     onClick={() => setDryRun((v) => !v)}
                     className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition ${
                       dryRun
-                        ? "border-white/[0.10] bg-[#1C1F38]"
-                        : "border-[#E96C2F]/70 bg-[#1C1F38]"
+                        ? "border-hair/[0.12] bg-inset"
+                        : "border-sig-or/80 bg-sig-or/[0.08]"
                     }`}
                   >
                     <div className="min-w-0 pe-3">
-                      <div className="text-xs font-semibold text-[#E4E6F2]">
+                      <div className="text-xs font-semibold text-ink">
                         {dryRun ? t("settings.dryTitle") : t("settings.liveTitle")}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#8E93B8]">
+                      <div className="mt-0.5 text-[11px] text-mute">
                         {dryRun ? t("settings.drySub") : t("settings.liveSub")}
                       </div>
                     </div>
@@ -658,9 +652,9 @@ export function SettingsModal({
                   </button>
 
                   <label className="flex flex-col justify-center gap-1">
-                    <span className="flex items-center justify-between gap-2 text-[11px] font-medium text-[#8E93B8]">
+                    <span className="flex items-center justify-between gap-2 text-[11px] font-medium text-mute">
                       <span>Call limit</span>
-                      <span className="font-mono-num text-[#B8BCD4]">
+                      <span className="font-mono-num text-ink-2">
                         {t("settings.used", { count: usedCount })}
                       </span>
                     </span>
@@ -671,7 +665,7 @@ export function SettingsModal({
                       disabled={Boolean(settings.using_shared_key && !settings.cap_unlocked)}
                       value={maxLiveCalls}
                       onChange={(e) => setMaxLiveCalls(Number(e.target.value))}
-                      className="pixel-select font-mono-num w-full px-3 py-2 text-xs text-[#E4E6F2] disabled:opacity-60"
+                      className="pixel-select font-mono-num w-full px-3 py-2 text-xs text-ink disabled:opacity-60"
                     />
                   </label>
                 </div>
@@ -679,10 +673,10 @@ export function SettingsModal({
                 {settings.hosted_quota && settings.hosted_quota.ip_limit > 0 && (() => {
                   const q = settings.hosted_quota;
                   return (
-                    <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E93B8]">
+                    <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[11px] text-mute">
                       <span>
                         Session quota:{" "}
-                        <span className="text-[#E4E6F2]">
+                        <span className="text-ink">
                           {q.ip_used}/{q.ip_limit}
                         </span>
                         {q.ip_reset_in_sec > 0 ? ` · resets in ${fmtReset(q.ip_reset_in_sec)}` : ""}
@@ -693,9 +687,9 @@ export function SettingsModal({
                 })()}
 
                 {settings.using_shared_key && settings.has_admin_cap_password && (
-                  <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                  <div className="space-y-2 border-t border-hair/[0.07] pt-3">
                     {settings.cap_unlocked ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6FD39C]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-sig-ok-ink">
                         <div className="flex items-center gap-2">
                           <Unlock className="h-3.5 w-3.5 shrink-0" />
                           <span>Admin limit unlocked — adjust above and save.</span>
@@ -712,8 +706,8 @@ export function SettingsModal({
                       </div>
                     ) : (
                       <>
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8E93B8]">
-                          <Lock className="h-3.5 w-3.5 text-[#FFB053]" />
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-mute">
+                          <Lock className="h-3.5 w-3.5 text-sig-am-ink" />
                           <span>Admin password to unlock custom call limit</span>
                         </div>
                         <div className="flex gap-2">
@@ -733,14 +727,14 @@ export function SettingsModal({
                               }}
                               autoComplete="off"
                               placeholder="Enter admin password..."
-                              className="pixel-select w-full py-1.5 ps-3 pe-9 text-xs text-[#E4E6F2] placeholder:text-[#8E93B8]"
+                              className="pixel-select w-full py-1.5 ps-3 pe-9 text-xs text-ink placeholder:text-mute"
                             />
                             <button
                               type="button"
                               onClick={() => setShowCapPassword((v) => !v)}
                               title={showCapPassword ? "Hide password" : "Show password"}
                               aria-label={showCapPassword ? "Hide admin password" : "Show admin password"}
-                              className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[#8E93B8] hover:text-[#E4E6F2]"
+                              className="absolute end-2.5 top-1/2 -translate-y-1/2 text-mute hover:text-ink"
                             >
                               {showCapPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                             </button>
@@ -756,7 +750,7 @@ export function SettingsModal({
                           </button>
                         </div>
                         {capUnlockErr && (
-                          <div className="text-[11px] font-medium text-[#FF8A80]">{capUnlockErr}</div>
+                          <div className="text-[11px] font-medium text-sig-no-ink">{capUnlockErr}</div>
                         )}
                       </>
                     )}
@@ -767,17 +761,17 @@ export function SettingsModal({
               {/* 2. Voice Models */}
               <section className="space-y-3 py-5">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-semibold text-[#E4E6F2]">Voice Models</h4>
-                  <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                  <h4 className="text-xs font-semibold text-ink">Voice Models</h4>
+                  <span className="font-mono-num text-[11px] text-mute">
                     {enabledTtsModels.length}/3 enabled
                   </span>
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-3">
                   {[
-                    { id: "bulbul:v4-pro", name: "Pro", desc: "Emotion & tags" },
-                    { id: "bulbul:v4-flash", name: "Flash", desc: "Fast voices" },
-                    { id: "bulbul:v3", name: "Classic v3", desc: "37 voices" },
+                    { id: "bulbul:v4-pro", name: "Bulbul v4 Pro", desc: "Emotion & tags" },
+                    { id: "bulbul:v4-flash", name: "Bulbul v4 Flash", desc: "Fast voices" },
+                    { id: "bulbul:v3", name: "Bulbul v3", desc: "37 voices" },
                   ].map((m) => {
                     const checked = enabledTtsModels.includes(m.id);
                     const isOnlyOne = checked && enabledTtsModels.length === 1;
@@ -796,22 +790,22 @@ export function SettingsModal({
                         }
                         className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition ${
                           checked
-                            ? "border-[#8196F8]/55 bg-[#232746] text-[#E4E6F2]"
-                            : "border-white/[0.08] bg-[#1C1F38]/70 text-[#8E93B8] hover:border-white/[0.15]"
+                            ? "border-sig-ind/65 bg-sig-ind/[0.11] text-ink"
+                            : "border-hair/[0.08] bg-inset/70 text-mute hover:border-hair/[0.15]"
                         } ${isOnlyOne ? "cursor-not-allowed opacity-85" : "cursor-pointer"}`}
                       >
                         <span
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                             checked
-                              ? "border-[#8196F8] bg-[#8196F8] text-[#101223]"
-                              : "border-[#8E93B8]/50 bg-[#101223]"
+                              ? "border-sig-ind-deep bg-sig-ind-deep text-[#fbfbfd]"
+                              : "border-mute/50 bg-canvas"
                           }`}
                         >
                           {checked && <Check className="h-3 w-3 stroke-[3]" />}
                         </span>
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#E4E6F2]">{m.name}</div>
-                          <div className="text-[11px] leading-tight text-[#8E93B8]">{m.desc}</div>
+                          <div className="text-xs font-semibold text-ink">{m.name}</div>
+                          <div className="text-[11px] leading-tight text-mute">{m.desc}</div>
                         </div>
                       </button>
                     );
@@ -823,10 +817,50 @@ export function SettingsModal({
               <section className="space-y-3.5 py-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#E4E6F2]">
+                    <div className="text-xs font-semibold text-ink">
+                      Appearance
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-mute">
+                      Switch between Night and Daylight desk themes
+                    </div>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Appearance theme"
+                    data-index={theme === "light" ? "1" : "0"}
+                    className="seg-switch shrink-0"
+                  >
+                    <span aria-hidden="true" className="seg-switch-thumb" />
+                    {(
+                      [
+                        { id: "dark", label: "Dark" },
+                        { id: "light", label: "Light" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = theme === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={(e) => setTheme(opt.id, e.currentTarget)}
+                          className={`relative z-10 rounded-md px-3 py-1 text-xs font-medium transition-colors duration-200 ${
+                            active ? "text-ink" : "text-mute hover:text-ink-2"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink">
                       {t("settings.tabLayout")}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[#8E93B8]">
+                    <div className="mt-0.5 text-[11px] text-mute">
                       Choose where open videos appear
                     </div>
                   </div>
@@ -851,7 +885,7 @@ export function SettingsModal({
                           aria-pressed={active}
                           onClick={() => onTabLayoutChange(opt.id)}
                           className={`relative z-10 rounded-md px-3 py-1 text-xs font-medium transition-colors duration-200 ${
-                            active ? "text-[#E4E6F2]" : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                            active ? "text-ink" : "text-mute hover:text-ink-2"
                           }`}
                         >
                           {opt.label}
@@ -863,10 +897,10 @@ export function SettingsModal({
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#E4E6F2]">
+                    <div className="text-xs font-semibold text-ink">
                       Background audio processing
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[#8E93B8]">
+                    <div className="mt-0.5 text-[11px] text-mute">
                       {settings.stem_separator_available === false
                         ? "Using built-in fallback"
                         : stemDevice === "cpu"
@@ -893,12 +927,12 @@ export function SettingsModal({
                           aria-pressed={active}
                           onClick={() => void handleStemDeviceChange(dev)}
                           className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium uppercase transition-colors duration-200 disabled:opacity-60 ${
-                            active ? "text-[#E4E6F2]" : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                            active ? "text-ink" : "text-mute hover:text-ink-2"
                           }`}
                         >
                           <span
                             className={`h-1.5 w-1.5 shrink-0 rounded-full transition-opacity duration-200 ${
-                              dev === "gpu" ? "bg-[#6FD39C]" : "bg-[#8196F8]"
+                              dev === "gpu" ? "bg-sig-ok" : "bg-sig-ind"
                             } ${active ? "opacity-100" : "opacity-30"}`}
                           />
                           <span className="font-mono-num">{dev}</span>
@@ -915,19 +949,19 @@ export function SettingsModal({
                   type="button"
                   onClick={() => setShowAdvanced((v) => !v)}
                   aria-expanded={showAdvanced}
-                  className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition hover:bg-[#1C1F38]/60"
+                  className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition hover:bg-inset/60"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#E4E6F2]">
+                    <div className="text-xs font-semibold text-ink">
                       {t("settings.advanced")}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[#8E93B8]">
+                    <div className="mt-0.5 text-[11px] text-mute">
                       Models, streaming, timeouts, limits, local paths &amp; storage
                     </div>
                   </div>
                   <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-[#8E93B8] transition-transform duration-200 ${
-                      showAdvanced ? "rotate-180 text-[#E4E6F2]" : ""
+                    className={`h-4 w-4 shrink-0 text-mute transition-transform duration-200 ${
+                      showAdvanced ? "rotate-180 text-ink" : ""
                     }`}
                   />
                 </button>
@@ -936,14 +970,14 @@ export function SettingsModal({
                   <div className="accordion-inner">
                     <div className="space-y-5 pb-4 pt-2">
                       {/* Pipeline & Model Overrides */}
-                      <div className="space-y-3 border-t border-white/[0.07] pt-4">
-                        <div className="text-[11px] font-semibold text-[#B8BCD4]">
+                      <div className="space-y-3 border-t border-hair/[0.07] pt-4">
+                        <div className="text-[11px] font-semibold text-ink-2">
                           Pipeline &amp; Models
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div className="flex flex-col gap-1">
-                            <span className="text-[11px] text-[#8E93B8]">Translation Engine</span>
+                            <span className="text-[11px] text-mute">Translation Engine</span>
                             <PixelSelect
                               ariaLabel="Translation Engine"
                               value={translateModel}
@@ -969,7 +1003,7 @@ export function SettingsModal({
                             />
                           </div>
                           <div className="flex flex-col gap-1">
-                            <span className="text-[11px] text-[#8E93B8]">Emotion Classifier</span>
+                            <span className="text-[11px] text-mute">Emotion Classifier</span>
                             <PixelSelect
                               ariaLabel="Emotion Classifier"
                               value={emotionEngine}
@@ -995,7 +1029,7 @@ export function SettingsModal({
 
                         <div className="grid gap-3 sm:grid-cols-3">
                           <div className="flex flex-col gap-1">
-                            <span className="text-[11px] text-[#8E93B8]">STT Model</span>
+                            <span className="text-[11px] text-mute">STT Model</span>
                             <PixelSelect
                               ariaLabel="STT Model"
                               value={sttModel}
@@ -1007,7 +1041,7 @@ export function SettingsModal({
                             />
                           </div>
                           <div className="flex flex-col gap-1">
-                            <span className="text-[11px] text-[#8E93B8]">LLM Model</span>
+                            <span className="text-[11px] text-mute">LLM Model</span>
                             <PixelSelect
                               ariaLabel="LLM Model"
                               value={llmModel}
@@ -1030,7 +1064,7 @@ export function SettingsModal({
                             />
                           </div>
                           <div className="flex flex-col gap-1">
-                            <span className="text-[11px] text-[#8E93B8]">A/B Baseline</span>
+                            <span className="text-[11px] text-mute">A/B Baseline</span>
                             <PixelSelect
                               ariaLabel="Baseline TTS Model"
                               value={baselineModel}
@@ -1052,13 +1086,13 @@ export function SettingsModal({
                           role="switch"
                           aria-checked={enableStreaming}
                           onClick={() => setEnableStreaming((v) => !v)}
-                          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg bg-[#1C1F38]/70 px-3 py-2.5 text-left text-xs transition hover:bg-[#1C1F38]"
+                          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg bg-inset/70 px-3 py-2.5 text-left text-xs transition hover:bg-inset"
                         >
                           <div className="min-w-0">
-                            <div className="font-medium text-[#E4E6F2]">
-                              HTTP Streaming (<code className="font-mono-num text-[#FFB053]">v4-pro</code>)
+                            <div className="font-medium text-ink">
+                              HTTP Streaming (<code className="font-mono-num text-sig-am-ink">v4-pro</code>)
                             </div>
-                            <div className="mt-0.5 text-[11px] text-[#8E93B8]">
+                            <div className="mt-0.5 text-[11px] text-mute">
                               Uses <code className="font-mono-num">/text-to-speech/stream</code> if enabled on your account
                             </div>
                           </div>
@@ -1073,12 +1107,12 @@ export function SettingsModal({
                       </div>
 
                       {/* Timeouts & Concurrency */}
-                      <div className="space-y-2.5 border-t border-white/[0.07] pt-4">
-                        <div className="text-[11px] font-semibold text-[#B8BCD4]">
+                      <div className="space-y-2.5 border-t border-hair/[0.07] pt-4">
+                        <div className="text-[11px] font-semibold text-ink-2">
                           Timeouts &amp; Parallelism
                         </div>
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                          <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-mute">
                             TTS Timeout (s)
                             <input
                               type="number"
@@ -1086,10 +1120,10 @@ export function SettingsModal({
                               max={300}
                               value={ttsTimeout}
                               onChange={(e) => setTtsTimeout(Number(e.target.value))}
-                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-[#E4E6F2]"
+                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink"
                             />
                           </label>
-                          <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-mute">
                             STT Timeout (s)
                             <input
                               type="number"
@@ -1097,10 +1131,10 @@ export function SettingsModal({
                               max={300}
                               value={sttTimeout}
                               onChange={(e) => setSttTimeout(Number(e.target.value))}
-                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-[#E4E6F2]"
+                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink"
                             />
                           </label>
-                          <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-mute">
                             LLM Timeout (s)
                             <input
                               type="number"
@@ -1108,10 +1142,10 @@ export function SettingsModal({
                               max={300}
                               value={llmTimeout}
                               onChange={(e) => setLlmTimeout(Number(e.target.value))}
-                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-[#E4E6F2]"
+                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink"
                             />
                           </label>
-                          <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-mute">
                             TTS Parallelism
                             <input
                               type="number"
@@ -1119,26 +1153,26 @@ export function SettingsModal({
                               max={8}
                               value={concurrency}
                               onChange={(e) => setConcurrency(Number(e.target.value))}
-                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-[#E4E6F2]"
+                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink"
                             />
                           </label>
                         </div>
                       </div>
 
                       {/* Upload & Cleanup Limits */}
-                      <div className="space-y-2.5 border-t border-white/[0.07] pt-4">
+                      <div className="space-y-2.5 border-t border-hair/[0.07] pt-4">
                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-semibold text-[#B8BCD4]">
+                          <span className="font-semibold text-ink-2">
                             Upload &amp; Cleanup Limits
                           </span>
-                          <span className="text-[#8E93B8]">
+                          <span className="text-mute">
                             {settings.public_demo_mode
                               ? "Enforced on hosted demo"
                               : "0 = unlimited"}
                           </span>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-3">
-                          <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-mute">
                             Max Upload (MB)
                             <input
                               type="number"
@@ -1147,10 +1181,10 @@ export function SettingsModal({
                               disabled={Boolean(settings.public_demo_mode)}
                               value={maxUploadMb}
                               onChange={(e) => setMaxUploadMb(Number(e.target.value))}
-                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-[#E4E6F2] disabled:opacity-60"
+                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink disabled:opacity-60"
                             />
                           </label>
-                          <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-mute">
                             Max Duration (s)
                             <input
                               type="number"
@@ -1159,17 +1193,17 @@ export function SettingsModal({
                               disabled={Boolean(settings.public_demo_mode)}
                               value={maxDurationSec}
                               onChange={(e) => setMaxDurationSec(Number(e.target.value))}
-                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-[#E4E6F2] disabled:opacity-60"
+                              className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink disabled:opacity-60"
                             />
                           </label>
-                          <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                          <label className="flex flex-col gap-1 text-[11px] text-mute">
                             {settings.public_demo_mode ? "Session Cleanup" : "Auto-Clean TTL (h)"}
                             {settings.public_demo_mode ? (
                               <input
                                 type="text"
                                 disabled
                                 value="Wipes on close"
-                                className="pixel-select px-2.5 py-1.5 text-xs text-[#6FD39C] disabled:opacity-80"
+                                className="pixel-select px-2.5 py-1.5 text-xs text-sig-ok-ink disabled:opacity-80"
                               />
                             ) : (
                               <input
@@ -1178,7 +1212,7 @@ export function SettingsModal({
                                 max={8760}
                                 value={sessionTtlHours}
                                 onChange={(e) => setSessionTtlHours(Number(e.target.value))}
-                                className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-[#E4E6F2] disabled:opacity-60"
+                                className="pixel-select font-mono-num px-2.5 py-1.5 text-xs text-ink disabled:opacity-60"
                               />
                             )}
                           </label>
@@ -1187,12 +1221,12 @@ export function SettingsModal({
 
                       {/* Local AI Stem Paths & Hardware (local mode only) */}
                       {!settings.public_demo_mode && (
-                        <div className="space-y-3 border-t border-white/[0.07] pt-4">
+                        <div className="space-y-3 border-t border-hair/[0.07] pt-4">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-[#B8BCD4]">
+                            <span className="font-semibold text-ink-2">
                               Local AI Stem Paths
                             </span>
-                            <span className="text-[#8E93B8]">
+                            <span className="text-mute">
                               {settings.available_gpu_provider
                                 ? `${settings.available_gpu_provider} GPU detected`
                                 : "CPU only — GPU falls back to CPU"}
@@ -1200,7 +1234,7 @@ export function SettingsModal({
                           </div>
 
                           {settings.stem_separator_available === false && (
-                            <p className="rounded-lg bg-[#FFB053]/10 px-3 py-2 text-[11px] text-[#FFE0B5]">
+                            <p className="rounded-lg bg-sig-am/10 px-3 py-2 text-[11px] text-sig-am-soft">
                               <code className="font-mono-num">audio-separator</code> /{" "}
                               <code className="font-mono-num">onnxruntime</code> not installed yet — falls back to Mid/Side STFT bed.
                             </p>
@@ -1210,14 +1244,14 @@ export function SettingsModal({
                             {/* Model Weights Directory */}
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-2 text-[11px]">
-                                <span className="text-[#B8BCD4]">
+                                <span className="text-ink-2">
                                   Model Weights (<code className="font-mono-num">UVR-MDX-NET-Inst_HQ_3.onnx</code>)
                                 </span>
                                 <span
                                   className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
                                     settings.stem_model_found
-                                      ? "bg-[#6FD39C]/12 text-[#6FD39C]"
-                                      : "bg-[#FFB053]/12 text-[#FFB053]"
+                                      ? "border border-sig-ok/30 bg-sig-ok/[0.14] text-sig-ok-ink"
+                                      : "border border-sig-am/30 bg-sig-am/[0.14] text-sig-am-ink"
                                   }`}
                                 >
                                   {settings.stem_model_found ? "Found" : "Not found"}
@@ -1229,14 +1263,14 @@ export function SettingsModal({
                                   value={stemModelDir}
                                   onChange={(e) => setStemModelDir(e.target.value)}
                                   placeholder={settings.stem_default_model_dir || "Default model cache folder"}
-                                  className="pixel-select font-mono-num min-w-0 flex-1 px-2.5 py-1.5 text-[11px] text-[#E4E6F2]"
+                                  className="pixel-select font-mono-num min-w-0 flex-1 px-2.5 py-1.5 text-[11px] text-ink"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => void openBrowser("model")}
                                   className="studio-btn studio-btn-secondary h-8 shrink-0 px-2.5 text-[11px]"
                                 >
-                                  <FolderOpen className="h-3.5 w-3.5 text-[#8196F8]" />
+                                  <FolderOpen className="h-3.5 w-3.5 text-sig-ind-ink" />
                                   Browse
                                 </button>
                                 {settings.stem_default_model_dir &&
@@ -1245,7 +1279,7 @@ export function SettingsModal({
                                       type="button"
                                       onClick={() => setStemModelDir(settings.stem_default_model_dir || "")}
                                       title="Reset to default cache directory"
-                                      className="h-8 shrink-0 rounded-lg px-2 text-[11px] text-[#8E93B8] transition hover:text-[#E4E6F2]"
+                                      className="h-8 shrink-0 rounded-lg px-2 text-[11px] text-mute transition hover:text-ink"
                                     >
                                       Default
                                     </button>
@@ -1256,16 +1290,16 @@ export function SettingsModal({
                             {/* GPU Runtime Library Directory */}
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-2 text-[11px]">
-                                <span className="text-[#B8BCD4]">
+                                <span className="text-ink-2">
                                   GPU Runtime Lib Folder (optional)
                                 </span>
                                 <span
                                   className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
                                     !stemGpuLibDir.trim()
-                                      ? "bg-white/[0.06] text-[#8E93B8]"
+                                      ? "bg-hair/[0.06] text-mute"
                                       : settings.stem_gpu_lib_valid
-                                        ? "bg-[#6FD39C]/12 text-[#6FD39C]"
-                                        : "bg-[#FFB053]/12 text-[#FFB053]"
+                                        ? "border border-sig-ok/30 bg-sig-ok/[0.14] text-sig-ok-ink"
+                                        : "border border-sig-am/30 bg-sig-am/[0.14] text-sig-am-ink"
                                   }`}
                                 >
                                   {!stemGpuLibDir.trim()
@@ -1281,14 +1315,14 @@ export function SettingsModal({
                                   value={stemGpuLibDir}
                                   onChange={(e) => setStemGpuLibDir(e.target.value)}
                                   placeholder={settings.stem_gpu_lib_placeholder || "Optional path to GPU runtime libs"}
-                                  className="pixel-select font-mono-num min-w-0 flex-1 px-2.5 py-1.5 text-[11px] text-[#E4E6F2]"
+                                  className="pixel-select font-mono-num min-w-0 flex-1 px-2.5 py-1.5 text-[11px] text-ink"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => void openBrowser("gpu_lib")}
                                   className="studio-btn studio-btn-secondary h-8 shrink-0 px-2.5 text-[11px]"
                                 >
-                                  <FolderOpen className="h-3.5 w-3.5 text-[#8196F8]" />
+                                  <FolderOpen className="h-3.5 w-3.5 text-sig-ind-ink" />
                                   Browse
                                 </button>
                                 {stemGpuLibDir && (
@@ -1296,7 +1330,7 @@ export function SettingsModal({
                                     type="button"
                                     onClick={() => setStemGpuLibDir("")}
                                     title="Clear custom GPU library folder"
-                                    className="h-8 shrink-0 rounded-lg px-2 text-[11px] text-[#8E93B8] transition hover:text-[#E4E6F2]"
+                                    className="h-8 shrink-0 rounded-lg px-2 text-[11px] text-mute transition hover:text-ink"
                                   >
                                     Clear
                                   </button>
@@ -1306,9 +1340,9 @@ export function SettingsModal({
 
                             {/* Inline Local Directory Picker */}
                             {browseTarget && (
-                              <div ref={browserRef} className="rounded-lg bg-[#101223] p-3 ring-1 ring-[#8196F8]/35">
+                              <div ref={browserRef} className="rounded-lg bg-canvas p-3 ring-1 ring-sig-ind/35">
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                  <div className="min-w-0 text-[11px] font-semibold text-[#E4E6F2]">
+                                  <div className="min-w-0 text-[11px] font-semibold text-ink">
                                     Select {browseTarget === "model" ? "Model Weights Folder" : "GPU Runtime Lib Folder"}
                                   </div>
                                   <div className="flex flex-wrap items-center gap-1">
@@ -1320,7 +1354,7 @@ export function SettingsModal({
                                         key={root.path || root.label}
                                         type="button"
                                         onClick={() => void openBrowser(browseTarget, root.path)}
-                                        className="font-mono-num rounded bg-[#1C1F38] px-1.5 py-0.5 text-[11px] text-[#B8BCD4] hover:text-[#E4E6F2]"
+                                        className="font-mono-num rounded bg-inset px-1.5 py-0.5 text-[11px] text-ink-2 hover:text-ink"
                                       >
                                         {root.label}
                                       </button>
@@ -1329,7 +1363,7 @@ export function SettingsModal({
                                       type="button"
                                       disabled={!browseData?.parent || browseLoading}
                                       onClick={() => browseData?.parent && void openBrowser(browseTarget, browseData.parent)}
-                                      className="inline-flex items-center gap-0.5 rounded bg-[#1C1F38] px-1.5 py-0.5 text-[11px] text-[#B8BCD4] hover:text-[#E4E6F2] disabled:opacity-40"
+                                      className="inline-flex items-center gap-0.5 rounded bg-inset px-1.5 py-0.5 text-[11px] text-ink-2 hover:text-ink disabled:opacity-40"
                                     >
                                       <ArrowUp className="h-3 w-3" />
                                       Up
@@ -1338,23 +1372,23 @@ export function SettingsModal({
                                       type="button"
                                       onClick={() => setBrowseTarget(null)}
                                       aria-label="Close directory browser"
-                                      className="ms-1 rounded p-0.5 text-[#8E93B8] hover:text-[#E4E6F2]"
+                                      className="ms-1 rounded p-0.5 text-mute hover:text-ink"
                                     >
                                       <X className="h-3.5 w-3.5" />
                                     </button>
                                   </div>
                                 </div>
 
-                                <div className="mb-2 flex items-center justify-between gap-2 rounded bg-[#16182D] px-2.5 py-1.5 font-mono-num text-[11px] text-[#B8BCD4]">
+                                <div className="mb-2 flex items-center justify-between gap-2 rounded bg-panel px-2.5 py-1.5 font-mono-num text-[11px] text-ink-2">
                                   <span className="truncate">{browseData?.current || "Loading…"}</span>
                                   <div className="flex shrink-0 items-center gap-1">
                                     {browseData?.has_model && (
-                                      <span className="rounded bg-[#6FD39C]/15 px-1.5 py-0.5 text-[11px] text-[#6FD39C]">
+                                      <span className="rounded bg-sig-ok/15 px-1.5 py-0.5 text-[11px] text-sig-ok-ink">
                                         .onnx
                                       </span>
                                     )}
                                     {browseData?.has_gpu_libs && (
-                                      <span className="rounded bg-[#8196F8]/15 px-1.5 py-0.5 text-[11px] text-[#A8B8FF]">
+                                      <span className="rounded bg-sig-ind/15 px-1.5 py-0.5 text-[11px] text-sig-ind-soft">
                                         GPU libs
                                       </span>
                                     )}
@@ -1362,12 +1396,12 @@ export function SettingsModal({
                                 </div>
 
                                 {browseErr && (
-                                  <p className="mb-2 text-[11px] text-[#FF8A80]">{browseErr}</p>
+                                  <p className="mb-2 text-[11px] text-sig-no-ink">{browseErr}</p>
                                 )}
 
                                 <div className="max-h-40 space-y-0.5 overflow-y-auto py-0.5">
                                   {browseLoading ? (
-                                    <div className="flex items-center justify-center gap-1.5 py-4 text-[11px] text-[#8E93B8]">
+                                    <div className="flex items-center justify-center gap-1.5 py-4 text-[11px] text-mute">
                                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                       Reading folder…
                                     </div>
@@ -1377,14 +1411,14 @@ export function SettingsModal({
                                         key={d.path}
                                         type="button"
                                         onClick={() => void openBrowser(browseTarget, d.path)}
-                                        className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] text-[#E4E6F2] transition hover:bg-[#1C1F38]"
+                                        className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] text-ink transition hover:bg-inset"
                                       >
-                                        <Folder className="h-3.5 w-3.5 shrink-0 text-[#8E93B8]" />
+                                        <Folder className="h-3.5 w-3.5 shrink-0 text-mute" />
                                         <span className="truncate">{d.name}</span>
                                       </button>
                                     ))
                                   ) : (
-                                    <div className="py-3 text-center text-[11px] text-[#8E93B8]">
+                                    <div className="py-3 text-center text-[11px] text-mute">
                                       No subfolders
                                     </div>
                                   )}
@@ -1394,7 +1428,7 @@ export function SettingsModal({
                                   <button
                                     type="button"
                                     onClick={() => setBrowseTarget(null)}
-                                    className="rounded-md px-2.5 py-1 text-[11px] text-[#8E93B8] hover:text-[#E4E6F2]"
+                                    className="rounded-md px-2.5 py-1 text-[11px] text-mute hover:text-ink"
                                   >
                                     Cancel
                                   </button>
@@ -1415,51 +1449,51 @@ export function SettingsModal({
                       )}
 
                       {/* Storage & Technical Security Details */}
-                      <div className="space-y-3 border-t border-white/[0.07] pt-4">
+                      <div className="space-y-3 border-t border-hair/[0.07] pt-4">
                         {settings.storage && !settings.public_demo_mode && (
                           <>
                             <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-semibold text-[#B8BCD4]">Local Data Usage</span>
-                              <span className="font-mono-num text-[#E4E6F2]">
+                              <span className="font-semibold text-ink-2">Local Data Usage</span>
+                              <span className="font-mono-num text-ink">
                                 {fmtBytes(settings.storage.total_bytes)}
                               </span>
                             </div>
                             <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-4">
                               <div>
-                                <div className="text-[#8E93B8]">Uploads</div>
-                                <div className="font-mono-num mt-0.5 text-[#E4E6F2]">
+                                <div className="text-mute">Uploads</div>
+                                <div className="font-mono-num mt-0.5 text-ink">
                                   {fmtBytes(settings.storage.uploads_bytes)}
                                 </div>
                               </div>
                               <div>
-                                <div className="text-[#8E93B8]">Audio Cache</div>
-                                <div className="font-mono-num mt-0.5 text-[#E4E6F2]">
+                                <div className="text-mute">Audio Cache</div>
+                                <div className="font-mono-num mt-0.5 text-ink">
                                   {fmtBytes(settings.storage.audio_cache_bytes)}
                                 </div>
                               </div>
                               <div>
-                                <div className="text-[#8E93B8]">Exports</div>
-                                <div className="font-mono-num mt-0.5 text-[#E4E6F2]">
+                                <div className="text-mute">Exports</div>
+                                <div className="font-mono-num mt-0.5 text-ink">
                                   {fmtBytes(settings.storage.exports_bytes)}
                                 </div>
                               </div>
                               <div>
-                                <div className="text-[#8E93B8]">SQLite DB</div>
-                                <div className="font-mono-num mt-0.5 text-[#E4E6F2]">
+                                <div className="text-mute">SQLite DB</div>
+                                <div className="font-mono-num mt-0.5 text-ink">
                                   {fmtBytes(settings.storage.db_bytes)}
                                 </div>
                               </div>
                             </div>
                           </>
                         )}
-                        <p className="text-[11px] leading-relaxed text-[#8E93B8]">
+                        <p className="text-[11px] leading-relaxed text-mute">
                           {settings.public_demo_mode ? (
                             <>
-                              Security: Isolated per session via signed <code className="font-mono-num text-[#B8BCD4]">HttpOnly</code> cookie; optional BYOK keys encrypted at rest with <code className="font-mono-num text-[#B8BCD4]">Fernet (AES + HMAC)</code> and wiped on session close.
+                              Security: Isolated per session via signed <code className="font-mono-num text-ink-2">HttpOnly</code> cookie; optional BYOK keys encrypted at rest with <code className="font-mono-num text-ink-2">Fernet (AES + HMAC)</code> and wiped on session close.
                             </>
                           ) : (
                             <>
-                              Security: Saved in server-side <code className="font-mono-num text-[#B8BCD4]">.env</code> (<code className="font-mono-num text-[#B8BCD4]">0600</code>); redacted from logs, cURL repros, and <code className="font-mono-num text-[#B8BCD4]">FEEDBACK.md</code>.
+                              Security: Saved in server-side <code className="font-mono-num text-ink-2">.env</code> (<code className="font-mono-num text-ink-2">0600</code>); redacted from logs, cURL repros, and <code className="font-mono-num text-ink-2">FEEDBACK.md</code>.
                             </>
                           )}
                         </p>
@@ -1473,23 +1507,23 @@ export function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] bg-[#121428] px-6 py-3.5">
+        <div className="grid grid-cols-2 gap-3 border-t border-hair/[0.08] bg-chrome px-6 py-4">
           <button
             type="button"
             onClick={onClose}
-            className="studio-btn studio-btn-ghost px-4 py-1.5 text-xs"
+            className="studio-btn studio-btn-ghost h-10 w-full text-[13px] font-semibold"
           >
             {t("settings.close")}
           </button>
           <button
             type="submit"
             disabled={loading || saving || !settings}
-            className="studio-btn studio-btn-primary flex items-center gap-1.5 px-5 py-1.5 text-xs disabled:opacity-50"
+            className="studio-btn studio-btn-primary h-10 w-full text-[13px] font-semibold disabled:opacity-50"
           >
             {saving ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : savedOk ? (
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-4 w-4" />
             ) : null}
             {savedOk ? t("settings.saved") : t("settings.save")}
           </button>

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { ConfigCatalog, ProParams, Segment } from "../types";
 import { useI18n } from "../i18n";
+import { useTheme } from "../theme";
 import { useClipPreview } from "../hooks/useClipPreview";
 import { formatTimecodeMs } from "../utils/time";
 import {
@@ -54,8 +55,21 @@ interface SegmentTimelineProps {
   onFlagBug: (segment: Segment) => void;
 }
 
+function resolveWaveformColor(color: string, isLight: boolean): string {
+  if (!isLight) return color;
+  const low = color.toLowerCase();
+  if (low === "#6fd39c") return "#0d7a4a";
+  if (low === "#8196f8") return "#3d4fd1";
+  if (low === "#ffb053") return "#b86b00";
+  if (low === "#ff8a80") return "#c4302b";
+  if (low === "#e96c2f") return "#d95b1e";
+  return color;
+}
+
 function MiniWaveform({ peaks, color }: { peaks: number[]; color: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const { theme } = useTheme();
+  const resolvedColor = resolveWaveformColor(color, theme === "light");
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -77,7 +91,7 @@ function MiniWaveform({ peaks, color }: { peaks: number[]; color: string }) {
       const innerW = cssW - padX * 2;
       const step = innerW / data.length;
       const rectW = Math.max(2, step - 3);
-      ctx.fillStyle = color;
+      ctx.fillStyle = resolvedColor;
       data.forEach((p, i) => {
         const clamped = Math.max(0, Math.min(1, p));
         const barH = Math.max(2, clamped * (cssH - 6));
@@ -90,7 +104,7 @@ function MiniWaveform({ peaks, color }: { peaks: number[]; color: string }) {
     const ro = new ResizeObserver(draw);
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, [peaks, color]);
+  }, [peaks, resolvedColor]);
 
   return (
     <canvas
@@ -98,7 +112,7 @@ function MiniWaveform({ peaks, color }: { peaks: number[]; color: string }) {
       aria-hidden="true"
       width={640}
       height={28}
-      className="block h-7 w-full rounded-lg border border-white/[0.09] bg-[#101223]"
+      className="block h-7 w-full rounded-lg border border-hair/[0.09] bg-canvas"
     />
   );
 }
@@ -354,12 +368,12 @@ export function SegmentTimeline({
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#16182D] px-3.5 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hair/[0.08] bg-panel px-3.5 py-2.5">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-[#E4E6F2]">
+          <h3 className="text-sm font-semibold text-ink">
             {t("seg.title")}
           </h3>
-          <span className="font-mono-num rounded-md bg-[#1C1F38] px-1.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
+          <span className="font-mono-num rounded-md bg-inset px-1.5 py-0.5 text-[11px] font-medium text-sig-am-ink">
             {segments.length}
           </span>
         </div>
@@ -386,13 +400,13 @@ export function SegmentTimeline({
       {preview.previewError && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-[#FFB053]/30 bg-[#FFB053]/10 px-3.5 py-2 text-xs text-[#FFE0B5]"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-sig-am/30 bg-sig-am/10 px-3.5 py-2 text-xs text-sig-am-soft"
         >
           <span className="min-w-0 flex-1">{preview.previewError}</span>
           <button
             type="button"
             onClick={() => preview.setPreviewError(null)}
-            className="min-h-[24px] shrink-0 font-semibold underline hover:text-white"
+            className="min-h-[24px] shrink-0 font-semibold underline hover:text-ink"
           >
             Dismiss
           </button>
@@ -402,14 +416,14 @@ export function SegmentTimeline({
       {redubError && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-xs text-[#FFD0CC]"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-sig-no/30 bg-sig-no/10 px-3.5 py-2 text-xs text-sig-no-soft"
         >
           <span className="min-w-0 flex-1">{redubError}</span>
           <button
             type="button"
             onClick={() => setRedubError(null)}
             aria-label="Dismiss re-dub error"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#FFD0CC]/80 transition hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sig-no-soft/80 transition hover:bg-hair/[0.08] hover:text-ink"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -419,10 +433,10 @@ export function SegmentTimeline({
       {silentSegments.length > 0 && (
         <div
           role="alert"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-[11px] text-[#FFD0CC]"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sig-no/30 bg-sig-no/10 px-3.5 py-2 text-[11px] text-sig-no-soft"
         >
           <span>
-            <strong className="font-semibold text-[#FF8A80]">Silent audio detected: </strong>
+            <strong className="font-semibold text-sig-no-ink">Silent audio detected: </strong>
             Line{silentSegments.length > 1 ? "s" : ""}{" "}
             {silentSegments.map((s) => `#${s.order_index + 1}`).join(", ")} below −45 dBFS.
           </span>
@@ -432,7 +446,7 @@ export function SegmentTimeline({
               disabled={batchBusy || Boolean(busyMap[silentSegments[0].id])}
               onClick={() => void handleRedubSilentSegments([silentSegments[0]])}
               title="Re-synthesizes this line bypassing cache (uses API credits in LIVE mode)"
-              className="inline-flex min-h-[26px] shrink-0 items-center gap-1.5 rounded-lg bg-[#FF8A80] px-2.5 py-1 text-[11px] font-semibold text-[#131313] transition hover:brightness-105 disabled:opacity-50"
+              className="inline-flex min-h-[26px] shrink-0 items-center gap-1.5 rounded-lg bg-sig-no px-2.5 py-1 text-[11px] font-semibold text-[#131313] transition hover:brightness-105 disabled:opacity-50"
             >
               {busyMap[silentSegments[0].id] && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
               <span>Re-dub #{silentSegments[0].order_index + 1}</span>
@@ -443,7 +457,7 @@ export function SegmentTimeline({
                 disabled={batchBusy || silentSegments.some((s) => Boolean(busyMap[s.id]))}
                 onClick={() => void handleRedubSilentSegments(silentSegments)}
                 title="Re-synthesizes each silent line sequentially bypassing cache (uses API credits in LIVE mode)"
-                className="inline-flex min-h-[26px] shrink-0 items-center gap-1.5 rounded-lg border border-[#FF8A80]/45 bg-[#FF8A80]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFD0CC] transition hover:bg-[#FF8A80]/25 disabled:opacity-50"
+                className="inline-flex min-h-[26px] shrink-0 items-center gap-1.5 rounded-lg border border-sig-no/45 bg-sig-no/15 px-2.5 py-1 text-[11px] font-semibold text-sig-no-soft transition hover:bg-sig-no/25 disabled:opacity-50"
               >
                 {batchBusy && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
                 <span>Re-dub all ({silentSegments.length})</span>
@@ -455,11 +469,11 @@ export function SegmentTimeline({
 
       <div
         ref={scrollContainerRef}
-        className="relative min-h-0 flex-1 divide-y divide-white/[0.06] overflow-y-auto"
+        className="relative min-h-0 flex-1 divide-y divide-hair/[0.06] overflow-y-auto"
       >
       {segments.length === 0 && (
         <div className="p-6">
-          <div className="studio-card-inset px-4 py-10 text-center text-xs text-[#8E93B8]">
+          <div className="studio-card-inset px-4 py-10 text-center text-xs text-mute">
             No transcript lines yet. Once dubbing finishes, each line will appear here for editing and A/B comparison.
           </div>
         </div>
@@ -515,10 +529,10 @@ export function SegmentTimeline({
         const segBusy = busyMap[seg.id];
         const modelBadge =
           segModel === "bulbul:v4-pro"
-            ? { text: "PRO", cls: "bg-[#8196F8]/[0.12] text-[#A8B8FF]" }
+            ? { text: "PRO", cls: "bg-sig-ind/[0.12] text-sig-ind-soft" }
             : segModel === "bulbul:v4-flash"
-            ? { text: "FLASH", cls: "bg-[#FFB053]/[0.12] text-[#FFB053]" }
-            : { text: "V3", cls: "bg-[#6FD39C]/[0.12] text-[#6FD39C]" };
+            ? { text: "FLASH", cls: "bg-sig-am/[0.12] text-sig-am-ink" }
+            : { text: "V3", cls: "bg-sig-ok/[0.12] text-sig-ok-ink" };
         const betaKey = `${seg.id}:beta`;
         const baseKey = `${seg.id}:baseline`;
         const isBetaPlaying = playingKey === betaKey;
@@ -534,10 +548,10 @@ export function SegmentTimeline({
             }}
             className={`border-s-2 transition-colors duration-150 ${
               isActive
-                ? "border-s-[#E96C2F] bg-[#232746]/80"
+                ? "border-s-sig-or bg-elevated/80"
                 : isOpen
-                ? "border-s-[#8196F8]/60 bg-[#1C1F38]/60"
-                : "border-s-transparent hover:bg-[#1C1F38]/45"
+                ? "border-s-sig-ind/60 bg-inset/60"
+                : "border-s-transparent hover:bg-inset/45"
             }`}
           >
             {/* Scannable Studio Row */}
@@ -546,7 +560,7 @@ export function SegmentTimeline({
                 <div className="mb-1 flex flex-wrap items-center gap-2">
                   <span
                     onClick={() => toggleExpand(seg.id)}
-                    className="font-mono-num cursor-pointer text-[11px] font-semibold text-[#8E93B8] hover:text-[#E4E6F2]"
+                    className="font-mono-num cursor-pointer text-[11px] font-semibold text-mute hover:text-ink"
                   >
                     {String(idx + 1).padStart(2, "0")}
                   </span>
@@ -555,7 +569,7 @@ export function SegmentTimeline({
                     onClick={() => onJumpTo(seg.start_ms)}
                     title="Jump video here"
                     className={`font-mono-num inline-flex min-h-[24px] items-center rounded px-1 py-0.5 text-[11px] transition hover:underline ${
-                      isActive ? "text-[#FFB053]" : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                      isActive ? "text-sig-am-ink" : "text-mute hover:text-ink-2"
                     }`}
                   >
                     {formatTimecodeMs(seg.start_ms, true)} – {formatTimecodeMs(seg.end_ms, true)}
@@ -578,13 +592,13 @@ export function SegmentTimeline({
                   )}
 
                   {isDirty && (
-                    <span className="font-mono-num rounded bg-[#FFB053]/[0.15] px-1.5 py-0.5 text-[11px] font-semibold leading-none text-[#FFB053]">
+                    <span className="font-mono-num rounded bg-sig-am/[0.15] px-1.5 py-0.5 text-[11px] font-semibold leading-none text-sig-am-ink">
                       Edited
                     </span>
                   )}
 
                   {supportsTags && draft.params.emotion_tag && (
-                    <span className="font-mono-num hidden rounded bg-[#E96C2F]/[0.12] px-1.5 py-0.5 text-[11px] leading-none text-[#FFB053] sm:inline-block">
+                    <span className="font-mono-num hidden rounded bg-sig-or/[0.12] px-1.5 py-0.5 text-[11px] leading-none text-sig-am-ink sm:inline-block">
                       &lt;{draft.params.emotion_tag}&gt;
                     </span>
                   )}
@@ -593,7 +607,7 @@ export function SegmentTimeline({
                     (draft.params.sound_tags ?? []).slice(0, 1).map((tg) => (
                       <span
                         key={tg}
-                        className="font-mono-num hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] leading-none text-[#B8BCD4] xl:inline-block"
+                        className="font-mono-num hidden rounded bg-hair/[0.06] px-1.5 py-0.5 text-[11px] leading-none text-ink-2 xl:inline-block"
                       >
                         [{tg}]
                       </span>
@@ -604,7 +618,7 @@ export function SegmentTimeline({
                       role="img"
                       aria-label="Timing overflow — tighten text"
                       title="Timing overflow — tighten text"
-                      className="inline-flex items-center text-[#FF8A80]"
+                      className="inline-flex items-center text-sig-no-ink"
                     >
                       <AlertTriangle className="h-3.5 w-3.5" />
                     </span>
@@ -613,7 +627,7 @@ export function SegmentTimeline({
                       role="img"
                       aria-label="Audio quality alert detected"
                       title="Audio quality alert detected"
-                      className="inline-flex items-center text-[#FFB053]"
+                      className="inline-flex items-center text-sig-am-ink"
                     >
                       <AlertTriangle className="h-3.5 w-3.5" />
                     </span>
@@ -622,14 +636,14 @@ export function SegmentTimeline({
                       role="img"
                       aria-label={`Voice ends ${(tailGapMs / 1000).toFixed(1)} seconds before line ends`}
                       title={`Voice ends ${(tailGapMs / 1000).toFixed(1)}s before this line ends (${formatTimecodeMs(ttsDurMs, true)} spoken in ${formatTimecodeMs(seg.duration_ms, true)}). Expand the wording or lower pace, then re-dub.`}
-                      className="font-mono-num inline-flex items-center gap-1 rounded bg-[#FFB053]/[0.12] px-1.5 py-0.5 text-[11px] leading-none text-[#FFB053]"
+                      className="font-mono-num inline-flex items-center gap-1 rounded bg-sig-am/[0.12] px-1.5 py-0.5 text-[11px] leading-none text-sig-am-ink"
                     >
                       <AlertTriangle className="h-2.5 w-2.5" />
                       {(tailGapMs / 1000).toFixed(1)}s gap
                     </span>
                   ) : (
                     <CheckCircle2
-                      className="h-3.5 w-3.5 text-[#6FD39C]"
+                      className="h-3.5 w-3.5 text-sig-ok-ink"
                       aria-label="Synthesized and synced"
                     />
                   )}
@@ -640,11 +654,11 @@ export function SegmentTimeline({
                   aria-expanded={isOpen}
                   aria-controls={panelId}
                   onClick={() => toggleExpand(seg.id)}
-                  className="block w-full rounded text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+                  className="block w-full rounded text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
                 >
                   <p
                     dir="auto"
-                    className={`break-words text-[14px] leading-[1.6] text-[#E4E6F2] ${
+                    className={`break-words text-[14px] leading-[1.6] text-ink ${
                       isOpen ? "" : "line-clamp-2"
                     }`}
                   >
@@ -666,8 +680,8 @@ export function SegmentTimeline({
                   aria-label={isBetaPlaying ? `Pause line ${idx + 1} (${shortSegModel})` : `Play line ${idx + 1} (${shortSegModel})`}
                   className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-35 ${
                     isBetaPlaying
-                      ? "bg-[#E96C2F]/[0.18] text-[#FFB053]"
-                      : "text-[#8E93B8] hover:bg-white/[0.06] hover:text-[#E4E6F2]"
+                      ? "bg-sig-or/[0.18] text-sig-am-ink"
+                      : "text-mute hover:bg-hair/[0.06] hover:text-ink"
                   }`}
                 >
                   {isBetaPlaying ? (
@@ -683,11 +697,11 @@ export function SegmentTimeline({
                   aria-controls={panelId}
                   onClick={() => toggleExpand(seg.id)}
                   aria-label={isOpen ? `Collapse line ${idx + 1}` : `Expand line ${idx + 1}`}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#8E93B8] transition hover:bg-white/[0.06] hover:text-[#E4E6F2]"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-mute transition hover:bg-hair/[0.06] hover:text-ink"
                 >
                   <ChevronDown
                     className={`h-4 w-4 transition-transform duration-200 ${
-                      isOpen ? "rotate-180 text-[#E96C2F]" : ""
+                      isOpen ? "rotate-180 text-sig-or-ink" : ""
                     }`}
                   />
                 </button>
@@ -696,18 +710,18 @@ export function SegmentTimeline({
 
             {/* Lazy-rendered Collapsible Body (removes hidden tab stops & boosts perf) */}
             {isOpen && (
-                <div id={panelId} className="space-y-3 border-t border-white/[0.09] px-4 pb-4 pt-3 pixel-drop-in">
+                <div id={panelId} className="space-y-3 border-t border-hair/[0.09] px-4 pb-4 pt-3 pixel-drop-in">
                   {/* Meta Pills Row */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#FFB053]/35 bg-[#FFB053]/[0.12] px-2.5 py-0.5 text-[11px] font-medium text-[#FFB053]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sig-am/35 bg-sig-am/[0.12] px-2.5 py-0.5 text-[11px] font-medium text-sig-am-ink">
                         <Zap className="h-3 w-3" />
                         {seg.prosody.summary || "Steady"}
                       </span>
                       {seg.prism_scores?.model && (
                         <span
                           title={`Calibrated by ${seg.prism_scores.model} · intensity ${(seg.prism_scores.intensity_score ?? 0).toFixed(1)}/4`}
-                          className="font-mono-num inline-flex items-center gap-1 rounded-full border border-[#8196F8]/35 bg-[#8196F8]/[0.12] px-2 py-0.5 text-[11px] uppercase text-[#A8B8FF]"
+                          className="font-mono-num inline-flex items-center gap-1 rounded-full border border-sig-ind/35 bg-sig-ind/[0.12] px-2 py-0.5 text-[11px] uppercase text-sig-ind-soft"
                         >
                           PRISM{" "}
                           {Math.round(
@@ -719,24 +733,24 @@ export function SegmentTimeline({
                       {seg.translate_model && (
                         <span
                           title={`Drafted by ${seg.translate_model}`}
-                          className="font-mono-num inline-flex items-center rounded-full border border-[#6FD39C]/35 bg-[#6FD39C]/10 px-2 py-0.5 text-[11px] uppercase text-[#6FD39C]"
+                          className="font-mono-num inline-flex items-center rounded-full border border-sig-ok/35 bg-sig-ok/10 px-2 py-0.5 text-[11px] uppercase text-sig-ok-ink"
                         >
                           {seg.translate_model}
                         </span>
                       )}
                       {seg.speed_factor_applied > 1.01 && (
-                        <span className="font-mono-num rounded-full border border-white/[0.09] bg-[#232746] px-2 py-0.5 text-[11px] text-[#E4E6F2]">
+                        <span className="font-mono-num rounded-full border border-hair/[0.09] bg-elevated px-2 py-0.5 text-[11px] text-ink">
                           {seg.speed_factor_applied.toFixed(2)}×
                         </span>
                       )}
                       {seg.timing_overflow_warning && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#FF8A80]/40 bg-[#FF8A80]/10 px-2 py-0.5 text-[11px] font-semibold text-[#FF8A80]">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sig-no/40 bg-sig-no/10 px-2 py-0.5 text-[11px] font-semibold text-sig-no-ink">
                           <AlertTriangle className="h-3 w-3" />
                           {t("seg.tightenText")}
                         </span>
                       )}
                       {hasDeadTail && (
-                        <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-[#FFB053]/35 bg-[#FFB053]/10 px-2 py-0.5 text-[11px] text-[#FFB053]">
+                        <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-sig-am/35 bg-sig-am/10 px-2 py-0.5 text-[11px] text-sig-am-ink">
                           Ends {(tailGapMs / 1000).toFixed(1)}s early ({formatTimecodeMs(ttsDurMs, true)} / {formatTimecodeMs(seg.duration_ms, true)})
                         </span>
                       )}
@@ -745,7 +759,7 @@ export function SegmentTimeline({
                     <button
                       type="button"
                       onClick={() => onFlagBug(seg)}
-                      className="inline-flex min-h-[26px] items-center gap-1 rounded-lg border border-white/[0.09] bg-[#101223] px-2.5 py-1 text-[11px] font-semibold text-[#8E93B8] transition hover:border-[#FF8A80]/45 hover:text-[#FF8A80]"
+                      className="inline-flex min-h-[26px] items-center gap-1 rounded-lg border border-hair/[0.09] bg-canvas px-2.5 py-1 text-[11px] font-semibold text-mute transition hover:border-sig-no/45 hover:text-sig-no-ink"
                     >
                       <Flag className="h-3 w-3" />
                       {t("seg.flag")}
@@ -754,25 +768,25 @@ export function SegmentTimeline({
 
                   {/* Source -> Editable Dub */}
                   <div className="grid gap-3 md:grid-cols-2">
-                    <div className="rounded-lg border border-white/[0.09] bg-[#101223] p-3">
-                      <div className="font-mono-num mb-1 text-[11px] uppercase text-[#8196F8]">
+                    <div className="rounded-lg border border-hair/[0.09] bg-canvas p-3">
+                      <div className="font-mono-num mb-1 text-[11px] uppercase text-sig-ind-ink">
                         {t("seg.originalTranscript")}
                       </div>
-                      <p dir="auto" className="break-words text-[13px] leading-relaxed text-[#B8BCD4]">
+                      <p dir="auto" className="break-words text-[13px] leading-relaxed text-ink-2">
                         {seg.source_text}
                       </p>
                       {seg.translated_draft_text &&
                         seg.translated_draft_text.trim() !== seg.dub_text.trim() && (
-                          <div className="mt-2 border-t border-white/[0.09] pt-1.5 text-xs text-[#6FD39C]/90">
-                            <span className="font-mono-num text-[11px] font-semibold uppercase text-[#6FD39C]">
+                          <div className="mt-2 border-t border-hair/[0.09] pt-1.5 text-xs text-sig-ok-ink/90">
+                            <span className="font-mono-num text-[11px] font-semibold uppercase text-sig-ok-ink">
                               {seg.translate_model || "mayura:v1"} {t("seg.draft")}{" "}
                             </span>
                             {seg.translated_draft_text}
                           </div>
                         )}
                       {seg.prism_scores?.emotion_probabilities && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-white/[0.09] pt-1.5">
-                          <span className="font-mono-num me-1 text-[11px] font-semibold uppercase text-[#8196F8]">
+                        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-hair/[0.09] pt-1.5">
+                          <span className="font-mono-num me-1 text-[11px] font-semibold uppercase text-sig-ind-ink">
                             Prism:
                           </span>
                           {Object.entries(seg.prism_scores.emotion_probabilities)
@@ -781,7 +795,7 @@ export function SegmentTimeline({
                             .map(([k, v]) => (
                               <span
                                 key={k}
-                                className="font-mono-num rounded-md border border-white/[0.09] bg-[#1C1F38] px-1.5 py-0.5 text-[11px] text-[#A8B8FF]"
+                                className="font-mono-num rounded-md border border-hair/[0.09] bg-inset px-1.5 py-0.5 text-[11px] text-sig-ind-soft"
                               >
                                 {k} {Math.round(v * 100)}%
                               </span>
@@ -790,17 +804,17 @@ export function SegmentTimeline({
                       )}
                     </div>
 
-                    <div className={`rounded-lg border bg-[#101223] p-3 ${overLimit ? "border-[#FF8A80]" : "border-white/[0.09] focus-within:border-[#E96C2F]"}`}>
+                    <div className={`rounded-lg border bg-canvas p-3 ${overLimit ? "border-sig-no" : "border-hair/[0.09] focus-within:border-sig-or"}`}>
                       <div className="mb-1 flex items-center justify-between gap-2">
                         <label
                           htmlFor={dubInputId}
-                          className="font-mono-num whitespace-nowrap text-[11px] uppercase text-[#E96C2F]"
+                          className="font-mono-num whitespace-nowrap text-[11px] uppercase text-sig-or-ink"
                         >
                           {t("seg.dubbedScript")}
                         </label>
                         <span
                           className={`font-mono-num shrink-0 text-[11px] ${
-                            overLimit || charLen > charLimit - 20 ? "text-[#FF8A80]" : "text-[#8E93B8]"
+                            overLimit || charLen > charLimit - 20 ? "text-sig-no-ink" : "text-mute"
                           }`}
                         >
                           {charLen}/{charLimit}
@@ -813,10 +827,10 @@ export function SegmentTimeline({
                         maxLength={textMaxLen}
                         onChange={(e) => updateDraft(seg, { text: e.target.value })}
                         rows={3}
-                        className="w-full resize-y bg-transparent text-[13px] leading-relaxed text-[#E4E6F2] outline-none"
+                        className="w-full resize-y bg-transparent text-[13px] leading-relaxed text-ink outline-none"
                       />
                       {overLimit && (
-                        <p role="alert" className="mt-1 text-[11px] text-[#FF8A80]">
+                        <p role="alert" className="mt-1 text-[11px] text-sig-no-ink">
                           Text + tags exceed {charLimit} characters. Remove a sound tag or shorten the line before re-dubbing.
                         </p>
                       )}
@@ -824,10 +838,10 @@ export function SegmentTimeline({
                   </div>
 
                   {/* Pro Controls */}
-                  <div className="flex flex-col gap-3 border-t border-white/[0.09] pt-3">
+                  <div className="flex flex-col gap-3 border-t border-hair/[0.09] pt-3">
                     {/* Per-segment Voice Reassignment */}
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-medium text-[#8E93B8]">Voice</span>
+                      <span className="text-[11px] font-medium text-mute">Voice</span>
                       <PixelSelect
                         ariaLabel={`Voice and model for line ${idx + 1}`}
                         value={makeVoiceComposite(segModel, draft.speakerId)}
@@ -842,7 +856,7 @@ export function SegmentTimeline({
                         className="w-[240px] max-w-full"
                       />
                       {showSpeakerTags && seg.source_speaker_label && (
-                        <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                        <span className="font-mono-num text-[11px] text-mute">
                           ({spBadgeStyle?.short}: {draft.speakerId})
                         </span>
                       )}
@@ -883,8 +897,8 @@ export function SegmentTimeline({
                                   onClick={() => toggleSoundTag(seg, tag)}
                                   className={`font-mono-num min-h-[26px] whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] transition ${
                                     active
-                                      ? "border-white/[0.10] bg-[#E96C2F] text-[#131313]"
-                                      : "border-white/[0.09] bg-[#101223] text-[#8E93B8] hover:border-white/[0.18] hover:text-[#E4E6F2]"
+                                      ? "border-hair/[0.10] bg-sig-or text-[#131313]"
+                                      : "border-hair/[0.09] bg-canvas text-mute hover:border-hair/[0.18] hover:text-ink"
                                   }`}
                                 >
                                   [{tag}]
@@ -892,27 +906,27 @@ export function SegmentTimeline({
                               );
                             })}
                           </div>
-                          <span className="font-mono-num text-[11px] text-[#8E93B8]">
+                          <span className="font-mono-num text-[11px] text-mute">
                             {(draft.params.sound_tags ?? []).length}/2 max
                           </span>
                           {soundHintSegId === seg.id && (
-                            <span role="status" aria-live="polite" className="text-[11px] text-[#FFB053]">
+                            <span role="status" aria-live="polite" className="text-[11px] text-sig-am-ink">
                               {t("seg.soundCapHint")}
                             </span>
                           )}
                         </>
                       ) : (
-                        <span className="rounded-lg border border-white/[0.09] bg-[#101223] px-2.5 py-1 text-[11px] text-[#8E93B8]">
+                        <span className="rounded-lg border border-hair/[0.09] bg-canvas px-2.5 py-1 text-[11px] text-mute">
                           {t("seg.noTagsModel", { model: segModel })}
                         </span>
                       )}
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                      <label className="flex flex-col gap-1 text-[11px] text-mute">
                         <span className="flex items-center justify-between">
                           <span>{t("seg.pace")}</span>
-                          <span className="font-mono-num text-[#E4E6F2]">
+                          <span className="font-mono-num text-ink">
                             {(draft.params.pace ?? 1.0).toFixed(2)}×
                           </span>
                         </span>
@@ -932,10 +946,10 @@ export function SegmentTimeline({
                         />
                       </label>
 
-                      <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                      <label className="flex flex-col gap-1 text-[11px] text-mute">
                         <span className="flex items-center justify-between">
                           <span>{t("seg.pitch")}</span>
-                          <span className="font-mono-num text-[#E4E6F2]">
+                          <span className="font-mono-num text-ink">
                             {(draft.params.pitch ?? 0.0) > 0 ? "+" : ""}
                             {(draft.params.pitch ?? 0.0).toFixed(2)}
                           </span>
@@ -956,10 +970,10 @@ export function SegmentTimeline({
                         />
                       </label>
 
-                      <label className="flex flex-col gap-1 text-[11px] text-[#8E93B8]">
+                      <label className="flex flex-col gap-1 text-[11px] text-mute">
                         <span className="flex items-center justify-between">
                           <span>{t("seg.loudness")}</span>
-                          <span className="font-mono-num text-[#E4E6F2]">
+                          <span className="font-mono-num text-ink">
                             {(draft.params.loudness ?? 1.0).toFixed(2)}×
                           </span>
                         </span>
@@ -988,14 +1002,14 @@ export function SegmentTimeline({
                         disabled={!seg.beta_audio_url}
                         className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-40 sm:min-h-[28px] ${
                           isBetaPlaying
-                            ? "border-white/[0.10] bg-[#E96C2F] text-[#131313]"
-                            : "border-white/[0.10] bg-[#1C1F38] text-[#E4E6F2] hover:bg-[#232746]"
+                            ? "border-hair/[0.10] bg-sig-or text-[#131313]"
+                            : "border-hair/[0.10] bg-inset text-ink hover:bg-elevated"
                         }`}
                       >
                         {isBetaPlaying ? (
                           <Pause className="h-3 w-3" />
                         ) : (
-                          <Play className="h-3 w-3 text-[#E96C2F]" />
+                          <Play className="h-3 w-3 text-sig-or-ink" />
                         )}
                         {isBetaPlaying
                           ? t("seg.pause", { model: shortSegModel })
@@ -1030,14 +1044,14 @@ export function SegmentTimeline({
                             title={`Play cached ${resolvedBaseModel}${baseSpeaker ? ` · ${baseSpeaker}` : ""} · ${baseLang}`}
                             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition disabled:opacity-50 sm:min-h-[28px] ${
                               isBasePlaying
-                                ? "border-white/[0.10] bg-[#8196F8] text-[#131313]"
-                                : "border-[#8196F8]/45 bg-[#232746] text-[#E4E6F2] hover:bg-[#3133A3]"
+                                ? "border-hair/[0.10] bg-sig-ind text-[#131313]"
+                                : "border-sig-ind/45 bg-elevated text-ink hover:bg-sig-ind-deep"
                             }`}
                           >
                             {isBasePlaying ? (
                               <Pause className="h-3 w-3" />
                             ) : (
-                              <GitCompare className="h-3 w-3 text-[#8196F8]" />
+                              <GitCompare className="h-3 w-3 text-sig-ind-ink" />
                             )}
                             {isBasePlaying
                               ? t("seg.pause", { model: shortBaseModel })
@@ -1049,7 +1063,7 @@ export function SegmentTimeline({
                             disabled={Boolean(segBusy)}
                             aria-label={`Change A/B compare settings for line ${idx + 1}`}
                             title="Change compare model, language, gender & voice"
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] transition hover:border-[#8196F8]/50 hover:text-[#E4E6F2] disabled:opacity-50"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-hair/[0.09] bg-inset text-mute transition hover:border-sig-ind/50 hover:text-ink disabled:opacity-50"
                           >
                             {segBusy === "baseline" ? (
                               <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
@@ -1064,12 +1078,12 @@ export function SegmentTimeline({
                           onClick={() => setCompareSeg(seg)}
                           disabled={Boolean(segBusy)}
                           title={`Choose model, language & voice to compare against ${segModel}`}
-                          className="inline-flex min-h-[28px] items-center gap-1.5 rounded-lg border border-[#8196F8]/45 bg-[#232746] px-3 py-1 text-[11px] font-semibold text-[#E4E6F2] transition hover:bg-[#3133A3] disabled:opacity-50"
+                          className="inline-flex min-h-[28px] items-center gap-1.5 rounded-lg border border-sig-ind/45 bg-elevated px-3 py-1 text-[11px] font-semibold text-ink transition hover:bg-sig-ind-deep disabled:opacity-50"
                         >
                           {segBusy === "baseline" ? (
                             <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
                           ) : (
-                            <GitCompare className="h-3 w-3 text-[#8196F8]" />
+                            <GitCompare className="h-3 w-3 text-sig-ind-ink" />
                           )}
                           {t("seg.abCompare")}
                         </button>

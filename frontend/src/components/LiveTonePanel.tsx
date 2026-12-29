@@ -217,11 +217,11 @@ export function LiveTonePanel({
       {masterSilent && (
         <div
           role="alert"
-          className="flex items-start gap-2 border-b border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-xs text-[#FFD0CC]"
+          className="flex items-start gap-2 border-b border-sig-no/30 bg-sig-no/10 px-3.5 py-2 text-xs text-sig-no-soft"
         >
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FF8A80]" />
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sig-no-ink" />
           <p>
-            <strong className="font-semibold text-[#FF8A80]">Master mix is silent: </strong>
+            <strong className="font-semibold text-sig-no-ink">Master mix is silent: </strong>
             peak is <span className="font-mono-num">{masterPeak.toFixed(1)} dBFS</span>. Re-dub affected lines or rebuild the mix.
           </p>
         </div>
@@ -260,13 +260,13 @@ export function LiveTonePanel({
               }}
               className={`relative z-10 inline-flex min-h-[28px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
                 !advancedFilters
-                  ? "text-[#E4E6F2]"
-                  : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                  ? "text-ink"
+                  : "text-mute hover:text-ink-2"
               }`}
             >
               <span
                 aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[#6FD39C] transition-opacity duration-200 ${
+                className={`h-1.5 w-1.5 shrink-0 rounded-full bg-sig-ok transition-opacity duration-200 ${
                   !advancedFilters ? "opacity-100" : "opacity-30"
                 }`}
               />
@@ -294,13 +294,13 @@ export function LiveTonePanel({
               }}
               className={`relative z-10 inline-flex min-h-[28px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
                 advancedFilters
-                  ? "text-[#E4E6F2]"
-                  : "text-[#8E93B8] hover:text-[#B8BCD4]"
+                  ? "text-ink"
+                  : "text-mute hover:text-ink-2"
               }`}
             >
               <span
                 aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[#E96C2F] transition-opacity duration-200 ${
+                className={`h-1.5 w-1.5 shrink-0 rounded-full bg-sig-or transition-opacity duration-200 ${
                   advancedFilters ? "opacity-100" : "opacity-30"
                 }`}
               />
@@ -313,22 +313,22 @@ export function LiveTonePanel({
             aria-live="polite"
             className={`inline-flex items-center gap-1.5 text-xs ${
               applying
-                ? "text-[#FFB053]"
+                ? "text-sig-am-ink"
                 : advancedFilters
-                ? "text-[#FFB053]"
-                : "text-[#6FD39C]"
+                ? "text-sig-am-ink"
+                : "text-sig-ok-ink"
             }`}
           >
             {applying ? (
               <>
-                <Loader2 className="h-3 w-3 motion-safe:animate-spin text-[#FFB053]" />
+                <Loader2 className="h-3 w-3 motion-safe:animate-spin text-sig-am-ink" />
                 <span>Applying…</span>
               </>
             ) : (
               <>
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    advancedFilters ? "bg-[#E96C2F]" : "bg-[#6FD39C]"
+                    advancedFilters ? "bg-sig-or" : "bg-sig-ok"
                   }`}
                 />
                 <span>
@@ -340,17 +340,17 @@ export function LiveTonePanel({
         </div>
 
         {mixQa && (
-          <div className="font-mono-num flex items-center gap-2 text-[11px] text-[#8E93B8]">
+          <div className="font-mono-num flex items-center gap-2 text-[11px] text-mute">
             {mixQa.sample_rate && (
               <span>
                 {(mixQa.sample_rate / 1000).toFixed(mixQa.sample_rate % 1000 === 0 ? 0 : 1)} kHz
               </span>
             )}
             {mixQa.sample_rate && mixQa.master_peak_dbfs != null && (
-              <span className="text-white/20">·</span>
+              <span className="text-hair/25">·</span>
             )}
             {mixQa.master_peak_dbfs != null && (
-              <span className={mixQa.master_peak_dbfs > -0.3 ? "font-semibold text-[#FF8A80]" : undefined}>
+              <span className={mixQa.master_peak_dbfs > -0.3 ? "font-semibold text-sig-no-ink" : undefined}>
                 Peak {mixQa.master_peak_dbfs.toFixed(1)} dB
               </span>
             )}
@@ -362,7 +362,7 @@ export function LiveTonePanel({
         <div
           role="status"
           aria-live="polite"
-          className="border-t border-[#FFB053]/25 bg-[#FFB053]/10 px-3.5 py-2 text-xs text-[#FFE0B5]"
+          className="border-t border-sig-am/25 bg-sig-am/10 px-3.5 py-2 text-xs text-sig-am-soft"
         >
           {mixQa.stem_warning}
         </div>
@@ -371,7 +371,7 @@ export function LiveTonePanel({
       {applyErr && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 border-t border-[#FF8A80]/30 bg-[#FF8A80]/10 px-3.5 py-2 text-xs text-[#FFD0CC]"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-sig-no/30 bg-sig-no/10 px-3.5 py-2 text-xs text-sig-no-soft"
         >
           <span className="min-w-0 flex-1">{applyErr}</span>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -381,7 +381,7 @@ export function LiveTonePanel({
                 onClick={() => {
                   if (lastAttemptedRef.current) void commit(lastAttemptedRef.current);
                 }}
-                className="min-h-[26px] rounded-lg border border-[#FF8A80]/45 bg-[#FF8A80]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFD0CC] transition hover:bg-[#FF8A80]/25"
+                className="min-h-[26px] rounded-lg border border-sig-no/45 bg-sig-no/15 px-2.5 py-1 text-[11px] font-semibold text-sig-no-soft transition hover:bg-sig-no/25"
               >
                 Retry
               </button>
@@ -390,7 +390,7 @@ export function LiveTonePanel({
               type="button"
               onClick={() => setApplyErr(null)}
               aria-label="Dismiss audio update error"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#FFD0CC]/80 transition hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-sig-no-soft/80 transition hover:bg-hair/[0.08] hover:text-ink"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -404,19 +404,19 @@ export function LiveTonePanel({
           role="status"
           className={`flex items-start gap-2 border-t px-3.5 py-2 text-xs leading-relaxed ${
             notice.severity === "error"
-              ? "border-[#FF8A80]/25 bg-[#FF8A80]/10 text-[#FFD0CC]"
+              ? "border-sig-no/25 bg-sig-no/10 text-sig-no-soft"
               : notice.severity === "warning"
-                ? "border-[#FFB053]/25 bg-[#FFB053]/10 text-[#FFE0B5]"
-                : "border-[#8196F8]/25 bg-[#8196F8]/10 text-[#D8E0FF]"
+                ? "border-sig-am/25 bg-sig-am/10 text-sig-am-soft"
+                : "border-sig-ind/25 bg-sig-ind/10 text-sig-ind-soft"
           }`}
         >
           <AlertTriangle
             className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
               notice.severity === "error"
-                ? "text-[#FF8A80]"
+                ? "text-sig-no-ink"
                 : notice.severity === "warning"
-                  ? "text-[#FFB053]"
-                  : "text-[#8196F8]"
+                  ? "text-sig-am-ink"
+                  : "text-sig-ind-ink"
             }`}
           />
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
@@ -431,7 +431,7 @@ export function LiveTonePanel({
                     true
                   );
                 }}
-                className="min-h-[26px] shrink-0 rounded-lg border border-[#8196F8]/45 bg-[#8196F8]/15 px-2.5 py-1 text-[11px] font-semibold text-[#D8E0FF] transition hover:bg-[#8196F8]/25 disabled:opacity-50"
+                className="min-h-[26px] shrink-0 rounded-lg border border-sig-ind/45 bg-sig-ind/15 px-2.5 py-1 text-[11px] font-semibold text-sig-ind-soft transition hover:bg-sig-ind/25 disabled:opacity-50"
               >
                 Refresh Preview
               </button>
@@ -458,7 +458,7 @@ export function LiveTonePanel({
                     true
                   );
                 }}
-                className="min-h-[26px] shrink-0 rounded-lg border border-[#FFB053]/45 bg-[#FFB053]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#FFB053]/25"
+                className="min-h-[26px] shrink-0 rounded-lg border border-sig-am/45 bg-sig-am/15 px-2.5 py-1 text-[11px] font-semibold text-sig-am-soft transition hover:bg-sig-am/25"
               >
                 Switch to Advanced
               </button>
@@ -467,7 +467,7 @@ export function LiveTonePanel({
               <button
                 type="button"
                 onClick={onRedub}
-                className="min-h-[26px] shrink-0 rounded-lg border border-[#E96C2F]/50 bg-[#E96C2F]/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFE0B5] transition hover:bg-[#E96C2F]/30"
+                className="min-h-[26px] shrink-0 rounded-lg border border-sig-or/50 bg-sig-or/20 px-2.5 py-1 text-[11px] font-semibold text-sig-am-soft transition hover:bg-sig-or/30"
               >
                 Re-Dub Video
               </button>
@@ -478,14 +478,14 @@ export function LiveTonePanel({
 
       {/* Expandable Mastering Controls (only when Advanced active) */}
       {advancedFilters && (
-        <div className="space-y-3 border-t border-white/[0.08] bg-[#121428] px-3.5 py-3">
+        <div className="space-y-3 border-t border-hair/[0.08] bg-chrome px-3.5 py-3">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-[#E4E6F2]">
+              <span className="font-medium text-ink">
                 Room tone match{" "}
-                <span className="font-normal text-[#8E93B8]">(live · 0 credits)</span>
+                <span className="font-normal text-mute">(live · 0 credits)</span>
               </span>
-              <span className="font-mono-num text-[11px] font-semibold text-[#6FD39C]">
+              <span className="font-mono-num text-[11px] font-semibold text-sig-ok-ink">
                 {eqMatch === 0 ? "OFF" : `${Math.round(eqMatch * 100)}%`}
               </span>
             </div>
@@ -524,8 +524,8 @@ export function LiveTonePanel({
                       }}
                       className={`min-h-[26px] rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                         active
-                          ? "border-[#6FD39C]/50 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
-                          : "border-white/10 bg-[#16182D] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                          ? "border-sig-ok/50 bg-sig-ok/[0.12] text-sig-ok-ink"
+                          : "border-hair/10 bg-panel text-mute hover:border-hair/[0.16] hover:text-ink"
                       }`}
                     >
                       {p.label}
@@ -550,13 +550,13 @@ export function LiveTonePanel({
                   scheduleCommit({ advancedFilters: true, preserveStems, ...reset }, true);
                 }}
                 title="Reset mastering controls to defaults"
-                className="inline-flex min-h-[26px] items-center gap-1 rounded-lg border border-white/10 bg-transparent px-2 py-1 text-[11px] font-medium text-[#8E93B8] transition hover:border-white/[0.18] hover:text-[#E4E6F2]"
+                className="inline-flex min-h-[26px] items-center gap-1 rounded-lg border border-hair/10 bg-transparent px-2 py-1 text-[11px] font-medium text-mute transition hover:border-hair/[0.18] hover:text-ink"
               >
                 <RotateCcw className="h-3 w-3" />
                 Reset
               </button>
               {mixQa?.loudness_gain_db != null && (
-                <span className="font-mono-num ms-auto text-[11px] text-[#8E93B8]">
+                <span className="font-mono-num ms-auto text-[11px] text-mute">
                   Gain {mixQa.loudness_gain_db >= 0 ? "+" : ""}
                   {mixQa.loudness_gain_db.toFixed(1)} dB
                 </span>
@@ -565,15 +565,15 @@ export function LiveTonePanel({
           </div>
 
           {preserveStems ? (
-            <p className="border-t border-white/10 pt-2.5 text-xs text-[#8E93B8]">
+            <p className="border-t border-hair/10 pt-2.5 text-xs text-mute">
               AI Stems active — background level and auto-ducking are controlled by Preserve Original Background in the top config bar.
             </p>
           ) : (
-            <div className="grid gap-2.5 border-t border-white/10 pt-2.5 sm:grid-cols-2">
+            <div className="grid gap-2.5 border-t border-hair/10 pt-2.5 sm:grid-cols-2">
               <div className="space-y-1 sm:col-span-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#B8BCD4]">Original bed level</span>
-                  <span className="font-mono-num text-[11px] font-semibold text-[#E96C2F]">
+                  <span className="text-ink-2">Original bed level</span>
+                  <span className="font-mono-num text-[11px] font-semibold text-sig-or-ink">
                     {Math.round(duckVolume * 100)}%
                   </span>
                 </div>
@@ -605,8 +605,8 @@ export function LiveTonePanel({
                 }}
                 className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs font-medium transition ${
                   vocalSuppress
-                    ? "border-[#6FD39C]/45 bg-[#6FD39C]/[0.12] text-[#6FD39C]"
-                    : "border-white/10 bg-[#16182D] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                    ? "border-sig-ok/45 bg-sig-ok/[0.12] text-sig-ok-ink"
+                    : "border-hair/10 bg-panel text-mute hover:border-hair/[0.16] hover:text-ink"
                 }`}
               >
                 {vocalSuppress && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
@@ -623,8 +623,8 @@ export function LiveTonePanel({
                 }}
                 className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs font-medium transition ${
                   dynamicDuck
-                    ? "border-[#8196F8]/45 bg-[#8196F8]/15 text-[#A8B8FF]"
-                    : "border-white/10 bg-[#16182D] text-[#8E93B8] hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                    ? "border-sig-ind/45 bg-sig-ind/15 text-sig-ind-soft"
+                    : "border-hair/10 bg-panel text-mute hover:border-hair/[0.16] hover:text-ink"
                 }`}
               >
                 {dynamicDuck && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
@@ -633,14 +633,14 @@ export function LiveTonePanel({
             </div>
           )}
           {mixQa && (mixQa.spectral_rmse_vs_orig_db != null || ((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0) && (
-            <div className="font-mono-num flex flex-wrap items-center gap-3 border-t border-white/10 pt-2 text-[11px] text-[#8E93B8]">
+            <div className="font-mono-num flex flex-wrap items-center gap-3 border-t border-hair/10 pt-2 text-[11px] text-mute">
               {mixQa.spectral_rmse_vs_orig_db != null && (
                 <span title="Lower dB means dubbed tone matches the original recording more closely">
                   Tone diff {mixQa.spectral_rmse_vs_orig_db.toFixed(2)} dB (lower = closer)
                 </span>
               )}
               {((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) > 0 && (
-                <span className="text-[#FFB053]">
+                <span className="text-sig-am-ink">
                   -{(((mixQa.total_trimmed_ms ?? 0) + (mixQa.total_pause_compressed_ms ?? 0)) / 1000).toFixed(1)}s dead air
                 </span>
               )}

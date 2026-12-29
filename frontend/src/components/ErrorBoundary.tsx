@@ -38,15 +38,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return this.props.children;
     }
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#101223] p-6 text-[#E4E6F2]">
+      <div className="flex min-h-screen items-center justify-center bg-canvas p-6 text-ink">
         <div className="studio-card max-w-md space-y-4 p-6">
-          <div className="font-mono-num text-[11px] uppercase text-[#FF8A80]">
+          <div className="font-mono-num text-[11px] uppercase text-sig-no-ink">
             UI ERROR RECOVERY
           </div>
-          <h1 className="text-base font-bold text-[#E4E6F2]">
+          <h1 className="text-base font-bold text-ink">
             Something went wrong while rendering DubSync Studio.
           </h1>
-          <p className="rounded-lg border border-[#FF8A80]/60 bg-[#FF8A80]/10 px-3 py-2 font-mono text-xs text-[#FF8A80]">
+          <p className="rounded-lg border border-sig-no/60 bg-sig-no/10 px-3 py-2 font-mono text-xs text-sig-no-ink">
             {this.state.message}
           </p>
           <div className="flex flex-wrap gap-2">

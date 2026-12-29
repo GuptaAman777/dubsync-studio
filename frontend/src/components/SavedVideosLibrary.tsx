@@ -59,24 +59,24 @@ export function SavedVideosLibrary({
     <div className="mx-auto max-w-5xl space-y-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <h2 className="text-xl font-semibold tracking-[-0.02em] text-[#E4E6F2]">
+          <h2 className="text-xl font-semibold tracking-[-0.02em] text-ink">
             {t("drop.savedVideos")}
           </h2>
-          <span className="font-mono-num rounded-md border border-white/[0.09] bg-[#1C1F38] px-2 py-0.5 text-[11px] text-[#6FD39C]">
+          <span className="font-mono-num rounded-md border border-hair/[0.09] bg-inset px-2 py-0.5 text-[11px] text-sig-ok-ink">
             {projects.length}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E93B8]" />
+            <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mute" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter videos..."
               aria-label="Filter saved videos"
-              className="h-8 w-48 rounded-lg border border-white/[0.09] bg-[#101223] ps-8 pe-2.5 text-xs text-[#E4E6F2] placeholder:text-[#8E93B8] focus:border-[#8196F8] focus:outline-none focus:ring-2 focus:ring-[#8196F8]/25 sm:w-56"
+              className="h-8 w-48 rounded-lg border border-hair/[0.09] bg-canvas ps-8 pe-2.5 text-xs text-ink placeholder:text-mute focus:border-sig-ind focus:outline-none focus:ring-2 focus:ring-sig-ind/25 sm:w-56"
             />
           </div>
           <button
@@ -87,12 +87,12 @@ export function SavedVideosLibrary({
           >
             {sortOrder === "desc" ? (
               <>
-                <ArrowDownWideNarrow className="h-3.5 w-3.5 text-[#8196F8]" />
+                <ArrowDownWideNarrow className="h-3.5 w-3.5 text-sig-ind-ink" />
                 Newest first
               </>
             ) : (
               <>
-                <ArrowUpNarrowWide className="h-3.5 w-3.5 text-[#8196F8]" />
+                <ArrowUpNarrowWide className="h-3.5 w-3.5 text-sig-ind-ink" />
                 Oldest first
               </>
             )}
@@ -102,14 +102,14 @@ export function SavedVideosLibrary({
 
       <div className="studio-card overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="px-6 py-12 text-center text-sm text-[#8E93B8]">
+          <div className="px-6 py-12 text-center text-sm text-mute">
             {projects.length === 0 ? "No saved videos yet." : "No videos match your filter."}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[680px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-white/[0.08] bg-[#1C1F38]/55 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8E93B8]">
+                <tr className="border-b border-hair/[0.08] bg-inset/55 text-[11px] font-semibold uppercase tracking-[0.06em] text-mute">
                   <th className="px-4 py-2.5">Video</th>
                   <th className="px-3 py-2.5">Date &amp; Time</th>
                   <th className="px-3 py-2.5">Lang</th>
@@ -118,64 +118,64 @@ export function SavedVideosLibrary({
                   <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-hair/[0.06]">
                 {filtered.map((p) => (
                   <tr
                     key={p.id}
                     onClick={() => onOpenProject(p.id)}
-                    className="group cursor-pointer bg-transparent transition-colors duration-100 hover:bg-[#272C52]"
+                    className="group cursor-pointer bg-transparent transition-colors duration-100 hover:bg-elevated"
                   >
-                    <td className="max-w-[320px] border-l-2 border-l-transparent px-4 py-3 transition-colors group-hover:border-l-[#E96C2F]">
+                    <td className="max-w-[320px] border-l-2 border-l-transparent px-4 py-3 transition-colors group-hover:border-l-sig-or">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenProject(p.id);
                         }}
-                        className="flex w-full items-center gap-2.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+                        className="flex w-full items-center gap-2.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind"
                       >
-                        <Film className="h-3.5 w-3.5 shrink-0 text-[#8E93B8] transition-colors group-hover:text-[#FFB053]" />
-                        <span className="truncate text-[13px] font-semibold text-[#E4E6F2] transition-colors group-hover:text-white">
+                        <Film className="h-3.5 w-3.5 shrink-0 text-mute transition-colors group-hover:text-sig-am-ink" />
+                        <span className="truncate text-[13px] font-semibold text-ink transition-colors group-hover:text-ink">
                           {p.title}
                         </span>
                       </button>
                     </td>
-                    <td className="font-mono-num whitespace-nowrap px-3 py-3 text-[11px] text-[#B8BCD4] transition-colors group-hover:text-[#E4E6F2]">
+                    <td className="font-mono-num whitespace-nowrap px-3 py-3 text-[11px] text-ink-2 transition-colors group-hover:text-ink">
                       {formatDateTime(p.created_at)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
-                      <span className="font-mono-num rounded border border-white/[0.09] bg-[#101223] px-1.5 py-0.5 text-[11px] uppercase text-[#8196F8] transition-colors group-hover:border-[#8196F8]/40">
+                      <span className="font-mono-num rounded border border-hair/[0.09] bg-canvas px-1.5 py-0.5 text-[11px] uppercase text-sig-ind-ink transition-colors group-hover:border-sig-ind/40">
                         {p.target_language}
                       </span>
                     </td>
-                    <td className="font-mono-num whitespace-nowrap px-3 py-3 text-[11px] text-[#B8BCD4] transition-colors group-hover:text-[#E4E6F2]">
+                    <td className="font-mono-num whitespace-nowrap px-3 py-3 text-[11px] text-ink-2 transition-colors group-hover:text-ink">
                       {formatTimecodeMs(p.duration_ms, true)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
                       <span
                         className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
                           p.status === "completed"
-                            ? "text-[#6FD39C]"
+                            ? "text-sig-ok-ink"
                             : p.status === "processing"
-                            ? "text-[#FFB053]"
+                            ? "text-sig-am-ink"
                             : p.status === "awaiting_voices"
-                            ? "text-[#FFB053]"
+                            ? "text-sig-am-ink"
                             : p.status === "error"
-                            ? "text-[#FF8A80]"
-                            : "text-[#B8BCD4]"
+                            ? "text-sig-no-ink"
+                            : "text-ink-2"
                         }`}
                       >
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
                             p.status === "completed"
-                              ? "bg-[#6FD39C]"
+                              ? "bg-sig-ok"
                               : p.status === "processing"
-                              ? "bg-[#E96C2F]"
+                              ? "bg-sig-or"
                               : p.status === "awaiting_voices"
-                              ? "bg-[#FFB053]"
+                              ? "bg-sig-am"
                               : p.status === "error"
-                              ? "bg-[#FF8A80]"
-                              : "bg-[#8196F8]"
+                              ? "bg-sig-no"
+                              : "bg-sig-ind"
                           }`}
                         />
                         {p.status === "completed"
@@ -197,7 +197,7 @@ export function SavedVideosLibrary({
                             e.stopPropagation();
                             onOpenProject(p.id);
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#FFB053] transition group-hover:text-[#FFD099]"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-sig-am-ink transition group-hover:text-sig-am-soft"
                         >
                           Open
                           <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
@@ -210,7 +210,7 @@ export function SavedVideosLibrary({
                           }}
                           title={t("drop.deleteTitle")}
                           aria-label={`Delete ${p.title}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[#8E93B8] opacity-70 transition hover:border-[#FF8A80]/30 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80] hover:opacity-100"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-mute opacity-70 transition hover:border-sig-no/30 hover:bg-sig-no/10 hover:text-sig-no-ink hover:opacity-100"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

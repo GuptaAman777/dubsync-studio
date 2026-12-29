@@ -15,8 +15,21 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Crect width='12' height='12' fill='%23E96C2F'/%3E%3Crect x='2' y='4' width='2' height='4' fill='%23131313'/%3E%3Crect x='5' y='2' width='2' height='8' fill='%23131313'/%3E%3Crect x='8' y='3' width='2' height='6' fill='%23131313'/%3E%3C/svg%3E"
     />
     <title>DubSync Studio — Prosody-Preserving AI Video Dubbing</title>
+    <script>
+      (function () {
+        try {
+          var t = window.localStorage.getItem("dubsync_theme_v1");
+          var theme = t === "light" || t === "dark" ? t : "dark";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+          document.documentElement.style.colorScheme = "dark";
+        }
+      })();
+    </script>
   </head>
-  <body class="bg-[#101223] text-[#E4E6F2] antialiased selection:bg-[#E96C2F]/35 selection:text-[#E4E6F2]">
+  <body class="bg-canvas text-ink antialiased selection:bg-sig-or/30 selection:text-ink">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

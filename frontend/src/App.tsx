@@ -1438,10 +1438,10 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#101223] text-[#E4E6F2]">
+    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-canvas text-ink">
       <a
         href="#main-content"
-        className="fixed start-3 top-3 z-[100] -translate-y-24 rounded-lg bg-[#E96C2F] px-3.5 py-2 text-xs font-semibold text-[#131313] shadow-lg transition-transform focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8196F8]"
+        className="fixed start-3 top-3 z-[100] -translate-y-24 rounded-lg bg-sig-or px-3.5 py-2 text-xs font-semibold text-[#131313] shadow-lg transition-transform focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sig-ind"
       >
         Skip to main content
       </a>
@@ -1477,7 +1477,7 @@ export default function App() {
         <div className="flex min-w-0 flex-1 flex-col">
         <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 overflow-x-clip px-3 pt-4 pb-8 outline-none sm:px-5 sm:pt-4 sm:pb-10">
         {health?.public_demo_mode && !warnDismissed && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FFB053]/35 bg-[#FFB053]/10 px-4 py-2.5 text-xs text-[#FFB053]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sig-am/35 bg-sig-am/10 px-4 py-2.5 text-xs text-sig-am-ink">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
@@ -1489,7 +1489,7 @@ export default function App() {
               type="button"
               onClick={() => setWarnDismissed(true)}
               aria-label="Dismiss warning"
-              className="shrink-0 rounded-md p-1 text-[#FFB053]/80 hover:bg-[#101223]/50 hover:text-[#E4E6F2]"
+              className="shrink-0 rounded-md p-1 text-sig-am-ink/80 hover:bg-canvas/50 hover:text-ink"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -1499,14 +1499,14 @@ export default function App() {
         {error && (
           <div
             role="alert"
-            className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-4 py-3 text-sm text-[#FF8A80]"
+            className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-sig-no bg-sig-no/10 px-4 py-3 text-sm text-sig-no-ink"
           >
             <span>{error}</span>
             <button
               type="button"
               onClick={() => setError(null)}
               aria-label={t("common.dismiss")}
-              className="shrink-0 rounded-md p-0.5 text-[#FF8A80] hover:bg-[#101223]/50"
+              className="shrink-0 rounded-md p-0.5 text-sig-no-ink hover:bg-canvas/50"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1602,7 +1602,7 @@ export default function App() {
             }
           />
         ) : !project ? (
-          <div className="py-16 text-center text-sm text-[#8E93B8]">{t("app.loadingProject")}</div>
+          <div className="py-16 text-center text-sm text-mute">{t("app.loadingProject")}</div>
         ) : showPipelineScreen ? (
           <div className="mx-auto max-w-5xl py-6">
             <PipelineMap
@@ -1636,17 +1636,17 @@ export default function App() {
         ) : project.status === "awaiting_voices" ? (
           <div className="mx-auto max-w-3xl py-8">
             <div className="studio-card space-y-5 p-6 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[#FFB053]/30 bg-[#FFB053]/[0.12] text-[#FFB053]">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-sig-am/30 bg-sig-am/[0.12] text-sig-am-ink">
                 <Users className="h-6 w-6" />
               </div>
               <div className="space-y-1.5">
-                <h2 className="text-lg font-semibold text-[#E4E6F2]">
+                <h2 className="text-lg font-semibold text-ink">
                   {project.detected_speakers?.length || project.num_speakers || 1}{" "}
                   {(project.detected_speakers?.length || project.num_speakers || 1) === 1
                     ? "speaker detected"
                     : "speakers detected"}
                 </h2>
-                <p className="mx-auto max-w-md text-xs leading-relaxed text-[#8E93B8]">
+                <p className="mx-auto max-w-md text-xs leading-relaxed text-mute">
                   Transcription and diarization are complete. Preview each detected speaker clip and assign a dubbing voice to continue.
                 </p>
               </div>
@@ -1655,7 +1655,7 @@ export default function App() {
                   {project.detected_speakers.map((sp) => (
                     <span
                       key={sp.label}
-                      className="font-mono-num rounded-lg border border-white/[0.09] bg-[#16182D] px-3 py-1.5 text-[11px] text-[#B8BCD4]"
+                      className="font-mono-num rounded-lg border border-hair/[0.09] bg-panel px-3 py-1.5 text-[11px] text-ink-2"
                     >
                       {sp.display_name} · {sp.segment_count}{" "}
                       {sp.segment_count === 1 ? "line" : "lines"} ·{" "}
@@ -1698,15 +1698,15 @@ export default function App() {
             }`}
           >
             {/* Compact Project Toolbar (replaces floating Upload/Delete buttons) */}
-            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2.5">
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hair/[0.08] pb-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <h2 className="truncate text-sm font-semibold text-[#E4E6F2]">
+                <h2 className="truncate text-sm font-semibold text-ink">
                   {project.title}
                 </h2>
-                <span className="font-mono-num shrink-0 rounded-md bg-[#1C1F38] px-2 py-0.5 text-[11px] text-[#8E93B8]">
+                <span className="font-mono-num shrink-0 rounded-md bg-inset px-2 py-0.5 text-[11px] text-mute">
                   {formatTimecodeMs(project.duration_ms, true)}
                 </span>
-                <span className="shrink-0 rounded-md bg-[#8196F8]/[0.12] px-2 py-0.5 text-[11px] font-medium text-[#8196F8]">
+                <span className="shrink-0 rounded-md bg-sig-ind/[0.12] px-2 py-0.5 text-[11px] font-medium text-sig-ind-ink">
                   {project.source_language && project.source_language !== "unknown"
                     ? `${project.source_language.split("-")[0].toUpperCase()} → ${project.target_language.split("-")[0].toUpperCase()}`
                     : project.target_language.toUpperCase()}
@@ -1730,7 +1730,7 @@ export default function App() {
                   {project.mix_qa?.export_stale && (
                     <span
                       aria-hidden="true"
-                      className="ml-0.5 h-2 w-2 rounded-full bg-[#FFB053] ring-2 ring-[#101223]/60"
+                      className="ml-0.5 h-2 w-2 rounded-full bg-sig-am ring-2 ring-canvas/60"
                     />
                   )}
                 </button>
@@ -1741,7 +1741,7 @@ export default function App() {
                     className="studio-btn studio-btn-secondary h-8 px-3 text-xs"
                     title="Reassign voices for detected speakers without re-running STT"
                   >
-                    <Users className="h-3.5 w-3.5 text-[#FFB053]" />
+                    <Users className="h-3.5 w-3.5 text-sig-am-ink" />
                     <span>Speakers</span>
                   </button>
                 )}
@@ -1765,7 +1765,7 @@ export default function App() {
                   }
                   aria-label={t("app.deleteVideo")}
                   title={t("app.deleteVideo")}
-                  className="studio-btn studio-btn-secondary h-8 w-8 p-0 text-[#8E93B8] hover:border-[#FF8A80]/40 hover:bg-[#FF8A80]/10 hover:text-[#FF8A80]"
+                  className="studio-btn studio-btn-secondary h-8 w-8 p-0 text-mute hover:border-sig-no/40 hover:bg-sig-no/10 hover:text-sig-no-ink"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -1937,9 +1937,9 @@ export default function App() {
         >
           <div className="space-y-4 p-5">
             <div>
-              <div className="font-mono-num text-[11px] uppercase text-[#FF8A80]">Confirm Action</div>
-              <h3 className="mt-1 text-base font-bold text-[#E4E6F2]">{confirmState.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#8E93B8]">{confirmState.body}</p>
+              <div className="font-mono-num text-[11px] uppercase text-sig-no-ink">Confirm Action</div>
+              <h3 className="mt-1 text-base font-bold text-ink">{confirmState.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-mute">{confirmState.body}</p>
             </div>
             <div className="flex justify-end gap-2">
               <button
@@ -1956,7 +1956,7 @@ export default function App() {
                   setConfirmState(null);
                   await fn();
                 }}
-                className="rounded-lg border border-[#FF8A80] bg-[#FF8A80] px-4 py-1.5 text-xs font-bold text-[#131313] transition hover:brightness-105"
+                className="rounded-lg border border-sig-no bg-sig-no px-4 py-1.5 text-xs font-bold text-[#131313] transition hover:brightness-105"
               >
                 {confirmState.confirmLabel}
               </button>

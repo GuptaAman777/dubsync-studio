@@ -115,21 +115,21 @@ export function BetaXRayDrawer({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="step-backdrop-in fixed inset-0 z-40 flex justify-end bg-[#0B0D1C]/65 backdrop-blur-[2px]"
+      className="step-backdrop-in fixed inset-0 z-40 flex justify-end bg-scrim/65 backdrop-blur-[2px]"
     >
     <aside
       ref={drawerRef}
       role="dialog"
       aria-modal="true"
       aria-label={t("xray.title", { model: activeTtsModel })}
-      className="drawer-slide-in flex h-[100dvh] w-full max-w-md flex-col border-s border-white/[0.10] bg-[#101223] shadow-2xl shadow-black/75"
+      className="drawer-slide-in flex h-[100dvh] w-full max-w-md flex-col border-s border-hair/[0.10] bg-canvas shadow-2xl shadow-black/75"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#121428] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <div className="flex items-center justify-between gap-3 border-b border-hair/[0.08] bg-chrome px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
-          <div className="font-mono-num text-[11px] uppercase tracking-[0.04em] text-[#FFB053]">
+          <div className="font-mono-num text-[11px] uppercase tracking-[0.04em] text-sig-am-ink">
             {t("xray.kicker")}
           </div>
-          <h3 className="truncate text-sm font-semibold text-[#E4E6F2]">
+          <h3 className="truncate text-sm font-semibold text-ink">
             {t("xray.title", { model: activeTtsModel })}
           </h3>
         </div>
@@ -137,7 +137,7 @@ export function BetaXRayDrawer({
           type="button"
           onClick={onClose}
           aria-label="Close Beta X-Ray drawer"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#101223] text-[#8E93B8] transition-colors hover:border-white/[0.18] hover:text-[#E4E6F2] sm:h-8 sm:w-8"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hair/[0.09] bg-canvas text-mute transition-colors hover:border-hair/[0.18] hover:text-ink sm:h-8 sm:w-8"
         >
           <X className="h-4 w-4" />
         </button>
@@ -166,11 +166,11 @@ export function BetaXRayDrawer({
               tone: (telemetry?.abrupt_cutoff_alerts ?? 0) > 0 ? ("warn" as const) : ("ok" as const),
             },
           ].map((k) => (
-            <div key={k.label} className="rounded-lg border border-white/[0.08] bg-[#16182D] p-3">
-              <div className="font-mono-num text-[11px] uppercase tracking-[0.03em] text-[#8E93B8]">{k.label}</div>
+            <div key={k.label} className="rounded-lg border border-hair/[0.08] bg-panel p-3">
+              <div className="font-mono-num text-[11px] uppercase tracking-[0.03em] text-mute">{k.label}</div>
               <div
                 className={`font-mono-num mt-1 text-[15px] font-semibold ${
-                  k.tone === "warn" ? "text-[#FFB053]" : k.tone === "ok" ? "text-[#6FD39C]" : "text-[#E4E6F2]"
+                  k.tone === "warn" ? "text-sig-am-ink" : k.tone === "ok" ? "text-sig-ok-ink" : "text-ink"
                 }`}
               >
                 {k.val}
@@ -187,29 +187,29 @@ export function BetaXRayDrawer({
             ? Math.max(0, activeQuota.ip_limit - activeQuota.ip_used)
             : telemetry.ledger.live_remaining;
           return (
-          <div className="rounded-xl border border-[#E96C2F]/35 bg-[#16182D] p-3.5">
-            <div className="font-mono-num mb-2.5 flex items-center justify-between text-[11px] uppercase tracking-[0.04em] text-[#FFB053]">
+          <div className="rounded-xl border border-sig-or/35 bg-panel p-3.5">
+            <div className="font-mono-num mb-2.5 flex items-center justify-between text-[11px] uppercase tracking-[0.04em] text-sig-am-ink">
               <span>{t("xray.ledger")}</span>
-              <span className="text-[#8E93B8]">
+              <span className="text-mute">
                 {liveLeftVal} left
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-              <div className="rounded-lg border border-white/[0.07] bg-[#101223] p-2">
-                <div className="font-mono-num text-base font-semibold text-[#FFB053]">{liveCallsVal}</div>
-                <div className="text-[#8E93B8]">{activeQuota ? "IP Live" : t("xray.liveCalls")}</div>
+              <div className="rounded-lg border border-hair/[0.07] bg-canvas p-2">
+                <div className="font-mono-num text-base font-semibold text-sig-am-ink">{liveCallsVal}</div>
+                <div className="text-mute">{activeQuota ? "IP Live" : t("xray.liveCalls")}</div>
               </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#101223] p-2">
-                <div className="font-mono-num text-base font-semibold text-[#6FD39C]">{telemetry.ledger.cache_hits}</div>
-                <div className="text-[#8E93B8]">{t("xray.cacheHits")}</div>
+              <div className="rounded-lg border border-hair/[0.07] bg-canvas p-2">
+                <div className="font-mono-num text-base font-semibold text-sig-ok-ink">{telemetry.ledger.cache_hits}</div>
+                <div className="text-mute">{t("xray.cacheHits")}</div>
               </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#101223] p-2">
-                <div className="font-mono-num text-base font-semibold text-[#8196F8]">{telemetry.ledger.mock_calls}</div>
-                <div className="text-[#8E93B8]">{t("xray.mockCalls")}</div>
+              <div className="rounded-lg border border-hair/[0.07] bg-canvas p-2">
+                <div className="font-mono-num text-base font-semibold text-sig-ind-ink">{telemetry.ledger.mock_calls}</div>
+                <div className="text-mute">{t("xray.mockCalls")}</div>
               </div>
             </div>
             {activeQuota && (
-              <div className="font-mono-num mt-2 flex items-center justify-between text-[11px] text-[#8E93B8]">
+              <div className="font-mono-num mt-2 flex items-center justify-between text-[11px] text-mute">
                 <span>Session: {telemetry.ledger.live_calls} · Window: {activeQuota.ip_window_hours}h</span>
                 <span>Global: {activeQuota.global_used}/{activeQuota.global_limit}</span>
               </div>
@@ -235,9 +235,9 @@ export function BetaXRayDrawer({
             2
           );
           return (
-          <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-[#16182D] p-3.5">
+          <div className="space-y-2.5 rounded-xl border border-hair/[0.08] bg-panel p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#E4E6F2]">{t("xray.inspector")}</span>
+              <span className="text-xs font-semibold text-ink">{t("xray.inspector")}</span>
               <PixelSelect
                 ariaLabel="Inspector Segment"
                 value={activeSeg.id}
@@ -254,37 +254,37 @@ export function BetaXRayDrawer({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] uppercase tracking-[0.03em] text-[#FFB053]">
+              <span className="font-mono-num text-[11px] uppercase tracking-[0.03em] text-sig-am-ink">
                 {t("xray.curl")}
               </span>
               <button
                 type="button"
                 disabled={!activeSeg.qa_metrics.repro_curl}
                 onClick={() => void copyText("curl", curlText)}
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#101223] px-2 text-[11px] text-[#B8BCD4] transition-colors hover:border-white/[0.16] hover:text-[#E4E6F2] disabled:opacity-40"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-hair/[0.08] bg-canvas px-2 text-[11px] text-ink-2 transition-colors hover:border-hair/[0.16] hover:text-ink disabled:opacity-40"
               >
-                {copiedKey === "curl" ? <Check className="h-3 w-3 text-[#6FD39C]" /> : <Copy className="h-3 w-3" />}
+                {copiedKey === "curl" ? <Check className="h-3 w-3 text-sig-ok-ink" /> : <Copy className="h-3 w-3" />}
                 <span>{copiedKey === "curl" ? "Copied" : "Copy"}</span>
               </button>
             </div>
-            <pre className="max-h-36 overflow-auto rounded-lg border border-white/[0.07] bg-[#101223] p-2.5 font-mono text-[11px] leading-relaxed text-[#E4E6F2]">
+            <pre className="max-h-36 overflow-auto rounded-lg border border-hair/[0.07] bg-canvas p-2.5 font-mono text-[11px] leading-relaxed text-ink">
               {curlText}
             </pre>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] uppercase tracking-[0.03em] text-[#8196F8]">
+              <span className="font-mono-num text-[11px] uppercase tracking-[0.03em] text-sig-ind-ink">
                 {t("xray.rawQa")}
               </span>
               <button
                 type="button"
                 onClick={() => void copyText("qa", rawQaText)}
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#101223] px-2 text-[11px] text-[#B8BCD4] transition-colors hover:border-white/[0.16] hover:text-[#E4E6F2]"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-hair/[0.08] bg-canvas px-2 text-[11px] text-ink-2 transition-colors hover:border-hair/[0.16] hover:text-ink"
               >
-                {copiedKey === "qa" ? <Check className="h-3 w-3 text-[#6FD39C]" /> : <Copy className="h-3 w-3" />}
+                {copiedKey === "qa" ? <Check className="h-3 w-3 text-sig-ok-ink" /> : <Copy className="h-3 w-3" />}
                 <span>{copiedKey === "qa" ? "Copied" : "Copy"}</span>
               </button>
             </div>
-            <pre className="max-h-36 overflow-auto rounded-lg border border-white/[0.07] bg-[#101223] p-2.5 font-mono text-[11px] leading-relaxed text-[#E4E6F2]">
+            <pre className="max-h-36 overflow-auto rounded-lg border border-hair/[0.07] bg-canvas p-2.5 font-mono text-[11px] leading-relaxed text-ink">
               {rawQaText}
             </pre>
           </div>
@@ -293,33 +293,33 @@ export function BetaXRayDrawer({
 
         {/* Logged Bugs */}
         <div className="space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#E4E6F2]">
-            <Bug className="h-3.5 w-3.5 text-[#FFB053]" />
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <Bug className="h-3.5 w-3.5 text-sig-am-ink" />
             {t("xray.logged", { count: bugs.length })}
           </div>
           {bugs.length === 0 ? (
-            <div className="rounded-xl border border-white/[0.08] bg-[#16182D] p-3.5 text-xs text-[#8E93B8]">
+            <div className="rounded-xl border border-hair/[0.08] bg-panel p-3.5 text-xs text-mute">
               {t("xray.noBugs")}
             </div>
           ) : (
             bugs.map((b) => (
-              <div key={b.id} className="rounded-xl border border-white/[0.08] bg-[#16182D] p-3">
+              <div key={b.id} className="rounded-xl border border-hair/[0.08] bg-panel p-3">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono-num rounded-md bg-[#FFB053]/[0.14] px-1.5 py-0.5 text-[11px] font-semibold text-[#FFB053]">
+                  <span className="font-mono-num rounded-md bg-sig-am/[0.14] px-1.5 py-0.5 text-[11px] font-semibold text-sig-am-ink">
                     {b.severity}
                   </span>
-                  <span className="text-xs font-semibold text-[#E4E6F2]">{b.title}</span>
+                  <span className="text-xs font-semibold text-ink">{b.title}</span>
                 </div>
-                {b.notes && <p className="mt-1.5 text-xs text-[#8E93B8]">{b.notes}</p>}
+                {b.notes && <p className="mt-1.5 text-xs text-mute">{b.notes}</p>}
               </div>
             ))
           )}
         </div>
       </div>
 
-      <div className="border-t border-white/[0.08] bg-[#121428] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+      <div className="border-t border-hair/[0.08] bg-chrome px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         {exportErr && (
-          <div role="alert" className="mb-2 rounded-lg border border-[#FF8A80]/40 bg-[#FF8A80]/10 px-2.5 py-1.5 text-xs text-[#FFD0CC]">
+          <div role="alert" className="mb-2 rounded-lg border border-sig-no/40 bg-sig-no/10 px-2.5 py-1.5 text-xs text-sig-no-soft">
             {exportErr}
           </div>
         )}
@@ -333,7 +333,7 @@ export function BetaXRayDrawer({
           {exporting ? "Exporting..." : exported ? t("xray.exportedBtn") : t("xray.exportBtn")}
         </button>
         {(telemetry?.clipping_alerts ?? 0) > 0 && (
-          <div className="mt-2 flex items-center justify-center gap-1 text-[11px] text-[#FFB053]">
+          <div className="mt-2 flex items-center justify-center gap-1 text-[11px] text-sig-am-ink">
             <AlertTriangle className="h-3 w-3" /> Includes clipping/DSP snapshots automatically
           </div>
         )}

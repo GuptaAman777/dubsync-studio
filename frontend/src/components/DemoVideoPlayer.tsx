@@ -437,14 +437,14 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
     <div className="space-y-2.5">
       <div
         ref={playerBoxRef}
-        className={`flex flex-col overflow-hidden bg-[#0C0E1E] ${
+        className={`flex flex-col overflow-hidden bg-scrim ${
           isFullscreen
             ? "h-screen w-screen"
-            : "rounded-lg border border-white/[0.10]"
+            : "rounded-lg border border-hair/[0.10]"
         }`}
       >
         <div
-          className={`relative w-full bg-[#0C0E1E] ${
+          className={`relative w-full bg-scrim ${
             isFullscreen ? "min-h-0 flex-1" : "aspect-video"
           }`}
         >
@@ -518,9 +518,9 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
               type="button"
               onClick={() => void handleTogglePlay()}
               aria-label={`Play ${title} walkthrough`}
-              className="group absolute inset-0 flex items-center justify-center bg-[#0C0E1E]/35 transition hover:bg-[#0C0E1E]/20"
+              className="group absolute inset-0 flex items-center justify-center bg-black/35 transition hover:bg-black/20"
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-[#E96C2F] text-white shadow-xl shadow-black/50 transition group-hover:scale-105">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-sig-or text-[#131313] shadow-xl shadow-black/50 transition group-hover:scale-105">
                 <Play className="ml-0.5 h-5 w-5 fill-current" />
               </span>
             </button>
@@ -528,12 +528,12 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
         </div>
 
         {/* Sleek Transport Bar */}
-        <div className="flex items-center gap-2 border-t border-white/[0.08] bg-[#121428] px-3 py-2">
+        <div className="flex items-center gap-2 border-t border-hair/[0.08] bg-chrome px-3 py-2">
           <button
             type="button"
             onClick={() => void handleTogglePlay()}
             aria-label={playing ? "Pause walkthrough" : "Play walkthrough"}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-[#E4E6F2] transition hover:bg-[#E96C2F] hover:text-white"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-hair/[0.07] text-ink transition hover:bg-sig-or hover:text-[#131313]"
           >
             {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />}
           </button>
@@ -543,7 +543,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             onClick={handleRestart}
             title="Restart"
             aria-label="Restart walkthrough"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E93B8] transition hover:bg-white/[0.06] hover:text-[#E4E6F2]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-mute transition hover:bg-hair/[0.06] hover:text-ink"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -559,7 +559,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             className="studio-range min-w-0 flex-1"
           />
 
-          <span className="font-mono-num shrink-0 text-[11px] text-[#8E93B8]">
+          <span className="font-mono-num shrink-0 text-[11px] text-mute">
             {formatSec(currentTime)} / {formatSec(totalDuration)}
           </span>
 
@@ -567,9 +567,9 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             type="button"
             onClick={() => setMuted((m) => !m)}
             aria-label={muted ? "Unmute walkthrough" : "Mute walkthrough"}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#B8BCD4] transition hover:bg-white/[0.06] hover:text-white"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 transition hover:bg-hair/[0.06] hover:text-ink"
           >
-            {muted ? <VolumeX className="h-3.5 w-3.5 text-[#FF8A80]" /> : <Volume2 className="h-3.5 w-3.5" />}
+            {muted ? <VolumeX className="h-3.5 w-3.5 text-sig-no-ink" /> : <Volume2 className="h-3.5 w-3.5" />}
           </button>
 
           <button
@@ -577,7 +577,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
             onClick={() => void toggleFullscreen()}
             title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
             aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#B8BCD4] transition hover:bg-white/[0.06] hover:text-white"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 transition hover:bg-hair/[0.06] hover:text-ink"
           >
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
@@ -585,15 +585,15 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
       </div>
 
       {/* Voiceover Language Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#101223] px-3 py-2 text-[11px]">
-        <div className="flex min-w-0 items-center gap-2 text-[#B8BCD4]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hair/[0.08] bg-canvas px-3 py-2 text-[11px]">
+        <div className="flex min-w-0 items-center gap-2 text-ink-2">
           <span className="truncate">
             Voice:{" "}
-            <strong className="font-semibold text-[#E4E6F2]">
+            <strong className="font-semibold text-ink">
               {voiceInfo?.name ?? resolvedLang.toUpperCase()}
             </strong>
             {isFallback && (
-              <span className="ml-1 text-[#FFB053]">(fallback for {lang.toUpperCase()})</span>
+              <span className="ml-1 text-sig-am-ink">(fallback for {lang.toUpperCase()})</span>
             )}
           </span>
         </div>
@@ -602,7 +602,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
           value={resolvedLang}
           onChange={(e) => setManualAudioLang(e.target.value)}
           aria-label="Demo voiceover language"
-          className="h-6 rounded border border-white/[0.09] bg-[#16182D] px-1.5 text-[11px] text-[#E4E6F2] outline-none focus:border-[#8196F8]"
+          className="h-6 rounded border border-hair/[0.09] bg-panel px-1.5 text-[11px] text-ink outline-none focus:border-sig-ind"
         >
           {langOptions.map((code) => (
             <option key={code} value={code}>
@@ -613,7 +613,7 @@ export function DemoVideoPlayer({ stepId, title }: DemoVideoPlayerProps) {
       </div>
 
       {playError && (
-        <div className="rounded-lg border border-[#FFB053]/30 bg-[#FFB053]/10 px-3 py-1.5 text-[11px] text-[#FFE0B5]">
+        <div className="rounded-lg border border-sig-am/30 bg-sig-am/10 px-3 py-1.5 text-[11px] text-sig-am-soft">
           {playError}
         </div>
       )}

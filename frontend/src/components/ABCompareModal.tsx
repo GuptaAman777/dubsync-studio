@@ -178,23 +178,23 @@ export function ABCompareModal({
     <Modal ariaLabel="A/B Compare Settings" onClose={onClose} maxWidthClass="max-w-lg" allowOverflowVisible>
       <div className="overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between rounded-t-[6px] border-b border-white/[0.09] bg-[#121428] px-5 py-3.5">
+        <div className="flex items-center justify-between rounded-t-[6px] border-b border-hair/[0.09] bg-chrome px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.10] bg-[#8196F8]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-hair/[0.10] bg-sig-ind">
               <GitCompare className="h-4 w-4 text-[#131313]" />
             </div>
             <div>
-              <div className="font-mono-num text-[11px] uppercase text-[#FFB053]">
+              <div className="font-mono-num text-[11px] uppercase text-sig-am-ink">
                 {t("ab.kicker")}
               </div>
-              <h3 className="text-sm font-bold text-[#E4E6F2]">{t("ab.title")}</h3>
+              <h3 className="text-sm font-bold text-ink">{t("ab.title")}</h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close A/B Compare"
-            className="rounded-lg border border-white/[0.09] bg-[#101223] p-1 text-[#8E93B8] hover:border-white/[0.10] hover:text-[#E4E6F2]"
+            className="rounded-lg border border-hair/[0.09] bg-canvas p-1 text-mute hover:border-hair/[0.10] hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
@@ -202,22 +202,22 @@ export function ABCompareModal({
 
         {/* Body */}
         <div className="space-y-4 p-5">
-          <div className="rounded-lg border border-white/[0.09] bg-[#101223] px-3 py-2 text-xs text-[#8E93B8]">
-            <div className="font-mono-num mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#8196F8]">
+          <div className="rounded-lg border border-hair/[0.09] bg-canvas px-3 py-2 text-xs text-mute">
+            <div className="font-mono-num mb-1 text-[11px] font-semibold uppercase tracking-wide text-sig-ind-ink">
               Comparing against current take ({mainModel} · {segment.speaker_id})
             </div>
-            <p className="truncate text-[#E4E6F2]">{segment.dub_text}</p>
+            <p className="truncate text-ink">{segment.dub_text}</p>
           </div>
 
           {err && (
-            <div className="rounded-lg border border-[#FF8A80] bg-[#FF8A80]/10 px-3 py-2 text-xs text-[#FF8A80]">
+            <div className="rounded-lg border border-sig-no bg-sig-no/10 px-3 py-2 text-xs text-sig-no-ink">
               {err}
             </div>
           )}
 
           {/* Step 1: Model */}
           <div className="space-y-1">
-            <span className="font-mono-num text-[11px] uppercase text-[#FFB053]">{t("ab.step1")}</span>
+            <span className="font-mono-num text-[11px] uppercase text-sig-am-ink">{t("ab.step1")}</span>
             <div className="grid grid-cols-3 gap-2">
               {ALL_MODELS.map((m) => {
                 const active = selectedModel === m;
@@ -231,11 +231,11 @@ export function ABCompareModal({
                     className={`rounded-lg border px-2.5 py-2 text-center font-mono text-[11px] font-bold transition ${
                       active
                         ? m === "bulbul:v4-pro"
-                          ? "border-[#E96C2F] bg-[#3A2212] text-[#FFB053]"
+                          ? "border-sig-or bg-sig-or/[0.14] text-sig-am-ink"
                           : m === "bulbul:v4-flash"
-                          ? "border-[#8196F8] bg-[#8196F8]/[0.12] text-[#A8B8FF]"
-                          : "border-[#6FD39C] bg-[#6FD39C]/10 text-[#6FD39C]"
-                        : "border-white/[0.09] bg-[#1C1F38] text-[#8E93B8] hover:border-white/[0.14]"
+                          ? "border-sig-ind bg-sig-ind/[0.12] text-sig-ind-soft"
+                          : "border-sig-ok bg-sig-ok/10 text-sig-ok-ink"
+                        : "border-hair/[0.09] bg-inset text-mute hover:border-hair/[0.14]"
                     }`}
                   >
                     {short}
@@ -247,7 +247,7 @@ export function ABCompareModal({
 
           {/* Step 2: Language (dynamically scoped to selected model) */}
           <div className="space-y-1">
-            <span className="font-mono-num text-[11px] uppercase text-[#FFB053]">{t("ab.step2")}</span>
+            <span className="font-mono-num text-[11px] uppercase text-sig-am-ink">{t("ab.step2")}</span>
             <PixelSelect
               ariaLabel="Compare Language"
               value={selectedLang}
@@ -258,7 +258,7 @@ export function ABCompareModal({
 
           {/* Step 3: Gender Filter + Voice Name */}
           <div className="space-y-2">
-            <span className="font-mono-num text-[11px] uppercase text-[#FFB053]">
+            <span className="font-mono-num text-[11px] uppercase text-sig-am-ink">
               {t("ab.step3")}
             </span>
             <div
@@ -280,8 +280,8 @@ export function ABCompareModal({
                   aria-pressed={genderFilter === g.id}
                   className={`rounded-lg border px-3 py-2 text-center text-xs font-bold transition ${
                     genderFilter === g.id
-                      ? "border-[#E96C2F] bg-[#E96C2F] text-[#131313]"
-                      : "border-white/[0.09] bg-[#1C1F38] text-[#E4E6F2]/80 hover:border-white/[0.14] hover:text-[#E4E6F2]"
+                      ? "border-sig-or bg-sig-or text-[#131313]"
+                      : "border-hair/[0.09] bg-inset text-ink/80 hover:border-hair/[0.14] hover:text-ink"
                   }`}
                 >
                   {g.label}
@@ -298,7 +298,7 @@ export function ABCompareModal({
             />
           </div>
 
-          <p className="rounded-lg border border-white/[0.09] bg-[#1C1F38] px-3 py-2 text-[11px] text-[#8E93B8]">
+          <p className="rounded-lg border border-hair/[0.09] bg-inset px-3 py-2 text-[11px] text-mute">
             {supportsTags
               ? "Emotion & sound tags are sent on bulbul:v4-pro."
               : `Tags are automatically stripped on ${selectedModel} so they are never read aloud.`}
@@ -307,7 +307,7 @@ export function ABCompareModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 rounded-b-[6px] border-t border-white/[0.09] bg-[#121428] px-5 py-3">
+        <div className="flex items-center justify-end gap-2 rounded-b-[6px] border-t border-hair/[0.09] bg-chrome px-5 py-3">
           <button
             type="button"
             onClick={onClose}
