@@ -2,7 +2,7 @@
 
 **Dub creator videos into 11 Indian languages without making them sound robotic.**
 
-**Live Demo (Hosted Live Key · Isolated Private Sessions):** https://dubsync-studio-production.up.railway.app
+**Live Demo (Hosted Live Key · Isolated Private Sessions):** https://dubsync-studio-production.up.railway.app · **[Quick Start (Install)](#quick-start)**
 
 > **Cloud (Railway) vs. Local GPU Note:** The live Railway deployment runs on **CPU** without optional ML stem weights (`INSTALL_ML_STEMS=false`) and uses fast **Mid/Side STFT** background handling to keep cloud startup lightweight. **Running locally unlocks 0-credit GPU-accelerated AI Stem Separation** (`UVR-MDX-NET-Inst_HQ_3.onnx` via **AMD ROCm, NVIDIA CUDA, MIGraphX, or DirectML**, with automatic CPU fallback) plus unlimited upload size and video duration.
 
@@ -19,6 +19,164 @@
 
 - Pre-configured server-side `SARVAM_API_KEY` (never exposed to the browser) with a `100`-call session cap, **`Max 50 MB · Max 120s`**, optional Fernet-encrypted BYOK override, and automatic session wipe on close.
 - **1-click `Try Sample Video`** bundled right on the home screen (`Andrew Bond — Sample Test Reel`, `73.7s`, `13.5 MB`) — or paste a **Video URL** (`yt-dlp`), or switch to **`DRY RUN`** in Settings for `0` credits.
+
+---
+
+## Quick Start
+
+DubSync Studio starts in **`DRY_RUN=true`** mode by default — **0 Sarvam credits required** to install, explore, upload videos, and run the full pipeline locally.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/GuptaAman777/dubsync-studio.git
+cd dubsync-studio
+```
+
+### 2. Choose how to run it
+
+#### Option A — Docker (Easiest · Single Command)
+
+Only [Docker](https://docs.docker.com/get-docker/) is required (FFmpeg, Python, and the built React frontend are bundled automatically):
+
+```bash
+docker build -t dubsync-studio .
+docker run --rm -p 8000:8000 -v dubsync-data:/app/data dubsync-studio
+```
+
+Open **`http://localhost:8000`**.
+
+> - To use your own `.env` (for example, Live Mode), copy `.env.example` to `.env` and add `--env-file .env` to `docker run`.
+> - To bundle optional **CPU** AI stem separation into the image, build with `--build-arg INSTALL_ML_STEMS=true`.
+
+#### Option B — Local Setup (Recommended for Development & GPU Stems)
+
+**Step 1 — Install prerequisites:** FFmpeg (`ffmpeg` + `ffprobe`), Python **3.11+** (`3.12` recommended), and Node.js **18+** (`20` or `22` LTS recommended).
+
+| OS | Command |
+| --- | --- |
+| **macOS** (Homebrew) | `brew install ffmpeg python@3.12 node` |
+| **Ubuntu / Debian** | `sudo apt update && sudo apt install -y ffmpeg python3 python3-venv python3-pip nodejs npm` |
+| **Arch / CachyOS** | `sudo pacman -S --needed ffmpeg python nodejs npm` |
+| **Windows** (PowerShell) | `winget install Gyan.FFmpeg Python.Python.3.12 OpenJS.NodeJS.LTS` |
+
+Restart your terminal if needed, then verify:
+
+```bash
+ffmpeg -version && ffprobe -version && python3 --version && node -v && npm -v
+```
+
+*(On Windows, use `python` or `py -3.12` if `python3` is not found.)*
+
+**Step 2 — (Optional) Create `.env`:**
+
+```bash
+cp .env.example .env      # macOS / Linux (Windows PowerShell: Copy-Item .env.example .env)
+```
+
+You can skip this for `DRY_RUN=true` — defaults work out of the box, and you can also configure everything from the **Settings** gear icon in the app.
+
+**Step 3 — Start the backend (Terminal 1):**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+                                 # Windows cmd:        .venv\Scripts\activate.bat
+
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+uvicorn backend.main:app --reload --port 8000
+```
+
+Quick check: open `http://localhost:8000/api/health` — you should see `{"status":"ok",...}`.
+
+**Step 4 — Start the frontend (Terminal 2, keep Terminal 1 running):**
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open **`http://localhost:5173`**.
+
+*(Prefer a single local server without Vite dev mode? Run `cd frontend && npm ci && npm run build`, then start only `uvicorn backend.main:app --port 8000` and open `http://localhost:8000`.)*
+
+### 3. Enable Live Mode (Optional · Sarvam API Key)
+
+1. Open the **Settings** gear icon inside the app.
+2. Paste your `SARVAM_API_KEY` and click **Verify Key** (`0` credits).
+3. Switch from **`DRY RUN`** to **`LIVE`**, check **`MAX_LIVE_API_CALLS`** (default `25`), and click **Save Settings**.
+
+*(Alternatively, set `SARVAM_API_KEY=...`, `DRY_RUN=false`, and `MAX_LIVE_API_CALLS=25` in `.env` and restart the backend. Keys stay server-side in `.env` or your encrypted session cookie and are never returned to the browser.)*
+
+<details>
+<summary><strong>Optional: Local AI Stem Separation (0 Credits · GPU / CPU)</strong></summary>
+
+By default (and on Railway), DubSync Studio stays lightweight and uses fast **Mid/Side STFT** background handling. To unlock **0-credit `UVR-MDX-NET-Inst_HQ_3.onnx` vocal/music separation** locally, install one of the options below inside your active `.venv`:
+
+```bash
+# CPU runtime (works everywhere)
+pip install -r requirements-ml.txt
+
+# NVIDIA CUDA GPU (install instead of plain onnxruntime)
+pip install "audio-separator>=0.24.0" "onnxruntime-gpu>=1.19.0"
+
+# AMD ROCm GPU (install audio-separator, then the matching onnxruntime-rocm wheel)
+pip install "audio-separator>=0.24.0"
+```
+
+- Model weights (`UVR-MDX-NET-Inst_HQ_3.onnx`) download automatically on first use to `~/.cache/dubsync/audio-separator-models` (override with `STEM_MODEL_DIR` or **Settings → Advanced → Model Weights Folder**).
+- If ROCm/CUDA shared libraries live outside standard system paths, set `STEM_GPU_LIB_DIR` or **Settings → Advanced → ROCm / GPU Lib Folder (optional)**.
+- Set `STEM_DEVICE=gpu` or `STEM_DEVICE=cpu` in `.env` (leave empty to auto-detect), or toggle **GPU / CPU** live under **Settings → Audio / Local Processing** without restarting.
+
+</details>
+
+<details>
+<summary><strong>Verify Installation (Tests & Build)</strong></summary>
+
+Test tools (`pytest` and `pytest-asyncio`) are not bundled in `requirements.txt`, so install them once in your active `.venv`:
+
+```bash
+pip install pytest pytest-asyncio
+pytest -v backend/tests/
+cd frontend && npx tsc --noEmit && npm run build
+```
+
+</details>
+
+<details>
+<summary><strong>Hosted / Railway Environment Variables</strong></summary>
+
+These are optional and only needed when deploying publicly (local mode works with defaults):
+
+| Variable | Purpose |
+| --- | --- |
+| `PUBLIC_DEMO_MODE=true` | Enables per-session isolation, upload/duration caps, and automatic session cleanup |
+| `PUBLIC_DEMO_SHARED_KEY=true` | Allows visitors to use the server-side `SARVAM_API_KEY` within quota caps |
+| `MAX_UPLOAD_MB` / `MAX_VIDEO_DURATION_SEC` | Per-file caps (defaults in demo mode: `50` MB / `60`s; Railway sets `120`s) |
+| `SESSION_TTL_HOURS` / `SESSION_END_GRACE_SEC` | Ephemeral session cleanup timers (defaults: `1` hr / `30`s) |
+| `ADMIN_CAP_PASSWORD` | Password-gated unlock for raising `MAX_LIVE_API_CALLS` in hosted mode |
+| `IP_HOSTED_LIVE_CAP` / `IP_HOSTED_WINDOW_HOURS` | Per-IP hosted live-call cap and rolling window (default window: `10`h) |
+| `GLOBAL_HOSTED_LIVE_CAP` / `GLOBAL_HOSTED_WINDOW_HOURS` | Global hosted live-call cap and rolling window (default window: `24`h) |
+| `SESSION_SECRET` / `CORS_ALLOWED_ORIGINS` | Explicit cookie/Fernet secret and comma-separated allowed browser origins |
+| `STEM_DEVICE=cpu` | Forces CPU stem mode on hosts without a GPU (`INSTALL_ML_STEMS=false` in `Dockerfile`) |
+| `DATA_DIR` | Storage directory for SQLite DB, uploads, cache, and exports (default: `data`) |
+
+</details>
+
+<details>
+<summary><strong>Troubleshooting</strong></summary>
+
+- **`Missing required system binaries on PATH: ffmpeg, ffprobe`** — Install FFmpeg from Step 1 above, then open a new terminal so `PATH` refreshes.
+- **`No module named venv` / `ensurepip is not available` (Ubuntu/Debian)** — Run `sudo apt install -y python3-venv`, delete `.venv`, and re-create it.
+- **Frontend loads, API calls fail** — Confirm Terminal 1 (`uvicorn`) is still running and `http://localhost:8000/api/health` returns JSON.
+- **Port `8000` or `5173` already in use** — Stop the other process, or run `uvicorn` on another port and update `server.proxy["/api"].target` in [`frontend/vite.config.ts`](frontend/vite.config.ts).
+- **Notice: `audio-separator / onnxruntime not installed yet`** — Safe to ignore unless you want local AI stem separation; DubSync falls back to Mid/Side STFT automatically.
+- **URL import fails** — Update `yt-dlp` (`pip install -U yt-dlp`) and ensure the URL is a public `http://` or `https://` link (private/localhost addresses are blocked for security).
+- **Docker permission issues with bind mounts** — Use the named volume `-v dubsync-data:/app/data` shown above (the container runs as non-root UID `10001`).
+
+</details>
 
 ---
 
@@ -125,59 +283,6 @@ Technical docs:
 - [`DESIGN.md`](DESIGN.md) — Design system tokens, typography, layout, elevation, and component rules.
 - [`docs/bulbul_v4_pro.md`](docs/bulbul_v4_pro.md) — Captured Sarvam preview docs for `bulbul:v4-pro`.
 - [`docs/SCHEMA_NOTES.md`](docs/SCHEMA_NOTES.md) — Endpoints, headers, model strings, tags, language codes, and speaker catalog.
-
----
-
-## Run Locally (`0` Credits in `DRY_RUN=true`)
-
-Prerequisites: `ffmpeg`, `ffprobe`, Python 3.11+, and Node 18+.
-
-### 1. Backend (FastAPI)
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-# Default DRY_RUN=true runs the full pipeline with 0 Sarvam credits
-uvicorn backend.main:app --reload --port 8000
-```
-
-### 2. Optional: Enable Local AI Stem Separation (GPU / CPU)
-By default (and on Railway), DubSync Studio stays lightweight and falls back to Mid/Side STFT background handling. To unlock **0-credit `UVR-MDX-NET-Inst_HQ_3.onnx` vocal/music separation** locally:
-
-```bash
-# CPU runtime (works anywhere)
-pip install -r requirements-ml.txt
-
-# NVIDIA CUDA GPU (install instead of plain onnxruntime)
-pip install "audio-separator>=0.24.0" "onnxruntime-gpu>=1.19.0"
-
-# AMD ROCm GPU (install audio-separator + matching onnxruntime-rocm wheel for your ROCm version)
-pip install "audio-separator>=0.24.0"
-# then install the matching onnxruntime-rocm wheel into .venv
-```
-
-- Set `STEM_DEVICE=gpu` or `STEM_DEVICE=cpu` in `.env` (leave empty to auto-detect GPU), or switch live between **GPU / CPU** under **Settings → Audio / Local Processing** without restarting.
-- Docker builds can also opt in via `docker build --build-arg INSTALL_ML_STEMS=true .`.
-
-### 3. Frontend (React + Vite)
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173`. Manage your API key, mode (`DRY RUN` / `LIVE`), call cap, stem compute device, and active Sarvam models inside the **Settings** gear icon (stored encrypted in your session or locally in `.env`, never returned to the browser).
-
-### 4. Verify
-```bash
-.venv/bin/pytest -v backend/tests/
-cd frontend && npx tsc --noEmit && npm run build
-```
-
-### Moving to Live Mode & Hosted Env Vars
-1. Open **Settings** (or set `SARVAM_API_KEY`, `DRY_RUN=false`, and `MAX_LIVE_API_CALLS=25` in `.env`).
-2. Start with a short clip, a URL import, or the bundled sample video, watching the live call counter in the top bar.
-3. Optional hosted / Railway env vars: `PUBLIC_DEMO_MODE=true`, `PUBLIC_DEMO_SHARED_KEY=true`, `MAX_UPLOAD_MB=50`, `MAX_VIDEO_DURATION_SEC=120`, `SESSION_END_GRACE_SEC=30`, `ADMIN_CAP_PASSWORD`, `STEM_DEVICE=cpu` (`INSTALL_ML_STEMS=false` by default in `Dockerfile`).
 
 ---
 
