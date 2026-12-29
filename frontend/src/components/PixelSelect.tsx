@@ -47,6 +47,7 @@ interface PixelSelectProps {
   headerBanner?: React.ReactNode;
   footer?: React.ReactNode;
   leadingIcon?: React.ReactNode;
+  compactMobile?: boolean;
   className?: string;
 }
 
@@ -68,6 +69,7 @@ export function PixelSelect({
   headerBanner,
   footer,
   leadingIcon,
+  compactMobile = false,
   className = "",
 }: PixelSelectProps) {
   const [open, setOpen] = useState(false);
@@ -281,20 +283,27 @@ export function PixelSelect({
         aria-controls={open ? listboxId : undefined}
         onClick={toggle}
         onKeyDown={handleKeyDown}
-        className={`group flex w-full items-center justify-between gap-2 rounded-lg border bg-inset text-start transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 ${
-          isSm ? "h-8 px-2.5 text-[11px]" : "h-9 px-3 text-xs"
+        title={compactMobile && selected ? `${ariaLabel ? `${ariaLabel}: ` : ""}${selected.label}` : undefined}
+        className={`group flex w-full items-center gap-2 rounded-lg border bg-inset text-start transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind ${
+          compactMobile ? "justify-center sm:justify-between" : "justify-between"
+        } ${
+          isSm
+            ? compactMobile
+              ? "h-9 px-0 text-[11px] sm:h-8 sm:px-2.5"
+              : "h-8 px-2.5 text-[11px]"
+            : "h-9 px-3 text-xs"
         } ${
           open && !closing
             ? "border-sig-ind/60 bg-elevated ring-1 ring-sig-ind/30"
             : "border-hair/[0.09] hover:border-hair/[0.16] hover:bg-elevated"
         }`}
       >
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className={`flex min-w-0 items-center ${compactMobile ? "sm:gap-1.5" : "gap-1.5"}`}>
           {leadingIcon && <span className="shrink-0">{leadingIcon}</span>}
           <span
             className={`truncate font-semibold ${
-              isCoral ? "text-sig-am-ink" : "text-ink"
-            }`}
+              compactMobile ? "hidden sm:inline " : ""
+            }${isCoral ? "text-sig-am-ink" : "text-ink"}`}
           >
             {selected ? selected.label : placeholder}
           </span>
@@ -323,8 +332,8 @@ export function PixelSelect({
         </span>
         <ChevronDown
           className={`shrink-0 transition-transform duration-200 ease-out ${
-            isSm ? "h-3.5 w-3.5" : "h-4 w-4"
-          } ${
+            compactMobile ? "hidden sm:block " : ""
+          }${isSm ? "h-3.5 w-3.5" : "h-4 w-4"} ${
             open && !closing
               ? "rotate-180 text-sig-or-ink"
               : "text-mute group-hover:text-ink"

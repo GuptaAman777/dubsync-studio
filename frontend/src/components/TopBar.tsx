@@ -125,25 +125,25 @@ export function TopBar({
 
   return (
     <header ref={headerRef} className="sticky top-0 z-30 border-b border-hair/[0.08] bg-chrome/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-1 px-2 py-2 sm:gap-3 sm:px-5 sm:py-2.5">
+      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-1.5 px-2 py-2 min-[390px]:px-2.5 sm:gap-3 sm:px-5 sm:py-2.5">
         {/* Brand — animated smooth pill equalizer mark */}
         <button
           type="button"
           onClick={onGoHome}
           title={`DubSync Studio · ${stackTooltip}`}
           aria-label="DubSync Studio — Go to Home"
-          className="logo-brand-mark group flex min-w-0 shrink-0 items-center gap-2 rounded-lg text-start select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:gap-2.5"
+          className="logo-brand-mark group flex min-w-0 items-center gap-2 rounded-lg text-start select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sig-ind sm:shrink-0 sm:gap-2.5"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hair/[0.12] bg-sig-or transition-shadow duration-300 group-hover:shadow-[0_0_16px_rgba(233,108,47,0.4)] sm:h-9 sm:w-9">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hair/[0.12] bg-sig-or transition-shadow duration-300 group-hover:shadow-[0_0_16px_rgba(233,108,47,0.4)]">
             <PixelIcon kind="wave" animated className="h-5 w-5" />
           </div>
-          <h1 className="sr-only whitespace-nowrap text-[15px] font-semibold tracking-[-0.02em] text-ink min-[430px]:not-sr-only sm:text-[17px]">
-            DubSync Studio
+          <h1 className="sr-only min-w-0 truncate text-[15px] font-semibold tracking-[-0.02em] text-ink min-[400px]:not-sr-only sm:whitespace-nowrap sm:text-[17px]">
+            DubSync<span className="hidden sm:inline"> Studio</span>
           </h1>
         </button>
 
-        {/* Status HUD, Language Selector & Actions (responsive down to 360px) */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        {/* Status HUD, Language Selector & Actions (fits cleanly from 320px up) */}
+        <div className="flex shrink-0 items-center gap-1 min-[390px]:gap-1.5 sm:gap-2">
           {/* Unified 1-click LIVE / DRY segmented mode switch + telemetry pill */}
           <button
             type="button"
@@ -229,10 +229,11 @@ export function TopBar({
             )}
           </button>
 
-          {/* UI Language Selector */}
+          {/* UI Language Selector — icon-only Globe on phones, full dropdown on sm+ */}
           <div className="shrink-0" title={t("top.uiLang")}>
             <PixelSelect
               size="sm"
+              compactMobile
               ariaLabel={t("top.uiLang")}
               value={lang}
               options={langOptions}
@@ -241,8 +242,8 @@ export function TopBar({
               searchable
               searchPlaceholder="Search language..."
               menuMinWidth={230}
-              leadingIcon={<Globe className="h-3.5 w-3.5 text-sig-ind-ink" />}
-              className="w-[96px] min-[430px]:w-[116px] sm:w-[132px]"
+              leadingIcon={<Globe className="h-4 w-4 text-sig-ind-ink sm:h-3.5 sm:w-3.5" />}
+              className="w-9 sm:w-[132px]"
             />
           </div>
 
@@ -288,6 +289,18 @@ export function TopBar({
             </button>
           )}
 
+          <ThemeToggle />
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label={t("top.settings")}
+            title={t("top.settingsTitle")}
+            className="studio-btn studio-btn-secondary h-9 w-9 shrink-0 p-0 sm:h-8 sm:w-8"
+          >
+            <Settings className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+          </button>
+
           {/* Compact mobile overflow menu (< sm) so Feedback, Quota & X-Ray stay discoverable */}
           <div ref={mobileMenuRef} className="relative sm:hidden">
             <button
@@ -297,7 +310,7 @@ export function TopBar({
               aria-expanded={mobileMenuOpen}
               aria-haspopup="menu"
               aria-label="More tools"
-              className="studio-btn studio-btn-secondary h-9 w-8 shrink-0 p-0 min-[400px]:w-9"
+              className="studio-btn studio-btn-secondary h-9 w-9 shrink-0 p-0"
             >
               <MoreVertical className="h-4 w-4" />
             </button>
@@ -345,18 +358,6 @@ export function TopBar({
               </div>
             )}
           </div>
-
-          <ThemeToggle />
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label={t("top.settings")}
-            title={t("top.settingsTitle")}
-            className="studio-btn studio-btn-secondary h-9 w-8 shrink-0 p-0 min-[400px]:w-9 sm:h-8 sm:w-8"
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </button>
         </div>
       </div>
     </header>
