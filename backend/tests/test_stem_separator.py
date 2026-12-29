@@ -360,3 +360,42 @@ async def test_rebuild_does_not_auto_enable_stems_from_duck_volume(
     proj_after = await runner._get_project(pid)
     assert float(proj_after["original_duck_volume"]) == 0.0
 
+
+def test_cross_platform_gpu_lib_placeholder_and_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # POSIX fallback + env var detection
+    monkeypatch.setattr(stem_separator.os, "name", "posix")
+    for var in ("ROCM_PATH", "HIP_PATH", "CUDA_PATH"):
+        monkeypatch.delenv(var, raising=False)
+    posix_ph = stem_separator.get_gpu_lib_placeholder()
+    assert posix_ph.startswith("e.g. /")
+    assert "dubsync-ml" not in posix_ph
+
+    fake_rocm = tmp_path / "rocm"
+    (fake_rocm / "lib").mkdir(parents=True)
+    monkeypatch.setenv("ROCM_PATH", str(fake_rocm))
+    assert stem_separator.get_gpu_lib_placeholder() == f"e.g. {fake_rocm / 'lib'}"
+
+    # Windows placeholder fallback + DLL detection
+    monkeypatch.setattr(stem_separator.os, "name", "nt")
+    monkeypatch.delenv("ROCM_PATH", raising=False)
+    assert stem_separator.get_gpu_lib_placeholder() == r"e.g. C:\path\to\gpu\bin"
+
+    from pathlib import PosixPath
+
+    dll_dir = tmp_path / "win_gpu_bin"
+    dll_dir.mkdir()
+    monkeypatch.setattr(stem_separator, "Path", PosixPath)
+    assert stem_separator.has_gpu_libs_in_dir(str(dll_dir)) is False
+    (dll_dir / "amdhip64_6.dll").write_bytes(b"")
+    assert stem_separator.has_gpu_libs_in_dir(str(dll_dir)) is True
+
+    # POSIX browse roots return dynamic OS shortcuts without hardcoded missing dirs
+    monkeypatch.setattr(stem_separator.os, "name", "posix")
+    roots = stem_separator.get_fs_browse_roots()
+    labels = [r["label"] for r in roots]
+    assert "~" in labels and "/" in labels
+    for r in roots:
+        assert Path(r["path"]).is_dir()
+

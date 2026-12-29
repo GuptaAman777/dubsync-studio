@@ -482,7 +482,7 @@ class Settings(BaseSettings):
     stem_device: str = Field(default="", alias="STEM_DEVICE")
     # Optional custom model weights directory (empty = ~/.cache/dubsync/audio-separator-models)
     stem_model_dir: str = Field(default="", alias="STEM_MODEL_DIR")
-    # Optional extra shared-library directory for ROCm / GPU ONNX provider libs (e.g. /mnt/dubsync-ml/rocm/lib)
+    # Optional extra shared-library directory for ROCm / CUDA / GPU runtime libs (e.g. /opt/rocm/lib or C:\path\to\gpu\bin)
     stem_gpu_lib_dir: str = Field(default="", alias="STEM_GPU_LIB_DIR")
 
     @property

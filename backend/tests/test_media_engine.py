@@ -110,3 +110,18 @@ async def test_probe_rejects_video_without_audio(tmp_path: Path) -> None:
     silent_mp4 = _generate_test_mp4(tmp_path / "no_audio.mp4", duration_sec=2, with_audio=False)
     with pytest.raises(MediaEngineError, match="no audio stream"):
         await probe_video(silent_mp4)
+
+
+@pytest.mark.asyncio
+async def test_run_proc_falls_back_when_asyncio_subprocess_unsupported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend.core import media_engine
+
+    async def _unsupported(*_args, **_kwargs):
+        raise NotImplementedError("Windows SelectorEventLoop does not support subprocesses")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _unsupported)
+    rc, out, _ = await media_engine._run_proc("ffprobe", "-version", timeout_sec=10)
+    assert rc == 0
+    assert "ffprobe version" in out.lower()

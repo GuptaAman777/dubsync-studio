@@ -395,6 +395,7 @@ export interface AppSettings {
   stem_model_found?: boolean;
   stem_gpu_lib_dir?: string;
   stem_gpu_lib_valid?: boolean;
+  stem_gpu_lib_placeholder?: string;
   max_upload_mb?: number;
   max_video_duration_sec?: number;
   session_ttl_hours?: number;
@@ -421,6 +422,7 @@ export interface DirBrowseResponse {
   current: string;
   parent: string | null;
   home: string;
+  roots?: { label: string; path: string }[];
   directories: { name: string; path: string }[];
   has_model: boolean;
   has_gpu_libs: boolean;

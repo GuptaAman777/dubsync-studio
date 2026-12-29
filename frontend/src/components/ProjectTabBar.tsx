@@ -109,15 +109,19 @@ export function ProjectTabBar({
     });
   };
 
+  const isSystemTab = (tab: TabItem) =>
+    tab.kind === "library" || tab.kind === "checkpoints";
+
   const getLabel = (tab: TabItem) => {
-    if (tab.customTitle?.trim()) return tab.customTitle.trim();
-    if (tab.kind === "home") return t("tabs.home");
     if (tab.kind === "library") return t("drop.savedVideos");
     if (tab.kind === "checkpoints") return t("tabs.checkpoints");
+    if (tab.customTitle?.trim()) return tab.customTitle.trim();
+    if (tab.kind === "home") return t("tabs.home");
     return (tab.projectId && projectsBySummary.get(tab.projectId)?.title) || t("tabs.video");
   };
 
   const startRename = (tab: TabItem) => {
+    if (isSystemTab(tab)) return;
     setEditingId(tab.id);
     setDraftTitle(getLabel(tab));
   };
@@ -125,7 +129,10 @@ export function ProjectTabBar({
   const commitRename = (tabId: string) => {
     if (editingIdRef.current !== tabId) return;
     editingIdRef.current = null;
-    onRenameTab(tabId, draftTitle.trim().slice(0, 60));
+    const target = tabs.find((tab) => tab.id === tabId);
+    if (!target || !isSystemTab(target)) {
+      onRenameTab(tabId, draftTitle.trim().slice(0, 60));
+    }
     setEditingId(null);
   };
 
@@ -184,12 +191,15 @@ export function ProjectTabBar({
           const proj = tab.projectId ? projectsBySummary.get(tab.projectId) : undefined;
           const label = getLabel(tab);
           const hasClose = tabs.length > 1;
-          const isEditing = editingId === tab.id;
+          const canRename = !isSystemTab(tab);
+          const isEditing = canRename && editingId === tab.id;
 
           return (
             <div
               key={tab.id}
-              onDoubleClick={() => startRename(tab)}
+              onDoubleClick={() => {
+                if (canRename) startRename(tab);
+              }}
               className={`group flex h-10 max-w-[220px] shrink-0 items-center rounded-t-lg border text-xs transition-colors duration-150 sm:h-9 sm:max-w-[260px] ${
                 active
                   ? isHome || isLibrary || isCheckpoints
@@ -211,7 +221,7 @@ export function ProjectTabBar({
                       else if (e.key === "Escape") cancelRename();
                     }}
                     onBlur={() => commitRename(tab.id)}
-                    placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
+                    placeholder={isHome ? t("tabs.home") : proj?.title || t("tabs.video")}
                     aria-label={t("tabs.renamePlaceholder")}
                     className="w-[128px] rounded-md border border-[#FFB053] bg-[#101223] px-2 py-1 text-base font-medium text-[#E4E6F2] outline-none sm:w-[160px] sm:text-xs"
                   />
@@ -224,7 +234,7 @@ export function ProjectTabBar({
                     aria-selected={active}
                     onClick={() => onSelectTab(tab.id)}
                     className="flex h-full min-w-0 flex-1 items-center justify-start gap-2 self-stretch rounded-tl-lg ps-3.5 pe-2 text-start focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#8196F8]"
-                    title={`${label} (double-click to rename)`}
+                    title={canRename ? `${label} (double-click to rename)` : label}
                   >
                     {isHome ? (
                       <Home
@@ -420,7 +430,8 @@ export function ProjectTabBar({
                 const proj = tab.projectId ? projectsBySummary.get(tab.projectId) : undefined;
                 const label = getLabel(tab);
                 const hasClose = tabs.length > 1;
-                const isEditing = editingId === tab.id;
+                const canRename = !isSystemTab(tab);
+                const isEditing = canRename && editingId === tab.id;
                 const metaText = getMetaText(tab, proj);
 
                 return (
@@ -450,7 +461,7 @@ export function ProjectTabBar({
                             else if (e.key === "Escape") cancelRename();
                           }}
                           onBlur={() => commitRename(tab.id)}
-                          placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
+                          placeholder={isHome ? t("tabs.home") : proj?.title || t("tabs.video")}
                           aria-label={t("tabs.renamePlaceholder")}
                           className="min-w-0 flex-1 rounded-lg border border-[#FFB053] bg-[#101223] px-2.5 py-2 text-base font-medium text-[#E4E6F2] outline-none"
                         />
@@ -486,8 +497,12 @@ export function ProjectTabBar({
                           </span>
                         </button>
 
-                        {/* Always-visible, vertically separated Rename & Close buttons (zero hover dependency / misclicks) */}
-                        <div className="flex shrink-0 flex-col items-center justify-between gap-1.5 py-1.5 pe-1.5">
+                        {/* Always-visible Rename (non-system tabs only) & Close buttons */}
+                        <div
+                          className={`flex shrink-0 flex-col items-center gap-1.5 py-1.5 pe-1.5 ${
+                            canRename ? "justify-between" : "justify-center"
+                          }`}
+                        >
                           {hasClose ? (
                             <button
                               type="button"
@@ -503,17 +518,19 @@ export function ProjectTabBar({
                           ) : (
                             <span className="h-9 w-9" aria-hidden="true" />
                           )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              startRename(tab);
-                            }}
-                            aria-label={`Rename ${label}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8E93B8] active:bg-white/[0.10] active:text-[#FFB053] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
+                          {canRename && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                startRename(tab);
+                              }}
+                              aria-label={`Rename ${label}`}
+                              className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8E93B8] active:bg-white/[0.10] active:text-[#FFB053] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </>
                     )}
@@ -588,14 +605,15 @@ export function ProjectTabBar({
             const proj = tab.projectId ? projectsBySummary.get(tab.projectId) : undefined;
             const label = getLabel(tab);
             const hasClose = tabs.length > 1;
-            const isEditing = editingId === tab.id;
+            const canRename = !isSystemTab(tab);
+            const isEditing = canRename && editingId === tab.id;
             const metaText = getMetaText(tab, proj);
 
             return (
               <div
                 key={tab.id}
                 onDoubleClick={() => {
-                  if (!collapsed) startRename(tab);
+                  if (!collapsed && canRename) startRename(tab);
                 }}
                 className={`group flex items-start gap-2 rounded-lg border transition-colors ${
                   collapsed ? "justify-center p-2" : "px-2.5 py-2"
@@ -661,7 +679,7 @@ export function ProjectTabBar({
                             else if (e.key === "Escape") cancelRename();
                           }}
                           onBlur={() => commitRename(tab.id)}
-                          placeholder={isHome ? t("tabs.home") : isLibrary ? t("drop.savedVideos") : proj?.title || t("tabs.video")}
+                          placeholder={isHome ? t("tabs.home") : proj?.title || t("tabs.video")}
                           aria-label={t("tabs.renamePlaceholder")}
                           className="w-full rounded border border-[#FFB053] bg-[#101223] px-1.5 py-0.5 text-xs font-medium text-[#E4E6F2] outline-none"
                         />
@@ -671,7 +689,7 @@ export function ProjectTabBar({
                           role="tab"
                           aria-selected={active}
                           onClick={() => onSelectTab(tab.id)}
-                          title={`${label} (double-click to rename)`}
+                          title={canRename ? `${label} (double-click to rename)` : label}
                           className="block w-full rounded text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8196F8]"
                         >
                           <div
@@ -691,7 +709,11 @@ export function ProjectTabBar({
                     </div>
 
                     {!isEditing && (
-                      <div className="flex shrink-0 flex-col items-center justify-between gap-2 self-stretch">
+                      <div
+                        className={`flex shrink-0 flex-col items-center gap-2 self-stretch ${
+                          canRename ? "justify-between" : "justify-center"
+                        }`}
+                      >
                         {hasClose ? (
                           <button
                             type="button"
@@ -708,20 +730,22 @@ export function ProjectTabBar({
                         ) : (
                           <span className="h-6 w-6" aria-hidden="true" />
                         )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            startRename(tab);
-                          }}
-                          aria-label={`Rename ${label}`}
-                          title="Rename tab"
-                          className={`flex h-6 w-6 items-center justify-center rounded-md text-[#8E93B8] transition-[color,background-color,opacity] duration-150 hover:bg-white/[0.08] hover:text-[#FFB053] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8] ${
-                            active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 hover:opacity-100"
-                          }`}
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
+                        {canRename && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              startRename(tab);
+                            }}
+                            aria-label={`Rename ${label}`}
+                            title="Rename tab"
+                            className={`flex h-6 w-6 items-center justify-center rounded-md text-[#8E93B8] transition-[color,background-color,opacity] duration-150 hover:bg-white/[0.08] hover:text-[#FFB053] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#8196F8] ${
+                              active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 hover:opacity-100"
+                            }`}
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     )}
                   </>

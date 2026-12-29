@@ -35,21 +35,25 @@ cd dubsync-studio
 
 ### 2. Choose how to run it
 
-#### Option A — Docker (Easiest · Single Command)
+#### Option A — Docker (Easiest · No Python / Node / FFmpeg Needed)
 
 Only [Docker](https://docs.docker.com/get-docker/) is required (FFmpeg, Python, and the built React frontend are bundled automatically):
 
 ```bash
-docker build -t dubsync-studio .
-docker run --rm -p 8000:8000 -v dubsync-data:/app/data dubsync-studio
+docker compose up --build
 ```
 
 Open **`http://localhost:8000`**.
 
-> - To use your own `.env` (for example, Live Mode), copy `.env.example` to `.env` and add `--env-file .env` to `docker run`.
-> - To bundle optional **CPU** AI stem separation into the image, build with `--build-arg INSTALL_ML_STEMS=true`.
+> - Automatically picks up `.env` if present (not required — defaults to `DRY_RUN=true`).
+> - To bundle optional **CPU** AI stem separation: `INSTALL_ML_STEMS=true docker compose up --build`.
+> - Without Compose v2.24+:
+>   ```bash
+>   docker build -t dubsync-studio .
+>   docker run --rm -p 8000:8000 -v dubsync-data:/app/data dubsync-studio
+>   ```
 
-#### Option B — Local Setup (Recommended for Development & GPU Stems)
+#### Option B — Local 1-Command Launcher (Recommended for Development & GPU Stems)
 
 **Step 1 — Install prerequisites:** FFmpeg (`ffmpeg` + `ffprobe`), Python **3.11+** (`3.12` recommended), and Node.js **18+** (`20` or `22` LTS recommended).
 
@@ -60,23 +64,28 @@ Open **`http://localhost:8000`**.
 | **Arch / CachyOS** | `sudo pacman -S --needed ffmpeg python nodejs npm` |
 | **Windows** (PowerShell) | `winget install Gyan.FFmpeg Python.Python.3.12 OpenJS.NodeJS.LTS` |
 
-Restart your terminal if needed, then verify:
+Restart your terminal if needed, then run **one command** (creates `.venv`, installs dependencies, builds the frontend, and starts the app at **`http://localhost:8000`**):
 
 ```bash
-ffmpeg -version && ffprobe -version && python3 --version && node -v && npm -v
+# macOS / Linux
+./start.sh
+
+# Windows (double-click start.bat, or run in PowerShell)
+.\start.ps1
 ```
 
-*(On Windows, use `python` or `py -3.12` if `python3` is not found.)*
+> Pass `--dev` (`./start.sh --dev`) or `-Dev` (`.\start.ps1 -Dev`) to run with hot reload at **`http://localhost:5173`** (`uvicorn --reload` + Vite).
 
-**Step 2 — (Optional) Create `.env`:**
+<details>
+<summary><strong>Manual Local Setup (2 Terminals)</strong></summary>
+
+**(Optional) Create `.env`:**
 
 ```bash
 cp .env.example .env      # macOS / Linux (Windows PowerShell: Copy-Item .env.example .env)
 ```
 
-You can skip this for `DRY_RUN=true` — defaults work out of the box, and you can also configure everything from the **Settings** gear icon in the app.
-
-**Step 3 — Start the backend (Terminal 1):**
+**Terminal 1 — Backend:**
 
 ```bash
 python3 -m venv .venv
@@ -88,9 +97,9 @@ pip install -r requirements.txt
 uvicorn backend.main:app --reload --port 8000
 ```
 
-Quick check: open `http://localhost:8000/api/health` — you should see `{"status":"ok",...}`.
+Quick check: `http://localhost:8000/api/health` → `{"status":"ok",...}`.
 
-**Step 4 — Start the frontend (Terminal 2, keep Terminal 1 running):**
+**Terminal 2 — Frontend (keep Terminal 1 running):**
 
 ```bash
 cd frontend
@@ -100,7 +109,7 @@ npm run dev
 
 Open **`http://localhost:5173`**.
 
-*(Prefer a single local server without Vite dev mode? Run `cd frontend && npm ci && npm run build`, then start only `uvicorn backend.main:app --port 8000` and open `http://localhost:8000`.)*
+</details>
 
 ### 3. Enable Live Mode (Optional · Sarvam API Key)
 
@@ -259,7 +268,7 @@ Normal AI dubbing tools have three big issues for Indian creators, podcasters, a
 - **Strict 1:1 LLM Bijection & Default `sarvam-105b` Translation**: Prevents LLM line splits/merges with automatic retry/chunking, cache poisoning protection, and language-aware code-mix prompts.
 - **Interactive UI Upgrades**: Animated branching SVG **`PipelineMap`** with live sub-step percentages, 12-language in-app **`DemoVideoPlayer`**, searchable **`SavedVideosLibrary`**, TopBar **`Export FEEDBACK.md`** + direct **`Download Video`** button, **24/24 UI locales** with RTL support (`ur`, `ks`, `sd`), and WCAG AA contrast / keyboard focus-trap polish across the Studio Workspace.
 - **Hosted Security & Session Isolation**: Server-side hosted key mode (`PUBLIC_DEMO_SHARED_KEY=true`), per-session Fernet-encrypted BYOK override via signed `HttpOnly` cookies, automatic session-end wipe (`POST /api/session/end`), and rate-limited password-gated admin cap unlock.
-- **Verified Test Suite**: **`86/86` backend `pytest` tests passing** + clean `tsc --noEmit && vite build`.
+- **Verified Test Suite**: **`103/103` backend `pytest` tests passing** + clean `tsc --noEmit && vite build`.
 
 ---
 

@@ -44,8 +44,9 @@ _ROCM_LIB_LOADABLE: Optional[bool] = None
 _CUSTOM_MODEL_DIR: Optional[Path] = None
 _CUSTOM_GPU_LIB_DIR: Optional[str] = None
 _PRELOADED_GPU_LIB_DIRS: set[str] = set()
+_WIN_DLL_DIR_HANDLES: List[Any] = []
 
-# Common ROCm/HIP shared library prefixes needed by libonnxruntime_providers_rocm.so.
+# Common ROCm/HIP shared library prefixes needed by libonnxruntime_providers_rocm.so (Linux).
 _ROCM_PRELOAD_PREFIXES: Tuple[str, ...] = (
     "libamdhip64.so.",
     "libhiprtc.so.",
@@ -56,6 +57,18 @@ _ROCM_PRELOAD_PREFIXES: Tuple[str, ...] = (
     "libMIOpen.so.",
     "librocm_smi64.so.",
     "libroctracer64.so.",
+)
+
+# Common Windows ROCm / CUDA / DirectML DLL prefixes.
+_WIN_GPU_DLL_PREFIXES: Tuple[str, ...] = (
+    "amdhip64",
+    "hiprtc",
+    "rocblas",
+    "hipblas",
+    "cudart64",
+    "cublas64",
+    "cudnn64",
+    "directml",
 )
 
 
@@ -113,20 +126,90 @@ def _pick_soname_file(lib_dir: Path, prefix: str) -> Optional[Path]:
 
 
 def has_gpu_libs_in_dir(lib_dir_str: Optional[str]) -> bool:
-    """True when the given directory exists and contains at least one ROCm/HIP/CUDA runtime library."""
+    """True when the given directory exists and contains ROCm/HIP/CUDA/DirectML runtime libs."""
     raw = (lib_dir_str or "").strip()
     if not raw:
         return False
     lib_dir = Path(raw).expanduser()
     if not lib_dir.is_dir():
         return False
+    if os.name == "nt":
+        try:
+            for entry in lib_dir.iterdir():
+                name = entry.name.lower()
+                if name.endswith(".dll") and any(name.startswith(pfx) for pfx in _WIN_GPU_DLL_PREFIXES):
+                    return True
+        except OSError:
+            return False
+        return False
     if any(_pick_soname_file(lib_dir, pfx) is not None for pfx in _ROCM_PRELOAD_PREFIXES):
         return True
     return any(lib_dir.glob("libcudart.so*")) or any(lib_dir.glob("libcublas.so*"))
 
 
+def get_gpu_lib_placeholder() -> str:
+    """Return an OS-appropriate dynamic placeholder example for the GPU runtime lib directory input."""
+    if os.name == "nt":
+        for var in ("HIP_PATH", "ROCM_PATH", "CUDA_PATH"):
+            val = (os.environ.get(var) or "").strip()
+            if val:
+                candidate = Path(val) / "bin"
+                if candidate.is_dir():
+                    return f"e.g. {candidate}"
+        return r"e.g. C:\path\to\gpu\bin"
+
+    env_subdirs = ("lib", "lib64")
+    for var in ("ROCM_PATH", "HIP_PATH", "CUDA_PATH"):
+        val = (os.environ.get(var) or "").strip()
+        if not val:
+            continue
+        for sub in env_subdirs:
+            candidate = Path(val) / sub
+            if candidate.is_dir():
+                return f"e.g. {candidate}"
+
+    for std_dir in (Path("/opt/rocm/lib"), Path("/usr/local/cuda/lib64")):
+        if std_dir.is_dir():
+            return f"e.g. {std_dir}"
+
+    return "e.g. /path/to/gpu/lib"
+
+
+def get_fs_browse_roots() -> List[Dict[str, str]]:
+    """Return quick-jump directory shortcuts appropriate for the host OS (Windows or POSIX)."""
+    roots: List[Dict[str, str]] = [{"label": "~", "path": str(Path.home())}]
+    seen: set[str] = {str(Path.home())}
+
+    def _add(label: str, path_str: str) -> None:
+        if path_str not in seen:
+            seen.add(path_str)
+            roots.append({"label": label, "path": path_str})
+
+    if os.name == "nt":
+        drive_letters: List[str] = []
+        try:
+            bitmask = ctypes.windll.kernel32.GetLogicalDrives()  # type: ignore[attr-defined]
+            for i in range(26):
+                if bitmask & (1 << i):
+                    drive_letters.append(f"{chr(ord('A') + i)}:\\")
+        except Exception:
+            for ch in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+                drive = f"{ch}:\\"
+                if Path(drive).exists():
+                    drive_letters.append(drive)
+        for drive in drive_letters:
+            _add(drive, drive)
+        return roots
+
+    _add("/", "/")
+    for candidate in ("/mnt", "/media", "/Volumes", "/opt"):
+        if Path(candidate).is_dir():
+            _add(candidate, candidate)
+    return roots
+
+
 def _preload_gpu_libs(lib_dir_str: Optional[str]) -> bool:
-    """Preload GPU shared libraries from lib_dir_str via RTLD_GLOBAL so dlopen finds them without restart."""
+    """Preload GPU shared libraries from lib_dir_str so dynamic linking finds them without restart."""
     raw = (lib_dir_str or "").strip()
     if not raw:
         return False
@@ -136,6 +219,24 @@ def _preload_gpu_libs(lib_dir_str: Optional[str]) -> bool:
     resolved = str(lib_dir.resolve())
     if resolved in _PRELOADED_GPU_LIB_DIRS:
         return True
+
+    if os.name == "nt":
+        added = False
+        add_dll_dir = getattr(os, "add_dll_directory", None)
+        if callable(add_dll_dir):
+            try:
+                _WIN_DLL_DIR_HANDLES.append(add_dll_dir(resolved))
+                added = True
+            except OSError as exc:
+                logger.debug("Could not register DLL directory %s: %s", resolved, exc)
+        cur_path = os.environ.get("PATH", "")
+        parts = [p for p in cur_path.split(os.pathsep) if p] if cur_path else []
+        if resolved not in parts:
+            os.environ["PATH"] = os.pathsep.join([resolved, *parts])
+            added = True
+        if added:
+            _PRELOADED_GPU_LIB_DIRS.add(resolved)
+        return added
 
     rtld_global = getattr(os, "RTLD_GLOBAL", 256)
     loaded_any = False

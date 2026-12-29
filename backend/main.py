@@ -82,7 +82,9 @@ from backend.core.security import (
 )
 from backend.core.stem_separator import (
     detect_gpu_provider,
+    get_fs_browse_roots,
     get_gpu_lib_dir,
+    get_gpu_lib_placeholder,
     get_stem_model_status,
     has_gpu_libs_in_dir,
     is_stem_separator_available,
@@ -2048,14 +2050,20 @@ def _write_env_updates(env_path: Path, updates: Dict[str, str]) -> None:
         os.write(fd, payload)
         os.close(fd)
         fd = -1
-        os.chmod(tmp_path, 0o600)
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
         os.replace(tmp_path, env_path)
     except Exception:
         if fd >= 0:
             os.close(fd)
         tmp_path.unlink(missing_ok=True)
         raise
-    os.chmod(env_path, 0o600)
+    try:
+        os.chmod(env_path, 0o600)
+    except OSError:
+        pass
 
 
 async def _build_settings_response(owner_id: str = "legacy", client_ip: str = "unknown") -> Dict[str, Any]:
@@ -2124,6 +2132,7 @@ async def _build_settings_response(owner_id: str = "legacy", client_ip: str = "u
                 "stem_model_found": get_stem_model_status()["model_found"],
                 "stem_gpu_lib_dir": get_gpu_lib_dir(),
                 "stem_gpu_lib_valid": has_gpu_libs_in_dir(get_gpu_lib_dir()),
+                "stem_gpu_lib_placeholder": get_gpu_lib_placeholder(),
             }
             if not base.public_demo_mode
             else {}
@@ -2322,6 +2331,7 @@ async def browse_local_directories(path: Optional[str] = None) -> Dict[str, Any]
         "current": str(resolved),
         "parent": parent,
         "home": str(Path.home()),
+        "roots": get_fs_browse_roots(),
         "directories": dirs,
         "has_model": model_status["model_found"],
         "has_gpu_libs": has_gpu_libs_in_dir(str(resolved)),

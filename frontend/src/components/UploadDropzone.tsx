@@ -223,19 +223,9 @@ const CHECKPOINTS: CheckpointRecord[] = [
         badge: "→ CP3",
       },
       {
-        text: "Search for a lightweight model—or train one from scratch on past data—to judge voice emotion properly",
-        status: "carried",
-        badge: "→ CP3",
-      },
-      {
         text: "Record & drop in the 3 walkthrough clips for the 'Demo Video SOON' step slots",
         status: "done_in_next",
         badge: "✓ CP3 (60 fps)",
-      },
-      {
-        text: "Add 'Use Compare Take' button to promote a winning A/B test take into export",
-        status: "carried",
-        badge: "→ CP3",
       },
     ],
   },
@@ -270,16 +260,6 @@ const CHECKPOINTS: CheckpointRecord[] = [
         status: "done_in_next",
         badge: "✓ CP4 (Mobile + UI)",
       },
-      {
-        text: "Search for a lightweight model—or train one from scratch on past data—to judge voice emotion properly",
-        status: "carried",
-        badge: "→ CP4",
-      },
-      {
-        text: "Add 'Use Compare Take' button to promote a winning A/B test take into export",
-        status: "carried",
-        badge: "→ CP4",
-      },
     ],
     note: "(Feedback and feature ideas are always welcome via the in-app Flag Quirk tool.)",
   },
@@ -300,18 +280,7 @@ const CHECKPOINTS: CheckpointRecord[] = [
       "Added hosted per-IP (10h) & global (24h) spend cap guard using hashed IPs — BYOK keys bypass both limits",
       "Cleaned up repo & verified release (99/99 pytest, clean tsc + Vite build, live on Railway)",
     ],
-    next: [
-      {
-        text: "Search for a lightweight model—or train one from scratch on past data—to judge voice emotion properly",
-        status: "open",
-        badge: "FROM CP2",
-      },
-      {
-        text: "Add 'Use Compare Take' button to promote a winning A/B test take into export",
-        status: "open",
-        badge: "FROM CP2",
-      },
-    ],
+    next: [],
     note: "(Feedback and feature ideas are always welcome via the in-app Flag Quirk tool.)",
   },
 ];
@@ -1501,7 +1470,7 @@ export function UploadDropzone({
               <div className="flex items-center gap-3 border-b border-white/[0.07] bg-[#16182D] px-6 py-2.5">
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
                   <div
-                    className={`h-full rounded-full transition-[width] duration-300 ${cp.current ? "bg-[#E96C2F]/85" : "bg-[#6FD39C]/85"}`}
+                    className={`h-full rounded-full transition-[width] duration-300 ${cp.current && pct < 100 ? "bg-[#E96C2F]/85" : "bg-[#6FD39C]/85"}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -1511,7 +1480,11 @@ export function UploadDropzone({
               </div>
 
               {/* Body: borderless soft-tinted checklist rows */}
-              <div className="grid flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-2">
+              <div
+                className={`grid flex-1 gap-6 overflow-y-auto p-6 ${
+                  cp.next.length > 0 ? "md:grid-cols-2" : ""
+                }`}
+              >
                 {/* Shipped */}
                 <div className="space-y-2.5">
                   <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6FD39C]/85">
@@ -1530,66 +1503,7 @@ export function UploadDropzone({
                       </li>
                     ))}
                   </ul>
-                </div>
-
-                {/* Next to Build / Carried Over */}
-                <div className="space-y-2.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFB053]/85">
-                    {cp.current ? t("cp.nextHeadingCurrent") : t("cp.nextHeadingPast")}
-                  </div>
-                  <ul className="space-y-1.5">
-                    {cp.next.map((item) => {
-                      const isStruck = item.status === "carried" || item.status === "done_in_next";
-                      const isDoneNext = item.status === "done_in_next";
-                      return (
-                        <li
-                          key={item.text}
-                          className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-[13px] ${
-                            isDoneNext
-                              ? "bg-[#6FD39C]/[0.06] text-[#9CA0BE]"
-                              : isStruck
-                              ? "bg-white/[0.015] text-[#8E93B8]"
-                              : "bg-white/[0.025] text-[#9CA0BE]"
-                          }`}
-                        >
-                          <span
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] font-bold ${
-                              isDoneNext
-                                ? "bg-[#6FD39C]/20 text-[#6FD39C]"
-                                : isStruck
-                                ? "bg-[#FFB053]/15 text-[#FFB053]"
-                                : "border border-white/[0.14] bg-transparent"
-                            }`}
-                          >
-                            {isDoneNext ? "✓" : isStruck ? "→" : ""}
-                          </span>
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <span
-                              className={`block leading-relaxed ${
-                                isStruck ? "line-through decoration-[#FFB053]/60" : ""
-                              }`}
-                            >
-                              {item.text}
-                            </span>
-                            {item.badge && (
-                              <span
-                                className={`font-mono-num inline-block rounded px-1.5 py-0.5 text-[11px] uppercase ${
-                                  isDoneNext
-                                    ? "bg-[#6FD39C]/10 text-[#6FD39C]"
-                                    : item.status === "carried"
-                                    ? "bg-[#FFB053]/10 text-[#FFB053]"
-                                    : "bg-[#8196F8]/10 text-[#8196F8]"
-                                }`}
-                              >
-                                {item.badge}
-                              </span>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {cp.note && (
+                  {cp.next.length === 0 && cp.note && (
                     <p className="rounded-lg bg-white/[0.025] px-3 py-2 text-[11px] text-[#8E93B8]">
                       {cp.note.split("@katowhy")[0]}
                       {cp.note.includes("@katowhy") && (
@@ -1601,6 +1515,78 @@ export function UploadDropzone({
                     </p>
                   )}
                 </div>
+
+                {/* Next to Build / Carried Over */}
+                {cp.next.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFB053]/85">
+                      {cp.current ? t("cp.nextHeadingCurrent") : t("cp.nextHeadingPast")}
+                    </div>
+                    <ul className="space-y-1.5">
+                      {cp.next.map((item) => {
+                        const isStruck = item.status === "carried" || item.status === "done_in_next";
+                        const isDoneNext = item.status === "done_in_next";
+                        return (
+                          <li
+                            key={item.text}
+                            className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-[13px] ${
+                              isDoneNext
+                                ? "bg-[#6FD39C]/[0.06] text-[#9CA0BE]"
+                                : isStruck
+                                ? "bg-white/[0.015] text-[#8E93B8]"
+                                : "bg-white/[0.025] text-[#9CA0BE]"
+                            }`}
+                          >
+                            <span
+                              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] font-bold ${
+                                isDoneNext
+                                  ? "bg-[#6FD39C]/20 text-[#6FD39C]"
+                                  : isStruck
+                                  ? "bg-[#FFB053]/15 text-[#FFB053]"
+                                  : "border border-white/[0.14] bg-transparent"
+                              }`}
+                            >
+                              {isDoneNext ? "✓" : isStruck ? "→" : ""}
+                            </span>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <span
+                                className={`block leading-relaxed ${
+                                  isStruck ? "line-through decoration-[#FFB053]/60" : ""
+                                }`}
+                              >
+                                {item.text}
+                              </span>
+                              {item.badge && (
+                                <span
+                                  className={`font-mono-num inline-block rounded px-1.5 py-0.5 text-[11px] uppercase ${
+                                    isDoneNext
+                                      ? "bg-[#6FD39C]/10 text-[#6FD39C]"
+                                      : item.status === "carried"
+                                      ? "bg-[#FFB053]/10 text-[#FFB053]"
+                                      : "bg-[#8196F8]/10 text-[#8196F8]"
+                                  }`}
+                                >
+                                  {item.badge}
+                                </span>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {cp.note && (
+                      <p className="rounded-lg bg-white/[0.025] px-3 py-2 text-[11px] text-[#8E93B8]">
+                        {cp.note.split("@katowhy")[0]}
+                        {cp.note.includes("@katowhy") && (
+                          <>
+                            <span className="font-semibold text-[#FFB053]">@katowhy</span>
+                            {cp.note.split("@katowhy")[1]}
+                          </>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Footer navigation */}
@@ -1721,8 +1707,20 @@ export function CheckpointsTabView() {
           <span className="font-mono-num rounded-lg border border-[#6FD39C]/25 bg-[#6FD39C]/[0.08] px-2.5 py-1.5 text-[#6FD39C]">
             <strong>{totalShipped}</strong> shipped
           </span>
-          <span className="font-mono-num rounded-lg border border-[#FFB053]/25 bg-[#FFB053]/[0.08] px-2.5 py-1.5 text-[#FFB053]">
-            <strong>{totalOpen}</strong> open
+          <span
+            className={`font-mono-num rounded-lg border px-2.5 py-1.5 ${
+              totalOpen === 0
+                ? "border-[#6FD39C]/25 bg-[#6FD39C]/[0.08] text-[#6FD39C]"
+                : "border-[#FFB053]/25 bg-[#FFB053]/[0.08] text-[#FFB053]"
+            }`}
+          >
+            {totalOpen === 0 ? (
+              <strong>100% complete</strong>
+            ) : (
+              <>
+                <strong>{totalOpen}</strong> open
+              </>
+            )}
           </span>
         </div>
       </div>
@@ -1858,7 +1856,11 @@ export function CheckpointsTabView() {
           />
         </div>
 
-        <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)]">
+        <div
+          className={`grid gap-5 p-4 sm:p-6 ${
+            cp.next.length > 0 ? "lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)]" : ""
+          }`}
+        >
           {/* Shipped */}
           <div className="space-y-2.5">
             <div className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6FD39C]">
@@ -1875,42 +1877,49 @@ export function CheckpointsTabView() {
                 </li>
               ))}
             </ul>
-          </div>
-
-          {/* Next / Carry-over */}
-          <div className="space-y-2.5">
-            <div className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] text-[#FFB053]">
-              Next / Carry-over ({cp.next.length})
-            </div>
-            <ul className="space-y-2">
-              {cp.next.map((n) => {
-                const badgeCls =
-                  n.status === "done_in_next"
-                    ? "bg-[#6FD39C]/15 text-[#6FD39C]"
-                    : n.status === "carried"
-                    ? "bg-[#8196F8]/15 text-[#A8B8FF]"
-                    : "bg-[#FFB053]/15 text-[#FFB053]";
-                return (
-                  <li
-                    key={n.text}
-                    className="flex flex-col gap-2 rounded-lg border border-white/[0.07] bg-[#101223] px-3.5 py-2.5 text-xs leading-relaxed text-[#B8BCD4] sm:text-[13px]"
-                  >
-                    <span>{n.text}</span>
-                    {n.badge && (
-                      <span className={`font-mono-num w-fit rounded px-2 py-0.5 text-[11px] font-semibold ${badgeCls}`}>
-                        {n.badge}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {cp.note && (
+            {cp.next.length === 0 && cp.note && (
               <p className="rounded-lg border border-white/[0.07] bg-[#1C1F38]/60 px-3 py-2 text-xs text-[#8E93B8]">
                 {cp.note}
               </p>
             )}
           </div>
+
+          {/* Next / Carry-over */}
+          {cp.next.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] text-[#FFB053]">
+                Next / Carry-over ({cp.next.length})
+              </div>
+              <ul className="space-y-2">
+                {cp.next.map((n) => {
+                  const badgeCls =
+                    n.status === "done_in_next"
+                      ? "bg-[#6FD39C]/15 text-[#6FD39C]"
+                      : n.status === "carried"
+                      ? "bg-[#8196F8]/15 text-[#A8B8FF]"
+                      : "bg-[#FFB053]/15 text-[#FFB053]";
+                  return (
+                    <li
+                      key={n.text}
+                      className="flex flex-col gap-2 rounded-lg border border-white/[0.07] bg-[#101223] px-3.5 py-2.5 text-xs leading-relaxed text-[#B8BCD4] sm:text-[13px]"
+                    >
+                      <span>{n.text}</span>
+                      {n.badge && (
+                        <span className={`font-mono-num w-fit rounded px-2 py-0.5 text-[11px] font-semibold ${badgeCls}`}>
+                          {n.badge}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {cp.note && (
+                <p className="rounded-lg border border-white/[0.07] bg-[#1C1F38]/60 px-3 py-2 text-xs text-[#8E93B8]">
+                  {cp.note}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Bottom Prev / Next bar */}

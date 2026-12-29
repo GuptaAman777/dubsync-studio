@@ -739,7 +739,7 @@ export default function App() {
   const handleRenameTab = (tabId: string, nextTitle: string) => {
     setTabs((prev) =>
       prev.map((t) =>
-        t.id === tabId
+        t.id === tabId && t.kind !== "library" && t.kind !== "checkpoints"
           ? { ...t, customTitle: nextTitle ? nextTitle : undefined }
           : t
       )

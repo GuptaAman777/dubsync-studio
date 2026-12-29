@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import re
+import subprocess
 import tempfile
 import uuid
 import wave
@@ -109,13 +110,38 @@ def _safe_int(value: Any, default: int = 0) -> int:
     return int(round(_safe_float(value, float(default))))
 
 
+def _run_proc_sync(args: Tuple[str, ...], timeout_sec: float) -> Tuple[int, str, str]:
+    """Synchronous subprocess fallback for Windows SelectorEventLoop (e.g. uvicorn --reload)."""
+    try:
+        completed = subprocess.run(
+            list(args),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout_sec,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise MediaEngineError(f"Command '{args[0]}' timed out after {int(timeout_sec)}s.")
+    err = completed.stderr or b""
+    out = completed.stdout or b""
+    err_tail = err[-_STDERR_TAIL_BYTES:] if len(err) > _STDERR_TAIL_BYTES else err
+    return (
+        completed.returncode or 0,
+        out.decode("utf-8", errors="replace"),
+        err_tail.decode("utf-8", errors="replace"),
+    )
+
+
 async def _run_proc(*args: str, timeout_sec: float = DEFAULT_FFMPEG_TIMEOUT_SEC) -> Tuple[int, str, str]:
     """Run FFmpeg/FFprobe with hard timeout, clean kill+reap, and bounded stderr tail."""
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except NotImplementedError:
+        return await asyncio.to_thread(_run_proc_sync, args, timeout_sec)
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
     except asyncio.TimeoutError:
